@@ -1,0 +1,23 @@
+services:
+  python-dev:
+    image: python:3.11-slim
+    container_name: python-dev
+    restart: unless-stopped
+
+    working_dir: /workspace
+
+    command: ["sleep", "infinity"]
+
+    env_file:
+      - .env
+
+    volumes:
+      - ./:/workspace
+
+    networks:
+      - delivery-network
+
+networks:
+  delivery-network:
+    external: true
+    name: delivery-network

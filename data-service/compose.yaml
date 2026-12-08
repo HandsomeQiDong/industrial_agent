@@ -1,0 +1,32 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: delivery-postgres
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: delivery_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      MCP_DB_PASSWORD: ${MCP_DB_PASSWORD}
+
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+
+    networks:
+      - delivery-network
+
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "delivery_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres-data:
+
+networks:
+  delivery-network:
+    external: true
+    name: delivery-network

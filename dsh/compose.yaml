@@ -1,0 +1,61 @@
+services:
+  deepseek-harness:
+    image: runzhliu/deepseek-harness:0.2.3-alpha.3-r3
+    container_name: dsh
+    pull_policy: never
+    restart: unless-stopped
+
+    command:
+      - web
+      - --patch
+      - /opt/deepseek-harness/plugins/dsh-always-on/cordis.patch.yml
+      - --patch
+      - /opt/deepseek-harness/web.cordis.patch.yml
+      - --no-open
+      - --trusted-host
+      - "47.102.49.127:3080"
+      - --public-url
+      - "http://47.102.49.127:3080/"
+
+    ports:
+      - "0.0.0.0:3080:3080"
+      - "127.0.0.1:6080:6080"
+
+    environment:
+      DSH_TELEMETRY_DISABLED: "1"
+      DSH_DESKTOP_ENABLED: "1"
+      DSH_BROWSER_USE_ENABLED: "1"
+      DSH_ALWAYS_ON: "0"
+      DSH_DESKTOP_PUBLIC_PORT: "6080"
+      HOME: /workspace
+
+    volumes:
+      - dsh-home:/home/node/.dsh
+      - dsh-workspace:/workspace
+
+    read_only: true
+
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=512m
+
+    shm_size: "1gb"
+
+    cap_drop:
+      - ALL
+
+    security_opt:
+      - no-new-privileges:true
+
+    pids_limit: 512
+
+    networks:
+      - delivery-network
+
+volumes:
+  dsh-home:
+  dsh-workspace:
+
+networks:
+  delivery-network:
+    external: true
+    name: delivery-network
