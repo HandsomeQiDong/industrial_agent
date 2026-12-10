@@ -90,6 +90,10 @@
 .compose-tools { justify-content: flex-end; }
 .agent-fullscreen .agent-panel { position: static; flex: 1; width: 100%; }
 .agent-fullscreen .agent-inner { width: min(840px,100%); margin-inline: auto; }
+.agent-fullscreen .dsh-workspace { width: 100%; }
+.dsh-workspace > .agent-scroll { flex: none; padding: var(--s2) var(--s3); }
+.dsh-controls { display: flex; align-items: center; justify-content: space-between; }
+.dsh-frame { display: block; flex: 1; width: 100%; min-height: 0; border: 0; }
 .platform-footer { padding: var(--s1) var(--s4); border-top: 1px solid var(--edge); background: var(--surface); color: var(--muted); font-size: 12px; }
 .analysis-result { white-space: pre-wrap; }
 .equipment-layout { display: flex; gap: var(--s4); }

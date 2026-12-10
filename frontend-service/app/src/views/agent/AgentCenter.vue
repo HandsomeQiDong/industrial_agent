@@ -4,7 +4,6 @@ import { useRoute } from 'vue-router'
 import { useAgent } from '../../stores/agent.js'
 import { useWorkspace } from '../../stores/workspace.js'
 import { agentAdapter } from '../../agent/adapter.js'
-import DshWorkspaceLink from '../../components/agent/DshWorkspaceLink.vue'
 const agent = useAgent()
 const workspace = useWorkspace()
 const route = useRoute()
@@ -15,7 +14,7 @@ function activate(id) { agent.activeId = id; workspace.agentOpen = true }
   <div class="view-heading"><h1>{{ route.meta.title }}</h1><el-button v-if="agentAdapter" @click="workspace.agentOpen = true">展开 AI 工作区</el-button></div>
   <section v-if="!agentAdapter" class="panel">
     <p>在 DSH 原生工作区使用{{ route.meta.title }}。</p>
-    <DshWorkspaceLink />
+    <el-button type="primary" @click="workspace.agentOpen = true">展开 DSH 工作区</el-button>
   </section>
   <section v-else class="panel">
     <template v-if="route.name === 'agent.history'">

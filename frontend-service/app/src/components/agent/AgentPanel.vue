@@ -9,7 +9,6 @@ import { agentAdapter } from '../../agent/adapter.js'
 import { applyPageAction } from '../../agent/actions.js'
 import { apiEnabled } from '../../api/index.js'
 import AskPanel from '../AskPanel.vue'
-import DshWorkspaceLink from './DshWorkspaceLink.vue'
 defineProps({ expanded: Boolean })
 const emit = defineEmits(['update:expanded'])
 const route = useRoute()
@@ -19,13 +18,18 @@ const agent = useAgent()
 const context = computed(() => businessContext(route))
 const thread = ref(null)
 const composer = ref(null)
+const dshUrl = import.meta.env.VITE_DSH_WEB_URL || 'http://127.0.0.1:3080/'
+const frameMounted = ref(workspace.agentOpen)
+const frameRevision = ref(0)
+const panelTitle = ref(null)
 let opener
 watch(() => workspace.agentOpen, async open => {
   if (open) {
     opener = document.activeElement
+    frameMounted.value = true
     await nextTick()
     if (agentAdapter.value) composer.value?.focus()
-    else nativeLink.value?.$el.focus()
+    else panelTitle.value?.focus()
   } else {
     await nextTick()
     if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
@@ -33,7 +37,6 @@ watch(() => workspace.agentOpen, async open => {
 })
 const historyOpen = ref(false)
 const diagnostic = ref(false)
-const nativeLink = ref(null)
 const md = new MarkdownIt({html:false, breaks:true, linkify:false}).disable(['image'])
 const shortcuts = ['生成生产日报','分析订单交付风险','查询生产异常']
 watch(() => route.meta.section, () => { diagnostic.value = false })
@@ -49,12 +52,15 @@ function attach(file) {
 }
 </script>
 <template>
-  <aside class="agent-panel" aria-label="AI 工作区" @keydown.esc="expanded && emit('update:expanded', false)">
-    <header class="agent-heading"><el-icon><ChatDotRound /></el-icon><h2>AI 工作区</h2>
+  <aside id="agent-panel" class="agent-panel" aria-label="AI 工作区" @keydown.esc="expanded && emit('update:expanded', false)">
+    <header class="agent-heading"><el-icon><ChatDotRound /></el-icon><h2 ref="panelTitle" tabindex="-1">AI 工作区</h2>
       <el-button :icon="expanded ? CopyDocument : FullScreen" text circle :aria-label="expanded ? '返回分栏' : '全屏工作区'" :title="expanded ? '返回分栏' : '全屏工作区'" @click="emit('update:expanded', !expanded)" />
       <el-button :icon="Close" text circle aria-label="收起 AI 工作区" @click="workspace.agentOpen = false" /></header>
-    <div class="agent-inner"><div class="agent-scroll">
-      <DshWorkspaceLink ref="nativeLink" />
+    <div class="agent-inner" :class="{ 'dsh-workspace': !agentAdapter && !diagnostic }"><div class="agent-scroll">
+      <div v-if="!agentAdapter && !diagnostic" class="dsh-controls">
+        <a :href="dshUrl" target="_blank" rel="noopener noreferrer" title="在独立标签页完成 DSH 设备配对">设备配对 ↗</a>
+        <el-button size="small" @click="frameRevision++">重新加载</el-button>
+      </div>
       <p v-if="!agentAdapter && agent.current.draft">可在 DSH 中提问：{{ agent.current.draft }}</p>
       <template v-if="agentAdapter">
       <div class="agent-context"><small>当前业务上下文</small><b>{{ route.meta.moduleTitle }} / {{ route.meta.title }}</b>
@@ -89,6 +95,8 @@ function attach(file) {
           <el-button :disabled="!agentAdapter?.approve" @click="agent.decide(false)">拒绝</el-button></div>
       </template>
       </div>
+      <iframe v-if="frameMounted && !agentAdapter" v-show="!diagnostic" :key="frameRevision" :src="dshUrl"
+        class="dsh-frame" title="DSH 原生 AI 工作区"></iframe>
       <div v-if="agentAdapter && !diagnostic" class="agent-input-area">
         <form class="agent-compose" @submit.prevent="send">
           <el-input ref="composer" v-model="agent.current.draft" type="textarea" :rows="3" resize="none" maxlength="4000"
