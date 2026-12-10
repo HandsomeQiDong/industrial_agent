@@ -57,6 +57,9 @@ CREATE TABLE public.orders (
     -- 当前订单状态，例如待生产、生产中、已交付
     status VARCHAR(50) NOT NULL DEFAULT '待生产',
 
+    -- 由销售订单列表中的五角星维护
+    is_key_order BOOLEAN NOT NULL DEFAULT FALSE,
+
     -- 订单优先级，1 为最低，5 为最高
     priority INTEGER NOT NULL DEFAULT 3
         CHECK (priority BETWEEN 1 AND 5),

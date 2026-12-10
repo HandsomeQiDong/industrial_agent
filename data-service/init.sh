@@ -172,9 +172,9 @@ GRANT SELECT ON public.production_event_files
 -- SELECT：查询订单
 -- INSERT：创建订单
 -- UPDATE：修改订单
--- 暂不授予 DELETE，防止误删除订单
+-- DELETE：删除未被生产事件引用的订单
 
-GRANT SELECT, INSERT, UPDATE
+GRANT SELECT, INSERT, UPDATE, DELETE
     ON public.orders
     TO mcp_writer;
 

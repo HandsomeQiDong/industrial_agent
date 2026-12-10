@@ -1,10 +1,12 @@
 import os
+import base64
+import secrets
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Annotated
 from dotenv import load_dotenv
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 from pydantic_core import to_jsonable_python
 
 # 加载当前文件所在目录下的环境变量配置文件
@@ -97,7 +99,7 @@ def read_register(query, *, source, key, sort, filters, values, choices, page, s
     return dict(items=rows, total=total, page=page, page_size=size, selected=detail, **options)
 
 
-async def register_response(request, *, query, source, key, sort, search, equals, choices):
+async def register_response(request, *, query, source, key, sort, search, equals, choices, base_filters=()):
     params = request.query_params
     try:
         page = int(params.get("page", "1"))
@@ -105,7 +107,7 @@ async def register_response(request, *, query, source, key, sort, search, equals
             raise ValueError
     except ValueError:
         return JSONResponse({"error": "页码必须是正整数"}, status_code=400)
-    filters, values = [], []
+    filters, values = list(base_filters), []
     if keyword := params.get("keyword", "").strip():
         filters.append(f"strpos(lower(concat_ws(' ', {search})), lower(%s)) > 0")
         values.append(keyword)
@@ -124,10 +126,13 @@ async def register_response(request, *, query, source, key, sort, search, equals
 
 @mcp.custom_route("/api/orders", methods=["GET"])
 async def sales_orders(request: Request) -> JSONResponse:
+    featured = request.query_params.get("featured") == "1"
     return await register_response(
-        request, query="o.*", source="public.orders o", key="o.order_id",
-        sort="o.order_date DESC, o.order_id", search="o.order_id, o.customer, o.product, o.product_model",
+        request, query="o.*, o.xmin::text AS version", source="public.orders o", key="o.order_id",
+        sort="o.due_date, o.order_id" if featured else "o.order_date DESC, o.order_id",
+        search="o.order_id, o.customer, o.product, o.product_model",
         equals={"category": "o.status"}, choices={"categories": "o.status"},
+        base_filters=("o.is_key_order",) if featured else (),
     )
 
 
@@ -185,6 +190,85 @@ async def pending_order_summary(request: Request) -> JSONResponse:
 
 
 UnitPrice = Annotated[Decimal, Field(ge=0, max_digits=16, decimal_places=4)]
+
+
+class OrderKey(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    order_id: str = Field(min_length=1, max_length=50)
+
+
+class OrderForm(OrderKey):
+    customer: str = Field(min_length=1, max_length=100)
+    product: str = Field(min_length=1, max_length=100)
+    product_model: str | None = Field(default=None, max_length=100)
+    quantity: int = Field(gt=0, le=2147483647)
+    unit: str = Field(default="台", min_length=1, max_length=20)
+    unit_price: UnitPrice | None = None
+    order_date: date
+    due_date: date
+    actual_delivery_date: date | None = None
+    status: str = Field(default="待生产", min_length=1, max_length=50)
+    priority: int = Field(default=3, ge=1, le=5)
+    remark: str | None = None
+
+
+class ExistingOrder(OrderKey):
+    version: str = Field(pattern=r"^[0-9]+$")
+
+
+class EditedOrder(OrderForm, ExistingOrder):
+    pass
+
+
+class StarredOrder(ExistingOrder):
+    is_key_order: StrictBool
+
+
+@mcp.custom_route("/api/orders", methods=["POST", "PUT", "PATCH", "DELETE"])
+async def write_sales_order(request: Request) -> JSONResponse:
+    password = os.getenv("ORDER_WRITE_PASSWORD")
+    if not password:
+        return JSONResponse({"error": "请在 python-dev 配置 ORDER_WRITE_PASSWORD 后启用订单维护"}, status_code=503)
+    expected = base64.b64encode(("orders:" + password).encode()).decode()
+    auth = request.headers.get("authorization", "").split()
+    if len(auth) != 2 or auth[0].lower() != "basic" or not secrets.compare_digest(auth[1].encode(), expected.encode()):
+        return JSONResponse({"error": "订单维护需要认证"}, status_code=401,
+                            headers={"WWW-Authenticate": 'Basic realm="Order management", charset="UTF-8"'})
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+        return JSONResponse({"error": "需要 JSON 格式的订单数据"}, status_code=415)
+    method = request.method
+    models = {"POST": OrderForm, "PUT": EditedOrder, "PATCH": StarredOrder, "DELETE": ExistingOrder}
+    try:
+        fields = models[method].model_validate_json(await request.body()).model_dump()
+    except ValidationError as exc:
+        field = ".".join(map(str, exc.errors()[0]["loc"]))
+        return JSONResponse({"error": "订单字段无效：" + (field or "请求内容")}, status_code=422)
+
+    if method == "POST":
+        columns = ", ".join(fields)
+        placeholders = ", ".join(["%s"] * len(fields))
+        sql = f"INSERT INTO public.orders ({columns}) VALUES ({placeholders})"
+        params = list(fields.values())
+    else:
+        order_id = fields.pop("order_id")
+        version = fields.pop("version")
+        sql = "DELETE FROM public.orders"
+        if method != "DELETE":
+            assignments = ", ".join(f"{field} = %s" for field in fields)
+            sql = f"UPDATE public.orders SET {assignments}, updated_at = NOW()"
+        sql += " WHERE order_id = %s AND xmin::text = %s"
+        params = [*fields.values(), order_id, version]
+    try:
+        rows = await run_in_threadpool(execute_sql, sql + " RETURNING order_id", tuple(params))
+    except psycopg.errors.UniqueViolation:
+        return JSONResponse({"error": "订单号已存在"}, status_code=409)
+    except psycopg.errors.ForeignKeyViolation:
+        return JSONResponse({"error": "该订单已有关联记录，无法删除"}, status_code=409)
+    except psycopg.Error:
+        return JSONResponse({"error": "写入失败，请检查数据库权限和迁移状态"}, status_code=503)
+    if not rows:
+        return JSONResponse({"error": "订单已被修改或删除，请刷新后重试"}, status_code=409)
+    return JSONResponse(rows[0], status_code=201 if method == "POST" else 200)
 
 
 @mcp.tool()

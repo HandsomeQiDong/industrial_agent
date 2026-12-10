@@ -1,0 +1,5 @@
+BEGIN;
+ALTER TABLE public.orders
+    ADD COLUMN IF NOT EXISTS is_key_order BOOLEAN NOT NULL DEFAULT FALSE;
+GRANT DELETE ON public.orders TO mcp_writer;
+COMMIT;

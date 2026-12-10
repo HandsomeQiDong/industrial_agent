@@ -3,7 +3,8 @@ import { onMounted, onBeforeUnmount, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useRoute } from 'vue-router'
 import { brand } from '../../config/platform.js'
-import { productionMetrics, orders } from '../../config/preview.js'
+import { productionMetrics } from '../../config/preview.js'
+import KeyOrders from '../../components/KeyOrders.vue'
 import OperationsChart from '../../components/charts/OperationsChart.vue'
 import OrderMetrics from '../../components/OrderMetrics.vue'
 import { usePendingOrders } from '../../composables/usePendingOrders.js'
@@ -33,6 +34,6 @@ onBeforeUnmount(() => { document.removeEventListener('fullscreenchange', sync); 
         <OperationsChart v-if="pending?.total" kind="status" :distribution="pending.distribution" />
         <p v-else>{{ error ? '订单统计读取失败' : pending ? '暂无待交付订单' : '读取中…' }}</p>
       </div></div>
-    <div class="panel"><h2>重点订单进度</h2><div v-for="o in orders" :key="o.id" class="progress-order">{{ o.id }} · {{ o.product }}<el-progress :percentage="o.progress" /></div></div>
+    <KeyOrders />
   </article>
 </template>

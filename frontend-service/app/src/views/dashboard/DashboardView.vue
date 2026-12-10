@@ -3,7 +3,8 @@ import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeading from '../../components/common/PageHeading.vue'
 import StatusLabel from '../../components/common/StatusLabel.vue'
-import { productionMetrics, orders, events } from '../../config/preview.js'
+import { productionMetrics, events } from '../../config/preview.js'
+import KeyOrders from '../../components/KeyOrders.vue'
 import OperationsChart from '../../components/charts/OperationsChart.vue'
 import OrderMetrics from '../../components/OrderMetrics.vue'
 import { usePendingOrders } from '../../composables/usePendingOrders.js'
@@ -17,7 +18,6 @@ const {data: pending, loading, error, load} = usePendingOrders()
 const range = computed({ get: () => route.query.range === 'month' ? 'month' : 'week',
   set: range => router.replace({ query: { ...route.query, range } }) })
 function analyze() { agent.current.draft = '分析当前重点订单的交付风险'; workspace.agentOpen = true }
-function orderLink(order) { return { name: 'sales.orders', query: { order: order.id } } }
 </script>
 <template>
   <PageHeading title="经营驾驶舱">
@@ -37,15 +37,7 @@ function orderLink(order) { return { name: 'sales.orders', query: { order: order
       <p v-else>{{ error ? '订单统计读取失败' : pending ? '暂无待交付订单' : '读取中…' }}</p>
     </article>
   </div>
-  <section class="panel"><div class="toolbar"><h2>重点订单交付</h2><router-link :to="{name:'sales.orders'}">查看全部订单 →</router-link></div>
-    <el-table :data="orders" @row-click="row => router.push(orderLink(row))">
-      <el-table-column label="销售订单" min-width="140"><template #default="{row}"><router-link :to="orderLink(row)" @click.stop>{{ row.product }}</router-link><small class="object-detail">{{ row.id }}</small></template></el-table-column>
-      <el-table-column prop="status" label="当前工序" min-width="88" />
-      <el-table-column label="生产进度" min-width="130"><template #default="{row}"><el-progress :percentage="row.progress" :stroke-width="5" /></template></el-table-column>
-      <el-table-column prop="due" label="计划交付" min-width="90" />
-      <el-table-column label="交付风险" min-width="100"><template #default="{row}"><StatusLabel :tone="row.risk === '按计划' ? 'success' : 'warning'">{{ row.risk }}</StatusLabel></template></el-table-column>
-    </el-table>
-  </section>
+  <KeyOrders />
   <section class="panel"><div class="toolbar"><h2>最新生产事件</h2><router-link :to="{name:'events.feed'}">查看事件中心 →</router-link></div>
     <router-link v-for="e in events.slice(0,3)" :key="e.id" class="event-line" :to="{name:'events.feed',query:{event:e.id}}">
       <time>{{ e.time }}</time><StatusLabel :tone="e.exception ? 'danger' : 'neutral'">{{ e.type }}</StatusLabel><span>{{ e.title }}</span><small>{{ e.source }}</small>

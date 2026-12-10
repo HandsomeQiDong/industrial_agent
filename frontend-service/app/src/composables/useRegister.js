@@ -2,7 +2,7 @@ import axios from 'axios'
 import { ref, watch } from 'vue'
 import { useResource } from './useResource.js'
 
-export function useRegister(path, filters, selection) {
+export function useRegister(path, filters, selection = ref('')) {
   const page = ref(1)
   const resource = useResource(async (params, signal) => {
     const { data } = await axios.get(path, { params, signal, timeout: 15000 })
