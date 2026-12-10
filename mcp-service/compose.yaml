@@ -13,9 +13,15 @@ services:
 
     volumes:
       - ./:/workspace
+      - ../storage/staging:/data/staging
+      - ../storage/orders:/data/orders
 
     networks:
       - delivery-network
+    
+    environment:
+      # 设置 pip 默认使用清华大学 PyPI 镜像源
+      PIP_INDEX_URL: ${PIP_INDEX_URL}
 
 networks:
   delivery-network:

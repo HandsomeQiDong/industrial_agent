@@ -1,31 +1,235 @@
 #!/bin/bash
+
+# ============================================================
+# PostgreSQL 数据库用户及权限初始化脚本
+#
+# 主要功能：
+# 1. 创建 MCP 只读用户
+# 2. 创建 MCP 读写用户
+# 3. 配置数据库访问权限
+# 4. 设置默认事务模式
+#
+# 必须在 schema.sql 执行完成后运行
+# ============================================================
+
+
+# ============================================================
+# 1. Shell 运行配置
+# ============================================================
+
+# 遇到未处理的命令错误时退出
 set -e
+
+# 使用未定义的变量时退出
+set -u
+
+
+# ============================================================
+# 2. 检查必要的环境变量
+# ============================================================
+
+# 检查数据库管理员用户名
+: "${POSTGRES_USER:?POSTGRES_USER is required}"
+
+# 检查数据库名称
+: "${POSTGRES_DB:?POSTGRES_DB is required}"
+
+# 检查 MCP 只读用户密码
+: "${MCP_READER_PASSWORD:?MCP_READER_PASSWORD is required}"
+
+# 检查 MCP 读写用户密码
+: "${MCP_WRITER_PASSWORD:?MCP_WRITER_PASSWORD is required}"
+
+
+# ============================================================
+# 3. 连接 PostgreSQL 数据库
+# ============================================================
 
 psql -v ON_ERROR_STOP=1 \
     --username "$POSTGRES_USER" \
     --dbname "$POSTGRES_DB" \
-    -v reader_password="$MCP_DB_PASSWORD" <<'SQL'
+    -v database_name="$POSTGRES_DB" \
+    -v reader_password="$MCP_READER_PASSWORD" \
+    -v writer_password="$MCP_WRITER_PASSWORD" <<'SQL'
 
-CREATE TABLE orders (
-    order_id VARCHAR(50) PRIMARY KEY,
-    customer VARCHAR(100) NOT NULL,
-    product VARCHAR(100) NOT NULL,
-    quantity INTEGER NOT NULL,
-    due_date DATE NOT NULL,
-    status VARCHAR(50) NOT NULL
-);
 
-INSERT INTO orders VALUES
-('SO-001', '客户A', '球阀', 100, CURRENT_DATE - 2, '生产中'),
-('SO-002', '客户B', '蝶阀', 200, CURRENT_DATE + 5, '待生产'),
-('SO-003', '客户C', '闸阀', 50, CURRENT_DATE - 1, '已交付');
+-- 开启事务
+BEGIN;
 
-CREATE ROLE mcp_reader LOGIN PASSWORD :'reader_password';
 
-GRANT CONNECT ON DATABASE delivery_db TO mcp_reader;
-GRANT USAGE ON SCHEMA public TO mcp_reader;
-GRANT SELECT ON orders TO mcp_reader;
+-- ===========================================================
+-- 4. 创建数据库用户
+-- ===========================================================
 
-ALTER ROLE mcp_reader SET default_transaction_read_only = on;
+
+-- -----------------------------------------------------------
+-- 4.1 MCP 只读用户（mcp_reader）
+-- 用于 DSH 查询企业业务数据
+-- -----------------------------------------------------------
+
+CREATE ROLE mcp_reader
+
+    -- 允许登录数据库
+    LOGIN
+
+    -- 设置登录密码
+    PASSWORD :'reader_password'
+
+    -- 不具有超级用户权限
+    NOSUPERUSER
+
+    -- 不允许创建数据库
+    NOCREATEDB
+
+    -- 不允许创建其他数据库角色
+    NOCREATEROLE
+
+    -- 不具有数据库复制权限
+    NOREPLICATION
+
+    -- 不允许绕过行级安全策略
+    NOBYPASSRLS;
+
+
+-- -----------------------------------------------------------
+-- 4.2 MCP 读写用户（mcp_writer）
+-- 用于创建订单、生产报工、照片归档等业务操作
+-- -----------------------------------------------------------
+
+CREATE ROLE mcp_writer
+
+    -- 允许登录数据库
+    LOGIN
+
+    -- 设置登录密码
+    PASSWORD :'writer_password'
+
+    -- 不具有超级用户权限
+    NOSUPERUSER
+
+    -- 不允许创建数据库
+    NOCREATEDB
+
+    -- 不允许创建其他数据库角色
+    NOCREATEROLE
+
+    -- 不具有数据库复制权限
+    NOREPLICATION
+
+    -- 不允许绕过行级安全策略
+    NOBYPASSRLS;
+
+
+-- ===========================================================
+-- 5. 基础访问权限
+-- ===========================================================
+
+
+-- -----------------------------------------------------------
+-- 5.1 数据库连接权限
+-- -----------------------------------------------------------
+
+-- 允许两个用户连接业务数据库
+GRANT CONNECT ON DATABASE :"database_name"
+    TO mcp_reader, mcp_writer;
+
+
+-- -----------------------------------------------------------
+-- 5.2 Schema 使用权限
+-- -----------------------------------------------------------
+
+-- 允许两个用户访问 public Schema 中已授权的对象
+GRANT USAGE ON SCHEMA public
+    TO mcp_reader, mcp_writer;
+
+
+-- ===========================================================
+-- 6. MCP 只读用户权限
+-- ===========================================================
+
+-- 允许查询订单信息表
+GRANT SELECT ON public.orders
+    TO mcp_reader;
+
+-- 允许查询统一生产事件表
+GRANT SELECT ON public.production_events
+    TO mcp_reader;
+
+-- 允许查询生产事件附件表
+GRANT SELECT ON public.production_event_files
+    TO mcp_reader;
+
+
+-- ===========================================================
+-- 7. MCP 读写用户权限
+-- ===========================================================
+
+
+-- -----------------------------------------------------------
+-- 7.1 订单信息表
+-- -----------------------------------------------------------
+
+-- SELECT：查询订单
+-- INSERT：创建订单
+-- UPDATE：修改订单
+-- 暂不授予 DELETE，防止误删除订单
+
+GRANT SELECT, INSERT, UPDATE
+    ON public.orders
+    TO mcp_writer;
+
+
+-- -----------------------------------------------------------
+-- 7.2 统一生产事件表
+-- -----------------------------------------------------------
+
+-- SELECT：查询历史生产事件
+-- INSERT：新增生产事件
+--
+-- 不授予 UPDATE 和 DELETE
+-- 原则上历史生产事件只允许新增，不允许覆盖和删除
+
+GRANT SELECT, INSERT
+    ON public.production_events
+    TO mcp_writer;
+
+
+-- -----------------------------------------------------------
+-- 7.3 生产事件附件表
+-- -----------------------------------------------------------
+
+-- SELECT：查询附件信息
+-- INSERT：新增附件记录
+--
+-- 暂不授予 UPDATE 和 DELETE
+-- 避免随意修改历史附件关联关系
+
+GRANT SELECT, INSERT
+    ON public.production_event_files
+    TO mcp_writer;
+
+
+-- ===========================================================
+-- 8. 设置默认事务模式
+-- ===========================================================
+
+-- mcp_reader 默认采用只读事务
+ALTER ROLE mcp_reader
+    SET default_transaction_read_only = on;
+
+-- mcp_writer 默认采用读写事务
+ALTER ROLE mcp_writer
+    SET default_transaction_read_only = off;
+
+
+-- ===========================================================
+-- 9. 提交事务
+-- ===========================================================
+
+COMMIT;
 
 SQL
+
+
+# 输出初始化完成信息
+echo "Database roles initialized successfully."
