@@ -9,6 +9,7 @@ import { agentAdapter } from '../../agent/adapter.js'
 import { applyPageAction } from '../../agent/actions.js'
 import { apiEnabled } from '../../api/index.js'
 import AskPanel from '../AskPanel.vue'
+import DshWorkspaceLink from './DshWorkspaceLink.vue'
 defineProps({ expanded: Boolean })
 const emit = defineEmits(['update:expanded'])
 const route = useRoute()
@@ -23,7 +24,8 @@ watch(() => workspace.agentOpen, async open => {
   if (open) {
     opener = document.activeElement
     await nextTick()
-    composer.value?.focus()
+    if (agentAdapter.value) composer.value?.focus()
+    else nativeLink.value?.$el.focus()
   } else {
     await nextTick()
     if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
@@ -31,6 +33,7 @@ watch(() => workspace.agentOpen, async open => {
 })
 const historyOpen = ref(false)
 const diagnostic = ref(false)
+const nativeLink = ref(null)
 const md = new MarkdownIt({html:false, breaks:true, linkify:false}).disable(['image'])
 const shortcuts = ['生成生产日报','分析订单交付风险','查询生产异常']
 watch(() => route.meta.section, () => { diagnostic.value = false })
@@ -51,7 +54,9 @@ function attach(file) {
       <el-button :icon="expanded ? CopyDocument : FullScreen" text circle :aria-label="expanded ? '返回分栏' : '全屏工作区'" :title="expanded ? '返回分栏' : '全屏工作区'" @click="emit('update:expanded', !expanded)" />
       <el-button :icon="Close" text circle aria-label="收起 AI 工作区" @click="workspace.agentOpen = false" /></header>
     <div class="agent-inner"><div class="agent-scroll">
-      <div class="agent-title"><b>DSH 智能体</b><span class="connection-dot">{{ agentAdapter ? '适配器已配置' : '未连接' }}</span></div>
+      <DshWorkspaceLink ref="nativeLink" />
+      <p v-if="!agentAdapter && agent.current.draft">可在 DSH 中提问：{{ agent.current.draft }}</p>
+      <template v-if="agentAdapter">
       <div class="agent-context"><small>当前业务上下文</small><b>{{ route.meta.moduleTitle }} / {{ route.meta.title }}</b>
         <small v-if="context.order">订单 · {{ context.order }}</small><small v-if="context.workOrder">工单 · {{ context.workOrder }}</small>
         <small v-if="context.device">设备 · {{ context.device }}</small>
@@ -62,12 +67,13 @@ function attach(file) {
         <el-button :icon="Clock" size="small" @click="historyOpen = !historyOpen">历史会话</el-button></div>
       <div v-if="historyOpen" class="history-list"><button v-for="s in agent.sessions" :key="s.id" class="history-row"
         @click="agent.activeId = s.id; historyOpen = false">{{ s.title }}<small>{{ s.messages.length }}</small></button></div>
+      </template>
       <template v-if="route.meta.section === 'equipment'"><el-checkbox v-model="diagnostic">设备诊断问答</el-checkbox></template>
       <template v-if="diagnostic">
         <AskPanel v-if="apiEnabled" :key="context.device" :tag="context.device" />
         <el-empty v-else :image-size="56" description="设备诊断接口未启用" />
       </template>
-      <template v-else>
+      <template v-else-if="agentAdapter">
         <div ref="thread" class="agent-thread" role="log">
           <article v-for="(m,i) in agent.current.messages" :key="i" class="agent-message" :data-role="m.role">
             <small>{{ m.role }} · {{ m.context?.title || agent.current.title }}</small>
@@ -83,7 +89,7 @@ function attach(file) {
           <el-button :disabled="!agentAdapter?.approve" @click="agent.decide(false)">拒绝</el-button></div>
       </template>
       </div>
-      <div v-if="!diagnostic" class="agent-input-area">
+      <div v-if="agentAdapter && !diagnostic" class="agent-input-area">
         <form class="agent-compose" @submit.prevent="send">
           <el-input ref="composer" v-model="agent.current.draft" type="textarea" :rows="3" resize="none" maxlength="4000"
             placeholder="输入业务需求…" aria-label="业务需求" @keydown.ctrl.enter.prevent="send" />
@@ -91,10 +97,9 @@ function attach(file) {
           <div class="compose-tools"><el-upload action="#" :auto-upload="false" :show-file-list="false" :on-change="attach">
             <el-button :icon="Paperclip" text circle aria-label="选择本地附件" /></el-upload>
             <el-button v-if="agent.runningId === agent.activeId" size="small" @click="agent.stop()">停止任务</el-button>
-            <el-button native-type="submit" type="primary" :disabled="!agent.current.draft.trim() || agent.runningId !== null" :icon="Position" size="small">{{ agentAdapter ? '发送' : '记入会话' }}</el-button>
+            <el-button native-type="submit" type="primary" :disabled="!agent.current.draft.trim() || agent.runningId !== null" :icon="Position" size="small">发送</el-button>
           </div>
         </form>
-        <small v-if="!agentAdapter">会话仅在本页保存，问题与附件尚未发送。</small>
       </div>
     </div>
   </aside>

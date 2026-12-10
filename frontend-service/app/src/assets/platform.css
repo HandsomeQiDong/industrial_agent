@@ -8,8 +8,8 @@
 .platform-brand b { font-size: 16px; font-weight: 650; }
 .platform-brand small { border-left: 1px solid var(--edge); padding-left: var(--s3); }
 .platform-header nav, .agent-actions { display: flex; align-items: center; gap: var(--s1); }
-.platform-header nav button { display: inline-flex; align-items: center; justify-content: center; height: 32px; min-width: 32px; padding-inline: var(--s2); border: 0; background: transparent; color: var(--muted); font-size: 17px; border-radius: var(--radius-control); }
-.platform-header nav button:hover { background: var(--soft); color: var(--text); }
+.platform-header nav :is(button, .ai-trigger) { display: inline-flex; align-items: center; justify-content: center; height: 32px; min-width: 32px; padding-inline: var(--s2); border: 0; background: transparent; color: var(--muted); font-size: 17px; border-radius: var(--radius-control); }
+.platform-header nav :is(button, .ai-trigger):hover { background: var(--soft); color: var(--text); text-decoration: none; }
 .platform-header nav .global-search { gap: var(--s2); justify-content: flex-start; min-width: 178px; margin-right: var(--s3); border: 1px solid var(--edge); font-size: 13px; }
 .global-search kbd { margin-left: auto; font: 11px var(--font-ui); color: var(--muted); }
 .ai-trigger-label { margin-left: 6px; font-size: 13px; }

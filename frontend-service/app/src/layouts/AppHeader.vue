@@ -3,6 +3,7 @@ import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { Search, Bell, Sunny, Moon, User, OfficeBuilding, ChatDotRound } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
 import { pages, brand } from '../config/platform.js'
+import DshWorkspaceLink from '../components/agent/DshWorkspaceLink.vue'
 import { useWorkspace } from '../stores/workspace.js'
 const router = useRouter()
 const workspace = useWorkspace()
@@ -32,7 +33,7 @@ function go(page) { if (page) { router.push({name:page.id}); searchOpen.value = 
     <nav aria-label="全局工具"><button class="global-search" title="搜索业务模块与页面" aria-label="全局搜索" @click="openSearch"><el-icon><Search /></el-icon><span>搜索工作台</span><kbd>⌘ / Ctrl K</kbd></button>
       <el-popover title="消息通知" trigger="click" width="220"><template #reference><button title="消息通知" aria-label="消息通知"><el-icon><Bell /></el-icon></button></template>
         通知服务待接入</el-popover>
-      <button title="AI 工作区" aria-label="切换 AI 工作区" :aria-pressed="workspace.agentOpen" @click="workspace.agentOpen = !workspace.agentOpen"><el-icon><ChatDotRound /></el-icon><span class="ai-trigger-label">AI 工作区</span></button>
+      <DshWorkspaceLink class="ai-trigger" aria-label="在新标签页打开 DSH 原生工作区"><el-icon><ChatDotRound /></el-icon><span class="ai-trigger-label">AI 工作区 ↗</span></DshWorkspaceLink>
       <button title="切换主题" aria-label="切换主题" @click="workspace.theme(!workspace.dark)"><el-icon><component :is="workspace.dark ? Sunny : Moon" /></el-icon></button>
       <button title="用户设置" aria-label="用户设置" @click="settings = true"><el-icon><User /></el-icon></button>
     </nav>
