@@ -9,6 +9,9 @@ import psycopg
 from psycopg.rows import dict_row
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import Request
+from starlette.responses import JSONResponse
 
 # ============================
 # 1. 初始化 MCP Server
@@ -66,6 +69,28 @@ def execute_sql(sql: str, params: tuple = ()) -> list[dict]:
                 return cursor.fetchall()
 
             return []
+
+
+@mcp.custom_route("/api/orders/pending-summary", methods=["GET"])
+async def pending_order_summary(request: Request) -> JSONResponse:
+    """按当前状态汇总仍需交付的订单，每行订单计为一笔。"""
+    sql = """
+        SELECT status AS name, COUNT(*) AS value
+        FROM public.orders
+        WHERE actual_delivery_date IS NULL
+          AND status NOT IN ('已交付', '已取消')
+        GROUP BY status
+        ORDER BY value DESC, status
+    """
+    headers = {"Cache-Control": "no-store"}
+    try:
+        rows = await run_in_threadpool(execute_sql, sql)
+    except psycopg.Error:
+        return JSONResponse({"error": "订单统计暂不可用"}, status_code=503, headers=headers)
+    return JSONResponse(
+        {"total": sum(row["value"] for row in rows), "distribution": rows},
+        headers=headers,
+    )
 
 
 # ============================

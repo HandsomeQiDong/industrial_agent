@@ -1,12 +1,12 @@
 services:
   python-dev:
-    image: python:3.11-slim
+    build: .
     container_name: python-dev
     restart: unless-stopped
 
     working_dir: /workspace
 
-    command: ["sleep", "infinity"]
+    command: ["python", "server.py"]
 
     env_file:
       - .env

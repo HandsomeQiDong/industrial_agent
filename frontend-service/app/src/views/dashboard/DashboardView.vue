@@ -5,12 +5,15 @@ import PageHeading from '../../components/common/PageHeading.vue'
 import StatusLabel from '../../components/common/StatusLabel.vue'
 import { metrics, orders, events } from '../../config/preview.js'
 import OperationsChart from '../../components/charts/OperationsChart.vue'
+import PendingOrderMetric from '../../components/PendingOrderMetric.vue'
+import { usePendingOrders } from '../../composables/usePendingOrders.js'
 import { useWorkspace } from '../../stores/workspace.js'
 import { useAgent } from '../../stores/agent.js'
 const route = useRoute()
 const router = useRouter()
 const workspace = useWorkspace()
 const agent = useAgent()
+const {data: pending, loading, error, load} = usePendingOrders()
 const range = computed({ get: () => route.query.range === 'month' ? 'month' : 'week',
   set: range => router.replace({ query: { ...route.query, range } }) })
 function analyze() { agent.current.draft = '分析当前重点订单的交付风险'; workspace.agentOpen = true }
@@ -22,7 +25,8 @@ function orderLink(order) { return { name: 'sales.orders', query: { order: order
     <el-button type="primary" @click="analyze">AI 分析交付风险</el-button>
   </PageHeading>
   <section class="kpi-strip" aria-label="订单与销售指标">
-    <div v-for="[label,value,unit] in metrics.slice(0,4)" :key="label">
+    <div><PendingOrderMetric :summary="pending" :loading="loading" :error="error" @refresh="load()" /></div>
+    <div v-for="[label,value,unit] in metrics.slice(0,3)" :key="label">
       <el-statistic :class="{'at-risk':label === '逾期订单' && value > 0}" :title="label" :value="value" :precision="Number.isInteger(value) ? 0 : 1">
         <template #suffix>{{ unit }}</template></el-statistic>
     </div>
@@ -30,9 +34,12 @@ function orderLink(order) { return { name: 'sales.orders', query: { order: order
   <div class="overview-charts">
     <article class="panel"><div class="toolbar"><h2>生产运行趋势</h2><el-radio-group v-model="range" size="small" aria-label="生产趋势时间范围">
       <el-radio-button value="week">周</el-radio-button><el-radio-button value="month">月</el-radio-button></el-radio-group></div>
-      <div class="production-kpis"><div v-for="[label,value,unit] in metrics.slice(4)" :key="label"><small>{{ label }}</small><strong>{{ value }} <em>{{ unit }}</em></strong></div></div>
+      <div class="production-kpis"><div v-for="[label,value,unit] in metrics.slice(3)" :key="label"><small>{{ label }}</small><strong>{{ value }} <em>{{ unit }}</em></strong></div></div>
       <OperationsChart kind="trend" :range="range" /></article>
-    <article class="panel order-distribution"><h2>订单状态分布</h2><small>待交付订单 · 按当前阶段</small><OperationsChart kind="status" /></article>
+    <article class="panel order-distribution"><h2>订单状态分布</h2><small>待交付订单 · 按数据库状态</small>
+      <OperationsChart v-if="pending?.total" kind="status" :distribution="pending.distribution" />
+      <p v-else>{{ error ? '订单统计读取失败' : pending ? '暂无待交付订单' : '读取中…' }}</p>
+    </article>
   </div>
   <section class="panel"><div class="toolbar"><h2>重点订单交付</h2><router-link :to="{name:'sales.orders'}">查看全部订单 →</router-link></div>
     <el-table :data="orders" @row-click="row => router.push(orderLink(row))">

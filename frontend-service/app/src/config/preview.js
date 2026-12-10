@@ -22,11 +22,10 @@ export const events = [
   id: 'EV-10' + (7-index), time, type: eventTypes[type], title, order, source, exception: type === 3
 }))
 export const metrics = [
-  ['待交付订单',32,'笔'], ['生产中订单',18,'笔'], ['逾期订单',4,'笔'], ['销售金额',128.6,'万元'],
+  ['生产中订单',18,'笔'], ['逾期订单',4,'笔'], ['销售金额',128.6,'万元'],
   ['今日生产数量',286,'件'], ['任务完成率',92.4,'%'], ['质量合格率',98.6,'%']
 ]
 export const productionTrend = {
   week: { labels: ['一','二','三','四','五','六','日'], values: [182,214,199,261,241,303,286] },
   month: { labels: ['第1周','第2周','第3周','第4周'], values: [1284,1472,1368,1686] }
 }
-export const distribution = [{ name:'待排产', value:10 }, { name:'生产中', value:18 }, { name:'待发运', value:4 }]

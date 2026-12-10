@@ -51,7 +51,7 @@ watch(() => route.name, () => {
     <div class="platform-body">
       <AppSidebar v-if="!wall" v-show="!expanded" />
       <main v-show="!expanded || wall" ref="businessArea" class="business-area">
-        <div v-if="!wall" class="business-path"><span>工作台　/　{{ route.meta.moduleTitle }}</span><el-tag v-if="sample" size="small" effect="plain">示例数据预览</el-tag></div>
+        <div v-if="!wall" class="business-path"><span>工作台　/　{{ route.meta.moduleTitle }}</span><el-tag v-if="sample" size="small" effect="plain">{{ route.meta.view === 'dashboard' ? '含示例数据' : '示例数据预览' }}</el-tag></div>
         <router-view v-slot="{ Component }"><component :is="Component" :key="workspace.revision" /></router-view>
       </main>
       <div v-show="workspace.agentOpen && !expanded && !wall" class="agent-divider" role="separator" aria-orientation="vertical" aria-label="调整 AI 工作区宽度"
