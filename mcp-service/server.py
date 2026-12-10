@@ -1,7 +1,10 @@
 import os
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
+from typing import Annotated
 from dotenv import load_dotenv
+from pydantic import Field
 
 # 加载当前文件所在目录下的环境变量配置文件
 load_dotenv(Path(__file__).resolve().parent / ".env")
@@ -75,25 +78,33 @@ def execute_sql(sql: str, params: tuple = ()) -> list[dict]:
 async def pending_order_summary(request: Request) -> JSONResponse:
     """按当前状态汇总仍需交付的订单，每行订单计为一笔。"""
     sql = """
-        SELECT status AS name, COUNT(*) AS value,
-               COUNT(*) FILTER (WHERE due_date < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date) AS overdue
+        SELECT status AS name,
+               COUNT(*) FILTER (WHERE actual_delivery_date IS NULL AND status <> '已交付') AS value,
+               COUNT(*) FILTER (WHERE actual_delivery_date IS NULL AND status <> '已交付'
+                                AND due_date < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date) AS overdue,
+               trim_scale((CASE WHEN COUNT(*) = 0 THEN 0 ELSE SUM(amount) END) * 0.0001)::text AS sales_amount_wan,
+               COUNT(*) FILTER (WHERE amount IS NULL) AS unpriced
         FROM public.orders
-        WHERE actual_delivery_date IS NULL
-          AND status NOT IN ('已交付', '已取消')
-        GROUP BY status
-        ORDER BY value DESC, status
+        WHERE status <> '已取消'
+        GROUP BY GROUPING SETS ((), (status))
+        ORDER BY GROUPING(status) DESC, value DESC, status
     """
     headers = {"Cache-Control": "no-store"}
     try:
         rows = await run_in_threadpool(execute_sql, sql)
     except psycopg.Error:
         return JSONResponse({"error": "订单统计暂不可用"}, status_code=503, headers=headers)
+    # 第一行是全部非取消订单的小计，其后各行按状态分组。
+    totals = rows[0]
+    pending = [row for row in rows[1:] if row["value"]]
     return JSONResponse(
         {
-            "total": sum(row["value"] for row in rows),
-            "in_production": sum(row["value"] for row in rows if row["name"] == "生产中"),
-            "overdue": sum(row["overdue"] for row in rows),
-            "distribution": [{"name": row["name"], "value": row["value"]} for row in rows],
+            "total": totals["value"],
+            "in_production": sum(row["value"] for row in pending if row["name"] == "生产中"),
+            "overdue": totals["overdue"],
+            "distribution": [{"name": row["name"], "value": row["value"]} for row in pending],
+            "sales_amount_wan": totals["sales_amount_wan"],
+            "unpriced_orders": totals["unpriced"],
         },
         headers=headers,
     )
@@ -104,6 +115,9 @@ async def pending_order_summary(request: Request) -> JSONResponse:
 # ============================
 
 
+UnitPrice = Annotated[Decimal, Field(ge=0, max_digits=16, decimal_places=4)]
+
+
 @mcp.tool()
 def create_order(
     order_id: str,
@@ -112,6 +126,7 @@ def create_order(
     quantity: int,
     due_date: date,
     status: str = "待生产",
+    unit_price: UnitPrice | None = None,
 ) -> dict:
     """新增一条订单记录。
 
@@ -122,6 +137,7 @@ def create_order(
         quantity: 订单数量，必须大于0。
         due_date: 计划交付日期，格式为YYYY-MM-DD。
         status: 订单状态，默认为待生产。
+        unit_price: 单价（元），最多四位小数，留空表示未报价。
     """
 
     if quantity <= 0:
@@ -134,9 +150,10 @@ def create_order(
             product,
             quantity,
             due_date,
-            status
+            status,
+            unit_price
         )
-        VALUES (%s, %s, %s, %s, %s, %s)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
         RETURNING *;
     """
 
@@ -149,6 +166,7 @@ def create_order(
             quantity,
             due_date,
             status,
+            unit_price,
         ),
     )
 
@@ -230,6 +248,7 @@ def update_order(
     quantity: int | None = None,
     due_date: date | None = None,
     status: str | None = None,
+    unit_price: UnitPrice | None = None,
 ) -> dict:
     """根据订单编号修改订单，仅修改传入的字段。
 
@@ -240,12 +259,13 @@ def update_order(
         quantity: 新订单数量。
         due_date: 新计划交付日期。
         status: 新订单状态。
+        unit_price: 新单价（元），最多四位小数。
     """
 
     if quantity is not None and quantity <= 0:
         raise ValueError("订单数量必须大于0")
 
-    if all(value is None for value in [customer, product, quantity, due_date, status]):
+    if all(value is None for value in [customer, product, quantity, due_date, status, unit_price]):
         raise ValueError("至少需要指定一个待修改字段")
 
     sql = """
@@ -255,7 +275,8 @@ def update_order(
             product = COALESCE(%s, product),
             quantity = COALESCE(%s, quantity),
             due_date = COALESCE(%s, due_date),
-            status = COALESCE(%s, status)
+            status = COALESCE(%s, status),
+            unit_price = COALESCE(%s, unit_price)
         WHERE order_id = %s
         RETURNING *;
     """
@@ -268,6 +289,7 @@ def update_order(
             quantity,
             due_date,
             status,
+            unit_price,
             order_id,
         ),
     )

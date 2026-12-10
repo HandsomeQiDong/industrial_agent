@@ -42,6 +42,9 @@ CREATE TABLE public.orders (
     -- 产品单价，允许暂时未报价
     unit_price NUMERIC(16, 4) CHECK (unit_price >= 0),
 
+    -- 金额（元），按每笔订单四舍五入到分；未报价时为空
+    amount NUMERIC(24, 2) GENERATED ALWAYS AS (round(quantity * unit_price, 2)) STORED,
+
     -- 下单日期，默认为当天
     order_date DATE NOT NULL DEFAULT CURRENT_DATE,
 

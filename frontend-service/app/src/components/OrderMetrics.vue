@@ -17,4 +17,12 @@ const metrics = [
       <template #suffix>{{ summary ? '笔' : error ? '读取失败' : '读取中' }}</template>
     </el-statistic>
   </div>
+  <div :class="{ panel }">
+    <el-statistic :formatter="() => summary?.sales_amount_wan ?? '—'" :aria-busy="loading">
+      <template #title>销售金额 · 数据库
+        <small v-if="summary?.unpriced_orders">（{{ summary.unpriced_orders }} 笔未报价）</small>
+      </template>
+      <template #suffix>{{ summary?.sales_amount_wan != null ? '万元' : loading ? '读取中' : summary?.unpriced_orders ? '待报价' : '读取失败' }}</template>
+    </el-statistic>
+  </div>
 </template>

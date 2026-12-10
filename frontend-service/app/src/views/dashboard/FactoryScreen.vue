@@ -3,7 +3,7 @@ import { onMounted, onBeforeUnmount, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useRoute } from 'vue-router'
 import { brand } from '../../config/platform.js'
-import { productionMetrics, salesAmount, orders } from '../../config/preview.js'
+import { productionMetrics, orders } from '../../config/preview.js'
 import OperationsChart from '../../components/charts/OperationsChart.vue'
 import OrderMetrics from '../../components/OrderMetrics.vue'
 import { usePendingOrders } from '../../composables/usePendingOrders.js'
@@ -26,7 +26,6 @@ onBeforeUnmount(() => { document.removeEventListener('fullscreenchange', sync); 
       <div class="actions"><el-button @click="toggle">{{ full ? '退出全屏' : '全屏展示' }}</el-button><router-link :to="{name:'overview.cockpit'}">返回工作台</router-link></div></div>
     <div class="metric-deck">
       <OrderMetrics panel :summary="pending" :loading="loading" :error="error" @refresh="load()" />
-      <div class="panel"><small>销售金额</small><h2>{{ salesAmount }} 万元</h2></div>
       <div v-for="[label,value,unit] in productionMetrics" :key="label" class="panel"><small>{{ label }}</small><h2>{{ value }} {{ unit }}</h2></div>
     </div>
     <div class="overview-charts"><div class="panel"><div class="toolbar"><h2>生产运行趋势</h2><small>{{ route.query.range === 'month' ? '月度 · 按周' : '周度 · 按日' }} / 件</small></div><OperationsChart kind="trend" :range="route.query.range" /></div>

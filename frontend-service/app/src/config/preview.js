@@ -21,7 +21,6 @@ export const events = [
 ].map(([time, type, title, order, source], index) => ({
   id: 'EV-10' + (7-index), time, type: eventTypes[type], title, order, source, exception: type === 3
 }))
-export const salesAmount = 128.6 // 万元，示例数据
 export const productionMetrics = [
   ['今日生产数量',286,'件'], ['任务完成率',92.4,'%'], ['质量合格率',98.6,'%']
 ]

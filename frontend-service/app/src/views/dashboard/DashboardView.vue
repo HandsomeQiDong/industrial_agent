@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeading from '../../components/common/PageHeading.vue'
 import StatusLabel from '../../components/common/StatusLabel.vue'
-import { productionMetrics, salesAmount, orders, events } from '../../config/preview.js'
+import { productionMetrics, orders, events } from '../../config/preview.js'
 import OperationsChart from '../../components/charts/OperationsChart.vue'
 import OrderMetrics from '../../components/OrderMetrics.vue'
 import { usePendingOrders } from '../../composables/usePendingOrders.js'
@@ -26,10 +26,6 @@ function orderLink(order) { return { name: 'sales.orders', query: { order: order
   </PageHeading>
   <section class="kpi-strip" aria-label="订单与销售指标">
     <OrderMetrics :summary="pending" :loading="loading" :error="error" @refresh="load()" />
-    <div>
-      <el-statistic title="销售金额" :value="salesAmount" :precision="1">
-        <template #suffix>万元</template></el-statistic>
-    </div>
   </section>
   <div class="overview-charts">
     <article class="panel"><div class="toolbar"><h2>生产运行趋势</h2><el-radio-group v-model="range" size="small" aria-label="生产趋势时间范围">
