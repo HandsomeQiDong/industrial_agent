@@ -9,18 +9,6 @@ export const inspections = [
   { id: 'PQ-001', stage: 'process', subject: '密封面尺寸', result: '合格', order: 'SO-003' },
   { id: 'FQ-001', stage: 'final', subject: '壳体耐压试验', result: '待复核', order: 'SO-001' }
 ]
-export const eventTypes = ['生产报工','工序完成','质量检验','设备异常','物料流转','生产照片采集','订单交付']
-export const events = [
-  ['14:35',0,'装配二组完成本班报工','SO-001','总装车间'],
-  ['13:50',3,'加工中心主轴振动待复核','SO-002','机加车间'],
-  ['11:42',2,'阀体壳体耐压试验待复核','SO-001','质量中心'],
-  ['10:30',5,'阀体加工工位已登记照片采集事件','SO-003','机加车间'],
-  ['09:56',1,'阀板精加工工序完成','SO-002','机加车间'],
-  ['09:15',4,'密封圈由原材料库转入装配区','SO-001','原材料库'],
-  ['08:40',6,'首批阀体办理发运交接','SO-003','成品库']
-].map(([time, type, title, order, source], index) => ({
-  id: 'EV-10' + (7-index), time, type: eventTypes[type], title, order, source, exception: type === 3
-}))
 export const productionMetrics = [
   ['今日生产数量',286,'件'], ['任务完成率',92.4,'%'], ['质量合格率',98.6,'%']
 ]

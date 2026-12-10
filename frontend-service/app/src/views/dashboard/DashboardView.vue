@@ -1,9 +1,12 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, onMounted } from 'vue'
+import axios from 'axios'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeading from '../../components/common/PageHeading.vue'
 import StatusLabel from '../../components/common/StatusLabel.vue'
-import { productionMetrics, events } from '../../config/preview.js'
+import { productionMetrics } from '../../config/preview.js'
+import RequestState from '../../components/RequestState.vue'
+import { useResource } from '../../composables/useResource.js'
 import KeyOrders from '../../components/KeyOrders.vue'
 import OperationsChart from '../../components/charts/OperationsChart.vue'
 import OrderMetrics from '../../components/OrderMetrics.vue'
@@ -15,6 +18,13 @@ const router = useRouter()
 const workspace = useWorkspace()
 const agent = useAgent()
 const {data: pending, loading, error, load} = usePendingOrders()
+const { data: events, loading: eventsLoading, error: eventsError, load: loadEvents } = useResource(async signal => {
+  const { data } = await axios.get('/api/production-event-files/latest', { signal, timeout: 15000 })
+  if (!Array.isArray(data)) throw new Error('生产事件响应无效')
+  return data
+})
+const eventClock = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Shanghai' })
+onMounted(() => loadEvents())
 const range = computed({ get: () => route.query.range === 'month' ? 'month' : 'week',
   set: range => router.replace({ query: { ...route.query, range } }) })
 function analyze() { agent.current.draft = '分析当前重点订单的交付风险'; workspace.agentOpen = true }
@@ -38,9 +48,15 @@ function analyze() { agent.current.draft = '分析当前重点订单的交付风
     </article>
   </div>
   <KeyOrders />
-  <section class="panel"><div class="toolbar"><h2>最新生产事件</h2><router-link :to="{name:'events.feed'}">查看事件中心 →</router-link></div>
-    <router-link v-for="e in events.slice(0,3)" :key="e.id" class="event-line" :to="{name:'events.feed',query:{event:e.id}}">
-      <time>{{ e.time }}</time><StatusLabel :tone="e.exception ? 'danger' : 'neutral'">{{ e.type }}</StatusLabel><span>{{ e.title }}</span><small>{{ e.source }}</small>
-    </router-link>
+  <section class="panel"><div class="toolbar"><h2>最新生产事件</h2><div class="actions">
+    <el-button text size="small" :disabled="eventsLoading" @click="loadEvents()">刷新</el-button>
+    <router-link :to="{name:'events.feed'}">查看事件中心 →</router-link></div></div>
+    <RequestState :loading="eventsLoading" :error="eventsError" @retry="loadEvents()">
+      <router-link v-for="e in events" :key="e.event_id" class="event-line" :to="{name:'events.feed',query:{event:e.event_id}}">
+        <time :datetime="e.occurred_at" :title="new Date(e.occurred_at).toLocaleString('zh-CN', {timeZone:'Asia/Shanghai'})">{{ eventClock.format(new Date(e.occurred_at)) }}</time>
+        <StatusLabel tone="neutral">{{ e.event_type }}</StatusLabel><span>{{ e.title }}</span><small>{{ e.source }}</small>
+      </router-link>
+      <p v-if="!events?.length">暂无生产事件</p>
+    </RequestState>
   </section>
 </template>

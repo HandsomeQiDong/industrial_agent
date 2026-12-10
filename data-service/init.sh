@@ -186,10 +186,9 @@ GRANT SELECT, INSERT, UPDATE, DELETE
 -- SELECT：查询历史生产事件
 -- INSERT：新增生产事件
 --
--- 不授予 UPDATE 和 DELETE
--- 原则上历史生产事件只允许新增，不允许覆盖和删除
+-- UPDATE / DELETE：通过通用数据库服务维护事件，外键约束继续生效
 
-GRANT SELECT, INSERT
+GRANT SELECT, INSERT, UPDATE, DELETE
     ON public.production_events
     TO mcp_writer;
 
@@ -201,10 +200,9 @@ GRANT SELECT, INSERT
 -- SELECT：查询附件信息
 -- INSERT：新增附件记录
 --
--- 暂不授予 UPDATE 和 DELETE
--- 避免随意修改历史附件关联关系
+-- UPDATE / DELETE：维护附件登记记录
 
-GRANT SELECT, INSERT
+GRANT SELECT, INSERT, UPDATE, DELETE
     ON public.production_event_files
     TO mcp_writer;
 

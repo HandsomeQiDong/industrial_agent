@@ -1,10 +1,13 @@
-import os
+"""PostgreSQL 通用行服务：在同一进程提供 MCP 工具、通用 HTTP CRUD 和工作台业务接口。"""
 import base64
+import json
+import os
 import secrets
 from datetime import date
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 from pydantic_core import to_jsonable_python
@@ -12,7 +15,9 @@ from pydantic_core import to_jsonable_python
 # 加载当前文件所在目录下的环境变量配置文件
 load_dotenv(Path(__file__).resolve().parent / ".env")
 import psycopg
+from psycopg import sql
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb, set_json_loads
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.concurrency import run_in_threadpool
@@ -62,6 +67,212 @@ DB_CONFIG = {
 def get_connection():
     """建立数据库连接。"""
     return psycopg.connect(**DB_CONFIG)
+
+
+def table_columns(conn, schema, table):
+    columns = conn.execute("""
+        SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type,
+               a.attnotnull AS not_null, a.attgenerated <> '' AS generated,
+               a.attidentity AS identity_kind
+        FROM pg_catalog.pg_class c
+        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+        JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid
+        WHERE n.nspname::text = %s AND c.relname::text = %s AND c.relkind IN ('r', 'p')
+          AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+          AND a.attnum > 0 AND NOT a.attisdropped
+          AND has_schema_privilege(n.oid, 'USAGE')
+          AND has_table_privilege(c.oid, 'SELECT')
+        ORDER BY a.attnum
+    """, (schema, table)).fetchall()
+    if not columns:
+        raise ValueError("业务表不存在或当前角色无权读取")
+    return {column["name"]: column for column in columns}
+
+
+class TableRows:
+    def __init__(self, conn, schema, table):
+        self.conn = conn
+        self.columns = table_columns(conn, schema, table)
+        self.table = sql.Identifier(schema, table)
+        self.input_row = sql.SQL("jsonb_populate_record(NULL::{}, %s)").format(self.table)
+        set_json_loads(partial(json.loads, parse_float=Decimal), conn)
+
+    def check_fields(self, values, *, writing=False):
+        for name in values:
+            column = self.columns.get(name)
+            if not column:
+                raise ValueError(f"未知字段：{name}")
+            if writing and (column["generated"] or column["identity_kind"] == "a"):
+                raise ValueError(f"字段由数据库生成：{name}")
+
+    def filtered_source(self, filters):
+        source = sql.SQL(" FROM {} AS t").format(self.table)
+        if not filters:
+            return source, []
+        self.check_fields(filters)
+        conditions = []
+        for name in filters:
+            field = sql.Identifier(name)
+            # json 支持转换为 jsonb 后按内容比较。
+            expr = "t.{0} IS NOT DISTINCT FROM k.{0}"
+            if self.columns[name]["type"] == "json":
+                expr = "t.{0}::jsonb IS NOT DISTINCT FROM k.{0}::jsonb"
+            conditions.append(sql.SQL(expr).format(field))
+        return source + sql.SQL(" CROSS JOIN {} AS k WHERE {}").format(
+            self.input_row, sql.SQL(" AND ").join(conditions)), [Jsonb(filters)]
+
+    def locate_one(self, filters):
+        if not filters:
+            raise ValueError("修改或删除需要提供能定位一行的条件")
+        source, params = self.filtered_source(filters)
+        matches = self.conn.execute(
+            sql.SQL("SELECT t.tableoid, t.ctid") + source + sql.SQL(" LIMIT 2 FOR UPDATE OF t"),
+            params,
+        ).fetchall()
+        if len(matches) != 1:
+            raise ValueError("未找到该记录" if not matches else "条件匹配多行，请提供更具体的条件")
+        return matches[0]["tableoid"], matches[0]["ctid"]
+
+    def write(self, statement, params):
+        row = self.conn.execute(statement + sql.SQL(" RETURNING to_jsonb(t.*) AS record"), params).fetchone()
+        if row is None:
+            raise ValueError("数据库未写入该记录")
+        return to_jsonable_python(row["record"])
+
+
+@mcp.tool()
+def list_tables(schema: str = "public") -> dict:
+    """列出指定业务 schema 下当前角色可读的普通表和分区表。"""
+    with get_connection() as conn:
+        tables = conn.execute("""
+            SELECT c.relname AS name FROM pg_catalog.pg_class c
+            JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname::text = %s AND c.relkind IN ('r', 'p')
+              AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+              AND has_schema_privilege(n.oid, 'USAGE') AND has_table_privilege(c.oid, 'SELECT')
+            ORDER BY c.relname
+        """, (schema,)).fetchall()
+        return {"tables": [t["name"] for t in tables]}
+
+
+@mcp.tool()
+def describe_table(table: str, schema: str = "public") -> dict:
+    """查看业务表的字段、类型及生成列，schema 和 table 分别传入。"""
+    with get_connection() as conn:
+        return {"columns": list(table_columns(conn, schema, table).values())}
+
+
+@mcp.tool()
+def query_table(table: str, filters: dict[str, Any] | None = None, limit: int = 100,
+                offset: int = 0, schema: str = "public") -> dict:
+    """分页查询业务表，filters 为字段到精确值的映射，多个条件同时满足。"""
+    if not 1 <= limit <= 500 or offset < 0:
+        raise ValueError("limit 范围为 1 至 500，offset 必须非负")
+    with get_connection() as conn:
+        rows = TableRows(conn, schema, table)
+        source, params = rows.filtered_source(filters)
+        records = conn.execute(sql.SQL("SELECT to_jsonb(t.*) AS record") + source
+                               + sql.SQL(" ORDER BY t.tableoid, t.ctid LIMIT %s OFFSET %s"),
+                               [*params, limit, offset]).fetchall()
+        return {"data": to_jsonable_python([row["record"] for row in records]), "count": len(records)}
+
+
+@mcp.tool()
+def insert_table_row(table: str, values: dict[str, Any], schema: str = "public") -> dict:
+    """插入一行，省略的字段使用数据库默认值。日期用 ISO 字符串，高精度金额可用十进制字符串。"""
+    with get_connection() as conn:
+        rows = TableRows(conn, schema, table)
+        rows.check_fields(values, writing=True)
+        insert = sql.SQL("INSERT INTO {} AS t").format(rows.table)
+        if not values:
+            return rows.write(insert + sql.SQL(" DEFAULT VALUES"), [])
+        fields = sql.SQL(", ").join(map(sql.Identifier, values))
+        return rows.write(insert + sql.SQL(" ({0}) SELECT {0} FROM {1}").format(fields, rows.input_row),
+                          [Jsonb(values)])
+
+
+@mcp.tool()
+def update_table_row(table: str, filters: dict[str, Any], values: dict[str, Any], schema: str = "public") -> dict:
+    """更新匹配的一行，仅写入 values 指定的字段；条件匹配多行时取消操作。"""
+    if not values:
+        raise ValueError("请提供要更新的字段")
+    with get_connection() as conn:
+        rows = TableRows(conn, schema, table)
+        rows.check_fields(values, writing=True)
+        location = rows.locate_one(filters)
+        assignments = sql.SQL(", ").join(sql.SQL("{0} = v.{0}").format(sql.Identifier(k)) for k in values)
+        query = sql.SQL("UPDATE {} AS t SET {} FROM {} AS v WHERE t.tableoid = %s AND t.ctid = %s").format(
+            rows.table, assignments, rows.input_row)
+        return rows.write(query, [Jsonb(values), *location])
+
+
+@mcp.tool()
+def delete_table_row(table: str, filters: dict[str, Any], confirm: bool = False, schema: str = "public") -> dict:
+    """按条件删除一行；用户确认后传 confirm=true，条件须唯一定位目标。"""
+    if not confirm:
+        raise ValueError("删除操作需要确认")
+    with get_connection() as conn:
+        rows = TableRows(conn, schema, table)
+        location = rows.locate_one(filters)
+        query = sql.SQL("DELETE FROM {} AS t WHERE t.tableoid = %s AND t.ctid = %s").format(rows.table)
+        return rows.write(query, location)
+
+
+class InsertRow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    values: dict[str, Any]
+
+
+class UpdateRow(InsertRow):
+    filters: dict[str, Any] = Field(min_length=1)
+
+
+class DeleteRow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    filters: dict[str, Any] = Field(min_length=1)
+    confirm: StrictBool
+
+
+@mcp.custom_route("/api/database/{schema}/{table}", methods=["GET", "POST", "PATCH", "DELETE"])
+async def database_rows(request: Request) -> JSONResponse:
+    """容器内的通用 HTTP 入口，与 MCP 工具共用行操作及事务。"""
+    token = os.getenv("DATABASE_API_TOKEN")
+    if not token:
+        return JSONResponse({"error": "请先配置 DATABASE_API_TOKEN"}, status_code=503)
+    scheme, _, credential = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() != "bearer" or not secrets.compare_digest(credential.encode(), token.encode()):
+        return JSONResponse({"error": "通用数据库接口需要认证"}, status_code=401,
+                            headers={"WWW-Authenticate": "Bearer"})
+    target = request.path_params
+    try:
+        if request.method in ("GET", "HEAD"):
+            params = request.query_params
+            filters = json.loads(params.get("filters", "{}"))
+            if not isinstance(filters, dict):
+                raise ValueError("filters 必须为 JSON 对象")
+            result = await run_in_threadpool(query_table, **target, filters=filters,
+                                             limit=int(params.get("limit", 100)), offset=int(params.get("offset", 0)))
+        else:
+            if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+                return JSONResponse({"error": "请求体必须为 application/json"}, status_code=415)
+            model, operation = {"POST": (InsertRow, insert_table_row), "PATCH": (UpdateRow, update_table_row),
+                                "DELETE": (DeleteRow, delete_table_row)}[request.method]
+            body = model.model_validate_json(await request.body())
+            result = await run_in_threadpool(operation, **target, **body.model_dump())
+    except (ValidationError, json.JSONDecodeError):
+        return JSONResponse({"error": "请求参数或 JSON 格式无效"}, status_code=422)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    except psycopg.errors.InsufficientPrivilege:
+        return JSONResponse({"error": "数据库角色缺少该操作的权限"}, status_code=403)
+    except psycopg.IntegrityError:
+        return JSONResponse({"error": "记录违反数据库约束"}, status_code=409)
+    except psycopg.DataError:
+        return JSONResponse({"error": "字段值与数据库类型不匹配"}, status_code=422)
+    except psycopg.Error:
+        return JSONResponse({"error": "数据库操作失败"}, status_code=503)
+    return JSONResponse(result, status_code=201 if request.method == "POST" else 200,
+                        headers={"Cache-Control": "no-store"})
 
 
 def execute_sql(sql: str, params: tuple = ()) -> list[dict]:
@@ -146,6 +357,29 @@ async def production_event_files(request: Request) -> JSONResponse:
         equals={"category": "e.event_type", "order": "e.order_id", "event": "e.event_id::text"},
         choices={"categories": "e.event_type", "orders": "e.order_id"},
     )
+
+
+@mcp.custom_route("/api/production-event-files/latest", methods=["GET"])
+async def latest_production_events(request: Request) -> JSONResponse:
+    query = """
+        SELECT e.event_id, e.event_type, e.occurred_at, e.source,
+               COALESCE(NULLIF(btrim(e.remark), ''), f.file_name) AS title
+        FROM public.production_events e
+        JOIN LATERAL (
+            SELECT file_name, created_at, file_id
+            FROM public.production_event_files
+            WHERE event_id = e.event_id
+            ORDER BY created_at DESC, file_id
+            LIMIT 1
+        ) f ON TRUE
+        ORDER BY e.occurred_at DESC, f.created_at DESC, f.file_id
+        LIMIT 3
+    """
+    try:
+        rows = await run_in_threadpool(execute_sql, query)
+    except psycopg.Error:
+        return JSONResponse({"error": "最新生产事件暂时无法读取"}, status_code=503)
+    return JSONResponse(to_jsonable_python(rows), headers={"Cache-Control": "no-store"})
 
 
 @mcp.custom_route("/api/orders/pending-summary", methods=["GET"])
