@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Annotated
 from dotenv import load_dotenv
 from pydantic import Field
+from pydantic_core import to_jsonable_python
 
 # 加载当前文件所在目录下的环境变量配置文件
 load_dotenv(Path(__file__).resolve().parent / ".env")
@@ -72,6 +73,74 @@ def execute_sql(sql: str, params: tuple = ()) -> list[dict]:
                 return cursor.fetchall()
 
             return []
+
+
+def read_register(query, *, source, key, sort, filters, values, choices, page, selected):
+    # SQL 片段由下方两个路由固定提供；所有用户输入均作为参数绑定。
+    where = " WHERE " + " AND ".join(filters) if filters else ""
+    with get_connection() as conn:
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        total = conn.execute("SELECT count(*) AS n FROM " + source + where, values).fetchone()["n"]
+        size = 50
+        page = min(page, max(1, (total + size - 1) // size))
+        select = f"SELECT {query} FROM {source}"
+        rows = conn.execute(select + where + f" ORDER BY {sort} LIMIT %s OFFSET %s",
+                            [*values, size, (page - 1) * size]).fetchall()
+        detail = None
+        if selected:
+            detail = conn.execute(select + f" WHERE {key} = %s", (selected,)).fetchone()
+        options = {}
+        for name, field in choices.items():
+            records = conn.execute(f"SELECT DISTINCT {field} AS value FROM {source} "
+                                   f"WHERE {field} IS NOT NULL ORDER BY 1").fetchall()
+            options[name] = [row["value"] for row in records]
+    return dict(items=rows, total=total, page=page, page_size=size, selected=detail, **options)
+
+
+async def register_response(request, *, query, source, key, sort, search, equals, choices):
+    params = request.query_params
+    try:
+        page = int(params.get("page", "1"))
+        if page < 1:
+            raise ValueError
+    except ValueError:
+        return JSONResponse({"error": "页码必须是正整数"}, status_code=400)
+    filters, values = [], []
+    if keyword := params.get("keyword", "").strip():
+        filters.append(f"strpos(lower(concat_ws(' ', {search})), lower(%s)) > 0")
+        values.append(keyword)
+    for param, field in equals.items():
+        if value := params.get(param):
+            filters.append(f"{field} = %s")
+            values.append(value)
+    try:
+        result = await run_in_threadpool(read_register, query, source=source, key=key, sort=sort,
+                                         filters=filters, values=values, choices=choices,
+                                         page=page, selected=params.get("selected"))
+    except psycopg.Error:
+        return JSONResponse({"error": "数据库记录暂时无法读取"}, status_code=503)
+    return JSONResponse(to_jsonable_python(result), headers={"Cache-Control": "no-store"})
+
+
+@mcp.custom_route("/api/orders", methods=["GET"])
+async def sales_orders(request: Request) -> JSONResponse:
+    return await register_response(
+        request, query="o.*", source="public.orders o", key="o.order_id",
+        sort="o.order_date DESC, o.order_id", search="o.order_id, o.customer, o.product, o.product_model",
+        equals={"category": "o.status"}, choices={"categories": "o.status"},
+    )
+
+
+@mcp.custom_route("/api/production-event-files", methods=["GET"])
+async def production_event_files(request: Request) -> JSONResponse:
+    return await register_response(
+        request, query="f.*, e.event_type, e.order_id, e.occurred_at, e.source",
+        source="public.production_event_files f JOIN public.production_events e ON e.event_id = f.event_id",
+        key="f.file_id::text", sort="e.occurred_at DESC, f.created_at DESC, f.file_id",
+        search="f.file_name, f.file_category, f.file_path, f.remark, e.event_type, e.order_id, e.source, e.event_id",
+        equals={"category": "e.event_type", "order": "e.order_id", "event": "e.event_id::text"},
+        choices={"categories": "e.event_type", "orders": "e.order_id"},
+    )
 
 
 @mcp.custom_route("/api/orders/pending-summary", methods=["GET"])

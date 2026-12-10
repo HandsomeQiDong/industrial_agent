@@ -34,7 +34,7 @@ onMounted(() => document.addEventListener('fullscreenchange', syncFullscreen))
 onBeforeUnmount(() => { document.removeEventListener('fullscreenchange', syncFullscreen); setExpanded(false) })
 watch(() => workspace.agentOpen, open => { if (!open) setExpanded(false) })
 const wall = computed(() => route.name === 'overview.screen')
-const sample = computed(() => ['dashboard','records','events'].includes(route.meta.view))
+const sample = computed(() => ['dashboard','records'].includes(route.meta.view))
 const businessArea = ref(null)
 function resize(next) { width.value = Math.max(360, Math.min(next, 440)) }
 function drag(event) {

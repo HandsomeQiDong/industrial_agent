@@ -11,14 +11,13 @@ const router = useRouter()
 const keyword = usePageQuery('keyword')
 const category = usePageQuery('category')
 const quality = computed(() => route.meta.section === 'quality')
-const sales = computed(() => route.name === 'sales.orders')
 const base = computed(() => quality.value
   ? inspections.filter(i => i.stage === route.path.split('/').at(-1)).map(i => ({...i, name:i.subject, status:i.result}))
-  : orders.map(o => ({...o, order:o.id, id:sales.value ? o.id : o.workOrder, name:o.product})))
+  : orders.map(o => ({...o, order:o.id, id:o.workOrder, name:o.product})))
 const rows = computed(() => base.value.filter(row => (!category.value || row.status === category.value) &&
   [row.id,row.name,row.order].join(' ').toLowerCase().includes(keyword.value.trim().toLowerCase())))
 const categories = computed(() => [...new Set(base.value.map(r => r.status))])
-const selectedId = computed(() => quality.value ? route.query.inspection : sales.value ? route.query.order : route.query.workOrder)
+const selectedId = computed(() => quality.value ? route.query.inspection : route.query.workOrder)
 const selected = computed(() => base.value.find(r => r.id === selectedId.value))
 function show(row) {
   router.replace({ query:{ ...route.query, order:row.order, workOrder:row.workOrder, inspection:quality.value ? row.id : undefined } })
@@ -35,7 +34,7 @@ function close() { router.replace({ query:{ ...route.query, order:undefined, wor
     <small class="result-count">{{ rows.length }} 条记录</small>
   </div>
   <el-table row-key="id" highlight-current-row :current-row-key="selectedId" :data="rows" empty-text="没有匹配的示例记录" @row-click="show">
-    <el-table-column :label="quality ? '检验单号' : sales ? '订单号' : '工单号'" min-width="108">
+    <el-table-column :label="quality ? '检验单号' : '工单号'" min-width="108">
       <template #default="{row}"><el-button link type="primary" @click.stop="show(row)"><span class="object-id">{{ row.id }}</span></el-button></template>
     </el-table-column>
     <el-table-column prop="name" :label="quality ? '检验对象' : '阀门产品'" min-width="112" />

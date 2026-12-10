@@ -5,6 +5,7 @@ const views = {
   dashboard: () => import('../views/dashboard/DashboardView.vue'),
   screen: () => import('../views/dashboard/FactoryScreen.vue'),
   records: () => import('../views/operations/RegisterView.vue'),
+  salesOrders: () => import('../views/operations/SalesOrders.vue'),
   events: () => import('../views/events/EventCenter.vue'),
   special: () => import('../views/equipment/EquipmentWorkspace.vue'),
   agent: () => import('../views/agent/AgentCenter.vue'),
