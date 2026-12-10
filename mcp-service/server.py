@@ -75,7 +75,8 @@ def execute_sql(sql: str, params: tuple = ()) -> list[dict]:
 async def pending_order_summary(request: Request) -> JSONResponse:
     """按当前状态汇总仍需交付的订单，每行订单计为一笔。"""
     sql = """
-        SELECT status AS name, COUNT(*) AS value
+        SELECT status AS name, COUNT(*) AS value,
+               COUNT(*) FILTER (WHERE due_date < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date) AS overdue
         FROM public.orders
         WHERE actual_delivery_date IS NULL
           AND status NOT IN ('已交付', '已取消')
@@ -88,7 +89,12 @@ async def pending_order_summary(request: Request) -> JSONResponse:
     except psycopg.Error:
         return JSONResponse({"error": "订单统计暂不可用"}, status_code=503, headers=headers)
     return JSONResponse(
-        {"total": sum(row["value"] for row in rows), "distribution": rows},
+        {
+            "total": sum(row["value"] for row in rows),
+            "in_production": sum(row["value"] for row in rows if row["name"] == "生产中"),
+            "overdue": sum(row["overdue"] for row in rows),
+            "distribution": [{"name": row["name"], "value": row["value"]} for row in rows],
+        },
         headers=headers,
     )
 

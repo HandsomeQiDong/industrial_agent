@@ -3,9 +3,9 @@ import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeading from '../../components/common/PageHeading.vue'
 import StatusLabel from '../../components/common/StatusLabel.vue'
-import { metrics, orders, events } from '../../config/preview.js'
+import { productionMetrics, salesAmount, orders, events } from '../../config/preview.js'
 import OperationsChart from '../../components/charts/OperationsChart.vue'
-import PendingOrderMetric from '../../components/PendingOrderMetric.vue'
+import OrderMetrics from '../../components/OrderMetrics.vue'
 import { usePendingOrders } from '../../composables/usePendingOrders.js'
 import { useWorkspace } from '../../stores/workspace.js'
 import { useAgent } from '../../stores/agent.js'
@@ -25,16 +25,16 @@ function orderLink(order) { return { name: 'sales.orders', query: { order: order
     <el-button type="primary" @click="analyze">AI 分析交付风险</el-button>
   </PageHeading>
   <section class="kpi-strip" aria-label="订单与销售指标">
-    <div><PendingOrderMetric :summary="pending" :loading="loading" :error="error" @refresh="load()" /></div>
-    <div v-for="[label,value,unit] in metrics.slice(0,3)" :key="label">
-      <el-statistic :class="{'at-risk':label === '逾期订单' && value > 0}" :title="label" :value="value" :precision="Number.isInteger(value) ? 0 : 1">
-        <template #suffix>{{ unit }}</template></el-statistic>
+    <OrderMetrics :summary="pending" :loading="loading" :error="error" @refresh="load()" />
+    <div>
+      <el-statistic title="销售金额" :value="salesAmount" :precision="1">
+        <template #suffix>万元</template></el-statistic>
     </div>
   </section>
   <div class="overview-charts">
     <article class="panel"><div class="toolbar"><h2>生产运行趋势</h2><el-radio-group v-model="range" size="small" aria-label="生产趋势时间范围">
       <el-radio-button value="week">周</el-radio-button><el-radio-button value="month">月</el-radio-button></el-radio-group></div>
-      <div class="production-kpis"><div v-for="[label,value,unit] in metrics.slice(3)" :key="label"><small>{{ label }}</small><strong>{{ value }} <em>{{ unit }}</em></strong></div></div>
+      <div class="production-kpis"><div v-for="[label,value,unit] in productionMetrics" :key="label"><small>{{ label }}</small><strong>{{ value }} <em>{{ unit }}</em></strong></div></div>
       <OperationsChart kind="trend" :range="range" /></article>
     <article class="panel order-distribution"><h2>订单状态分布</h2><small>待交付订单 · 按数据库状态</small>
       <OperationsChart v-if="pending?.total" kind="status" :distribution="pending.distribution" />
