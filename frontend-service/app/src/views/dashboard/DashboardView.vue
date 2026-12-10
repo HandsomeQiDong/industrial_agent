@@ -19,7 +19,7 @@ const workspace = useWorkspace()
 const agent = useAgent()
 const {data: pending, loading, error, load} = usePendingOrders()
 const { data: events, loading: eventsLoading, error: eventsError, load: loadEvents } = useResource(async signal => {
-  const { data } = await axios.get('/api/production-event-files/latest', { signal, timeout: 15000 })
+  const { data } = await axios.get('/api/production-events/latest', { signal, timeout: 15000 })
   if (!Array.isArray(data)) throw new Error('生产事件响应无效')
   return data
 })

@@ -101,7 +101,7 @@ const details = {
         <el-descriptions :column="1" border><el-descriptions-item v-for="(label, key) in details" :key="key" :label="label">
           {{ data.selected[key] ?? '—' }}
         </el-descriptions-item></el-descriptions>
-        <router-link class="details-link" :to="{name:'events.feed',query:{order}}">查看关联事件附件 →</router-link>
+        <router-link class="details-link" :to="{name:'events.feed',query:{order}}">查看关联生产事件 →</router-link>
       </template>
       <el-empty v-else-if="data" description="未找到该订单" />
     </section>

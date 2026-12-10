@@ -288,7 +288,8 @@ def execute_sql(sql: str, params: tuple = ()) -> list[dict]:
             return []
 
 
-def read_register(query, *, source, key, sort, filters, values, choices, page, selected):
+def read_register(query, *, source, key, sort, filters, values, choices, page, selected,
+                  detail_query=None, selected_value="%s"):
     # SQL 片段由下方两个路由固定提供；所有用户输入均作为参数绑定。
     where = " WHERE " + " AND ".join(filters) if filters else ""
     with get_connection() as conn:
@@ -301,7 +302,8 @@ def read_register(query, *, source, key, sort, filters, values, choices, page, s
                             [*values, size, (page - 1) * size]).fetchall()
         detail = None
         if selected:
-            detail = conn.execute(select + f" WHERE {key} = %s", (selected,)).fetchone()
+            detail = conn.execute(f"SELECT {detail_query or query} FROM {source} WHERE {key} = {selected_value}",
+                                  (selected,)).fetchone()
         options = {}
         for name, field in choices.items():
             records = conn.execute(f"SELECT DISTINCT {field} AS value FROM {source} "
@@ -310,7 +312,8 @@ def read_register(query, *, source, key, sort, filters, values, choices, page, s
     return dict(items=rows, total=total, page=page, page_size=size, selected=detail, **options)
 
 
-async def register_response(request, *, query, source, key, sort, search, equals, choices, base_filters=()):
+async def register_response(request, *, query, source, key, sort, search, equals, choices, base_filters=(),
+                            detail_query=None, selected_value="%s"):
     params = request.query_params
     try:
         page = int(params.get("page", "1"))
@@ -329,7 +332,8 @@ async def register_response(request, *, query, source, key, sort, search, equals
     try:
         result = await run_in_threadpool(read_register, query, source=source, key=key, sort=sort,
                                          filters=filters, values=values, choices=choices,
-                                         page=page, selected=params.get("selected"))
+                                         page=page, selected=params.get("selected"),
+                                         detail_query=detail_query, selected_value=selected_value)
     except psycopg.Error:
         return JSONResponse({"error": "数据库记录暂时无法读取"}, status_code=503)
     return JSONResponse(to_jsonable_python(result), headers={"Cache-Control": "no-store"})
@@ -359,20 +363,33 @@ async def production_event_files(request: Request) -> JSONResponse:
     )
 
 
+EVENT_TITLE = "COALESCE(NULLIF(btrim(e.remark), ''), NULLIF(e.payload->>'title', ''), e.source_event_id)"
+EVENT_SORT = "e.occurred_at DESC, e.event_id"
+
+
+@mcp.custom_route("/api/production-events", methods=["GET"])
+async def production_events(request: Request) -> JSONResponse:
+    # 兼容旧链接：通过附件编号定位它所属的事件。
+    selected_value = "(SELECT event_id::text FROM public.production_event_files WHERE file_id::text = %s)" if request.query_params.get("by_file") == "1" else "%s"
+    return await register_response(
+        request, source="public.production_events e", key="e.event_id::text", sort=EVENT_SORT,
+        query=f"e.event_id, e.event_type, e.occurred_at, e.order_id, e.source, {EVENT_TITLE} AS title",
+        search="e.event_id, e.remark, e.payload->>'title', e.source_event_id, e.source, e.event_type, e.order_id",
+        equals={"category": "e.event_type", "order": "e.order_id"},
+        choices={"categories": "e.event_type", "orders": "e.order_id"},
+        detail_query="""e.*, COALESCE((SELECT jsonb_agg(to_jsonb(f) ORDER BY f.created_at, f.file_id)
+                         FROM public.production_event_files f WHERE f.event_id = e.event_id), '[]') AS files""",
+        selected_value=selected_value,
+    )
+
+
 @mcp.custom_route("/api/production-event-files/latest", methods=["GET"])
+@mcp.custom_route("/api/production-events/latest", methods=["GET"])
 async def latest_production_events(request: Request) -> JSONResponse:
-    query = """
-        SELECT e.event_id, e.event_type, e.occurred_at, e.source,
-               COALESCE(NULLIF(btrim(e.remark), ''), f.file_name) AS title
+    query = f"""
+        SELECT e.event_id, e.event_type, e.occurred_at, e.source, {EVENT_TITLE} AS title
         FROM public.production_events e
-        JOIN LATERAL (
-            SELECT file_name, created_at, file_id
-            FROM public.production_event_files
-            WHERE event_id = e.event_id
-            ORDER BY created_at DESC, file_id
-            LIMIT 1
-        ) f ON TRUE
-        ORDER BY e.occurred_at DESC, f.created_at DESC, f.file_id
+        ORDER BY {EVENT_SORT}
         LIMIT 3
     """
     try:
