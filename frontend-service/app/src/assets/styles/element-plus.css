@@ -1,0 +1,45 @@
+:root, html.dark {
+  --el-font-family: var(--font-ui);
+  --el-font-size-base: var(--type-body);
+  --el-bg-color: var(--surface);
+  --el-bg-color-overlay: var(--surface);
+  --el-bg-color-page: var(--canvas);
+  --el-fill-color: var(--soft);
+  --el-fill-color-light: var(--soft);
+  --el-fill-color-lighter: var(--canvas);
+  --el-fill-color-blank: var(--surface);
+  --el-text-color-primary: var(--text);
+  --el-text-color-regular: var(--text);
+  --el-text-color-secondary: var(--muted);
+  --el-border-color: var(--edge);
+  --el-border-color-light: var(--edge);
+  --el-border-color-lighter: var(--edge);
+  --el-border-radius-base: var(--radius-control);
+  --el-border-radius-small: var(--radius-control);
+  --el-color-primary: var(--accent);
+  --el-color-primary-light-3: color-mix(in srgb, var(--accent) 80%, var(--surface));
+  --el-color-primary-light-5: color-mix(in srgb, var(--accent) 54%, var(--surface));
+  --el-color-primary-light-7: color-mix(in srgb, var(--accent) 30%, var(--surface));
+  --el-color-primary-light-8: color-mix(in srgb, var(--accent) 20%, var(--surface));
+  --el-color-primary-light-9: var(--nav-selected);
+  --el-color-primary-dark-2: color-mix(in srgb, var(--accent) 85%, #102e2d);
+  --el-color-success: var(--success);
+  --el-color-warning: var(--warning);
+  --el-color-danger: var(--danger);
+  --el-color-error: var(--danger);
+  --el-box-shadow-light: var(--shadow-popover);
+}
+.el-button { font-weight: 550; }
+html.dark .el-button--primary:not(.is-link, .is-text, .is-plain) { --el-button-text-color: #142222; --el-button-hover-text-color: #142222; }
+.el-table { --el-table-header-bg-color: var(--canvas); --el-table-header-text-color: var(--muted); --el-table-row-hover-bg-color: var(--soft); font-size: 13px; }
+.el-table th.el-table__cell { font-size: var(--type-small); font-weight: 550; }
+.el-table .el-table__cell { padding-block: var(--s2); }
+.el-table .cell { line-height: 21px; }
+.el-dialog, .el-drawer { --el-dialog-border-radius: var(--radius-panel); }
+.el-dialog .el-dialog__title { font-size: 17px; font-weight: 620; }
+.el-tag { --el-tag-border-radius: 5px; }
+.el-progress-bar__outer { background: var(--soft); }
+.el-progress-bar__inner { background-color: var(--accent); }
+.el-skeleton { --el-skeleton-color: var(--soft); }
+.el-alert .el-button { margin-top: var(--s2); }
+.el-descriptions { --el-descriptions-item-bordered-label-background: var(--canvas); }
