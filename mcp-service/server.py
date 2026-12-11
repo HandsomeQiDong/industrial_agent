@@ -7,18 +7,15 @@ import hmac
 import getpass
 import argparse
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from functools import partial
 from pathlib import Path
 from typing import Annotated, Any
 from uuid import UUID, uuid4
-from decimal import ROUND_HALF_UP
 from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator
 from pydantic_core import to_jsonable_python
 
-# 加载当前文件所在目录下的环境变量配置文件
-load_dotenv(Path(__file__).resolve().parent / ".env")
 import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
@@ -31,9 +28,11 @@ from starlette.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 import uvicorn
 
-# ============================
-# 1. 初始化 MCP Server
-# ============================
+# 加载当前文件所在目录下的环境变量配置文件
+load_dotenv(Path(__file__).resolve().parent / ".env")
+
+# 1. 服务配置
+
 
 mcp = FastMCP(
     "PostgreSQL MCP Server",
@@ -50,11 +49,6 @@ mcp = FastMCP(
     ),
 )
 
-
-# ============================
-# 2. 数据库连接配置
-# ============================
-
 DB_CONFIG = {
     "host": os.getenv("DB_HOST", "postgres"),
     "port": int(os.getenv("DB_PORT", "5432")),
@@ -66,14 +60,213 @@ DB_CONFIG = {
 }
 
 
-# ============================
-# 3. 数据库基础操作
-# ============================
+# 2. 数据库连接与 SQL 执行
 
 
 def get_connection():
     """建立数据库连接。"""
     return psycopg.connect(**DB_CONFIG)
+
+def execute_sql(statement: str | sql.Composable, params: tuple = ()) -> list[dict]:
+    """执行内部 SQL 语句并返回结果。"""
+
+    with get_connection() as conn:
+        with conn.cursor() as cursor:
+            cursor.execute(statement, params)
+
+            if cursor.description is not None:
+                return cursor.fetchall()
+
+            return []
+
+
+def write_versioned_row(table, key, method, fields):
+    """业务表单经 Pydantic 验证后写入，更新和删除校验列表读取时的 xmin。"""
+    fields = dict(fields)
+    target = sql.Identifier("public", table)
+    primary_key = sql.Identifier(key)
+    if method == "POST":
+        columns = sql.SQL(", ").join(map(sql.Identifier, fields))
+        statement = sql.SQL("INSERT INTO {} ({}) VALUES ({})").format(
+            target, columns, sql.SQL(", ").join([sql.Placeholder()] * len(fields)))
+        params = list(fields.values())
+    else:
+        identifier, version = fields.pop(key), fields.pop("version")
+        statement = sql.SQL("DELETE FROM {}").format(target)
+        if method != "DELETE":
+            assignments = sql.SQL(", ").join(sql.SQL("{} = %s").format(sql.Identifier(k)) for k in fields)
+            statement = sql.SQL("UPDATE {} SET {}, updated_at = NOW()").format(target, assignments)
+        statement += sql.SQL(" WHERE {}::text = %s AND xmin::text = %s").format(primary_key)
+        params = [*fields.values(), identifier, version]
+    statement += sql.SQL(" RETURNING {}::text AS {}").format(primary_key, primary_key)
+    return execute_sql(statement, tuple(params))
+
+
+# 3. 通用数据库行操作与 MCP 工具
+
+
+def table_columns(conn, schema, table):
+    columns = conn.execute("""
+        SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type,
+               a.attnotnull AS not_null, a.attgenerated <> '' AS generated,
+               a.attidentity AS identity_kind,
+               pg_get_expr(d.adbin, d.adrelid) AS default_value,
+               EXISTS (SELECT 1 FROM pg_catalog.pg_index i
+                       WHERE i.indrelid = c.oid AND i.indisprimary AND a.attnum = ANY(i.indkey)) AS primary_key
+        FROM pg_catalog.pg_class c
+        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+        JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid
+        LEFT JOIN pg_catalog.pg_attrdef d ON d.adrelid = c.oid AND d.adnum = a.attnum
+        WHERE n.nspname::text = %s AND c.relname::text = %s AND c.relkind IN ('r', 'p')
+          AND n.nspname !~ '^pg_' AND n.nspname NOT IN ('information_schema', 'auth')
+          AND a.attnum > 0 AND NOT a.attisdropped
+          AND has_schema_privilege(n.oid, 'USAGE')
+          AND has_table_privilege(c.oid, 'SELECT')
+        ORDER BY a.attnum
+    """, (schema, table)).fetchall()
+    if not columns:
+        raise ValueError("业务表不存在或当前角色无权读取")
+    return {column["name"]: column for column in columns}
+
+
+class TableRows:
+    def __init__(self, conn, schema, table):
+        self.conn = conn
+        self.columns = table_columns(conn, schema, table)
+        self.table = sql.Identifier(schema, table)
+        self.input_row = sql.SQL("jsonb_populate_record(NULL::{}, %s)").format(self.table)
+        set_json_loads(partial(json.loads, parse_float=Decimal), conn)
+
+    def check_fields(self, values, *, writing=False):
+        for name in values:
+            column = self.columns.get(name)
+            if not column:
+                raise ValueError(f"未知字段：{name}")
+            if writing and (column["generated"] or column["identity_kind"] == "a"):
+                raise ValueError(f"字段由数据库生成：{name}")
+
+    def filtered_source(self, filters):
+        source = sql.SQL(" FROM {} AS t").format(self.table)
+        if not filters:
+            return source, []
+        self.check_fields(filters)
+        conditions = []
+        for name in filters:
+            field = sql.Identifier(name)
+            # json 支持转换为 jsonb 后按内容比较。
+            expr = "t.{0} IS NOT DISTINCT FROM k.{0}"
+            if self.columns[name]["type"] == "json":
+                expr = "t.{0}::jsonb IS NOT DISTINCT FROM k.{0}::jsonb"
+            conditions.append(sql.SQL(expr).format(field))
+        return source + sql.SQL(" CROSS JOIN {} AS k WHERE {}").format(
+            self.input_row, sql.SQL(" AND ").join(conditions)), [Jsonb(filters)]
+
+    def locate_one(self, filters):
+        if not filters:
+            raise ValueError("修改或删除需要提供能定位一行的条件")
+        source, params = self.filtered_source(filters)
+        matches = self.conn.execute(
+            sql.SQL("SELECT t.tableoid, t.ctid") + source + sql.SQL(" LIMIT 2 FOR UPDATE OF t"),
+            params,
+        ).fetchall()
+        if len(matches) != 1:
+            raise ValueError("未找到该记录" if not matches else "条件匹配多行，请提供更具体的条件")
+        return matches[0]["tableoid"], matches[0]["ctid"]
+
+    def write(self, statement, params):
+        row = self.conn.execute(statement + sql.SQL(" RETURNING to_jsonb(t.*) AS record"), params).fetchone()
+        if row is None:
+            raise ValueError("数据库未写入该记录")
+        return to_jsonable_python(row["record"])
+
+    def insert(self, values):
+        self.check_fields(values, writing=True)
+        statement = sql.SQL("INSERT INTO {} AS t").format(self.table)
+        if not values:
+            return self.write(statement + sql.SQL(" DEFAULT VALUES"), [])
+        fields = sql.SQL(", ").join(map(sql.Identifier, values))
+        return self.write(
+            statement + sql.SQL(" ({0}) SELECT {0} FROM {1}").format(fields, self.input_row),
+            [Jsonb(values)],
+        )
+
+    def update(self, filters, values):
+        if not values:
+            raise ValueError("请提供要更新的字段")
+        self.check_fields(values, writing=True)
+        location = self.locate_one(filters)
+        assignments = sql.SQL(", ").join(sql.SQL("{0} = v.{0}").format(sql.Identifier(k)) for k in values)
+        statement = sql.SQL("UPDATE {} AS t SET {} FROM {} AS v WHERE t.tableoid = %s AND t.ctid = %s").format(
+            self.table, assignments, self.input_row)
+        return self.write(statement, [Jsonb(values), *location])
+
+    def delete(self, filters):
+        location = self.locate_one(filters)
+        statement = sql.SQL("DELETE FROM {} AS t WHERE t.tableoid = %s AND t.ctid = %s").format(self.table)
+        return self.write(statement, location)
+
+
+@mcp.tool()
+def list_tables(schema: str = "public") -> dict:
+    """列出指定业务 schema 下当前角色可读的普通表和分区表。"""
+    with get_connection() as conn:
+        tables = conn.execute("""
+            SELECT c.relname AS name FROM pg_catalog.pg_class c
+            JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname::text = %s AND c.relkind IN ('r', 'p')
+              AND n.nspname !~ '^pg_' AND n.nspname NOT IN ('information_schema', 'auth')
+              AND has_schema_privilege(n.oid, 'USAGE') AND has_table_privilege(c.oid, 'SELECT')
+            ORDER BY c.relname
+        """, (schema,)).fetchall()
+        return {"tables": [t["name"] for t in tables]}
+
+
+@mcp.tool()
+def describe_table(table: str, schema: str = "public") -> dict:
+    """查看业务表的字段、类型、主键、默认值及生成列，schema 和 table 分别传入。"""
+    with get_connection() as conn:
+        return {"columns": list(table_columns(conn, schema, table).values())}
+
+
+@mcp.tool()
+def query_table(table: str, filters: dict[str, Any] | None = None, limit: int = 100,
+                offset: int = 0, schema: str = "public") -> dict:
+    """分页查询业务表，filters 为字段到精确值的映射，多个条件同时满足。"""
+    if not 1 <= limit <= 500 or offset < 0:
+        raise ValueError("limit 范围为 1 至 500，offset 必须非负")
+    with get_connection() as conn:
+        rows = TableRows(conn, schema, table)
+        source, params = rows.filtered_source(filters)
+        records = conn.execute(sql.SQL("SELECT to_jsonb(t.*) AS record") + source
+                               + sql.SQL(" ORDER BY t.tableoid, t.ctid LIMIT %s OFFSET %s"),
+                               [*params, limit, offset]).fetchall()
+        return {"data": to_jsonable_python([row["record"] for row in records]), "count": len(records)}
+
+
+@mcp.tool()
+def insert_table_row(table: str, values: dict[str, Any], schema: str = "public") -> dict:
+    """插入一行，省略的字段使用数据库默认值。日期用 ISO 字符串，高精度金额可用十进制字符串。"""
+    with get_connection() as conn:
+        return TableRows(conn, schema, table).insert(values)
+
+
+@mcp.tool()
+def update_table_row(table: str, filters: dict[str, Any], values: dict[str, Any], schema: str = "public") -> dict:
+    """更新匹配的一行，仅写入 values 指定的字段；条件匹配多行时取消操作。"""
+    with get_connection() as conn:
+        return TableRows(conn, schema, table).update(filters, values)
+
+
+@mcp.tool()
+def delete_table_row(table: str, filters: dict[str, Any], confirm: bool = False, schema: str = "public") -> dict:
+    """按条件删除一行；用户确认后传 confirm=true，条件须唯一定位目标。"""
+    if not confirm:
+        raise ValueError("删除操作需要确认")
+    with get_connection() as conn:
+        return TableRows(conn, schema, table).delete(filters)
+
+
+# 4. 会话认证与账号维护
 
 
 def password_hash(password, salt=None):
@@ -208,153 +401,7 @@ def manage_user(action, username):
     print("账号操作已完成")
 
 
-def table_columns(conn, schema, table):
-    columns = conn.execute("""
-        SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type,
-               a.attnotnull AS not_null, a.attgenerated <> '' AS generated,
-               a.attidentity AS identity_kind
-        FROM pg_catalog.pg_class c
-        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-        JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid
-        WHERE n.nspname::text = %s AND c.relname::text = %s AND c.relkind IN ('r', 'p')
-          AND n.nspname !~ '^pg_' AND n.nspname NOT IN ('information_schema', 'auth')
-          AND a.attnum > 0 AND NOT a.attisdropped
-          AND has_schema_privilege(n.oid, 'USAGE')
-          AND has_table_privilege(c.oid, 'SELECT')
-        ORDER BY a.attnum
-    """, (schema, table)).fetchall()
-    if not columns:
-        raise ValueError("业务表不存在或当前角色无权读取")
-    return {column["name"]: column for column in columns}
-
-
-class TableRows:
-    def __init__(self, conn, schema, table):
-        self.conn = conn
-        self.columns = table_columns(conn, schema, table)
-        self.table = sql.Identifier(schema, table)
-        self.input_row = sql.SQL("jsonb_populate_record(NULL::{}, %s)").format(self.table)
-        set_json_loads(partial(json.loads, parse_float=Decimal), conn)
-
-    def check_fields(self, values, *, writing=False):
-        for name in values:
-            column = self.columns.get(name)
-            if not column:
-                raise ValueError(f"未知字段：{name}")
-            if writing and (column["generated"] or column["identity_kind"] == "a"):
-                raise ValueError(f"字段由数据库生成：{name}")
-
-    def filtered_source(self, filters):
-        source = sql.SQL(" FROM {} AS t").format(self.table)
-        if not filters:
-            return source, []
-        self.check_fields(filters)
-        conditions = []
-        for name in filters:
-            field = sql.Identifier(name)
-            # json 支持转换为 jsonb 后按内容比较。
-            expr = "t.{0} IS NOT DISTINCT FROM k.{0}"
-            if self.columns[name]["type"] == "json":
-                expr = "t.{0}::jsonb IS NOT DISTINCT FROM k.{0}::jsonb"
-            conditions.append(sql.SQL(expr).format(field))
-        return source + sql.SQL(" CROSS JOIN {} AS k WHERE {}").format(
-            self.input_row, sql.SQL(" AND ").join(conditions)), [Jsonb(filters)]
-
-    def locate_one(self, filters):
-        if not filters:
-            raise ValueError("修改或删除需要提供能定位一行的条件")
-        source, params = self.filtered_source(filters)
-        matches = self.conn.execute(
-            sql.SQL("SELECT t.tableoid, t.ctid") + source + sql.SQL(" LIMIT 2 FOR UPDATE OF t"),
-            params,
-        ).fetchall()
-        if len(matches) != 1:
-            raise ValueError("未找到该记录" if not matches else "条件匹配多行，请提供更具体的条件")
-        return matches[0]["tableoid"], matches[0]["ctid"]
-
-    def write(self, statement, params):
-        row = self.conn.execute(statement + sql.SQL(" RETURNING to_jsonb(t.*) AS record"), params).fetchone()
-        if row is None:
-            raise ValueError("数据库未写入该记录")
-        return to_jsonable_python(row["record"])
-
-
-@mcp.tool()
-def list_tables(schema: str = "public") -> dict:
-    """列出指定业务 schema 下当前角色可读的普通表和分区表。"""
-    with get_connection() as conn:
-        tables = conn.execute("""
-            SELECT c.relname AS name FROM pg_catalog.pg_class c
-            JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-            WHERE n.nspname::text = %s AND c.relkind IN ('r', 'p')
-              AND n.nspname !~ '^pg_' AND n.nspname NOT IN ('information_schema', 'auth')
-              AND has_schema_privilege(n.oid, 'USAGE') AND has_table_privilege(c.oid, 'SELECT')
-            ORDER BY c.relname
-        """, (schema,)).fetchall()
-        return {"tables": [t["name"] for t in tables]}
-
-
-@mcp.tool()
-def describe_table(table: str, schema: str = "public") -> dict:
-    """查看业务表的字段、类型及生成列，schema 和 table 分别传入。"""
-    with get_connection() as conn:
-        return {"columns": list(table_columns(conn, schema, table).values())}
-
-
-@mcp.tool()
-def query_table(table: str, filters: dict[str, Any] | None = None, limit: int = 100,
-                offset: int = 0, schema: str = "public") -> dict:
-    """分页查询业务表，filters 为字段到精确值的映射，多个条件同时满足。"""
-    if not 1 <= limit <= 500 or offset < 0:
-        raise ValueError("limit 范围为 1 至 500，offset 必须非负")
-    with get_connection() as conn:
-        rows = TableRows(conn, schema, table)
-        source, params = rows.filtered_source(filters)
-        records = conn.execute(sql.SQL("SELECT to_jsonb(t.*) AS record") + source
-                               + sql.SQL(" ORDER BY t.tableoid, t.ctid LIMIT %s OFFSET %s"),
-                               [*params, limit, offset]).fetchall()
-        return {"data": to_jsonable_python([row["record"] for row in records]), "count": len(records)}
-
-
-@mcp.tool()
-def insert_table_row(table: str, values: dict[str, Any], schema: str = "public") -> dict:
-    """插入一行，省略的字段使用数据库默认值。日期用 ISO 字符串，高精度金额可用十进制字符串。"""
-    with get_connection() as conn:
-        rows = TableRows(conn, schema, table)
-        rows.check_fields(values, writing=True)
-        insert = sql.SQL("INSERT INTO {} AS t").format(rows.table)
-        if not values:
-            return rows.write(insert + sql.SQL(" DEFAULT VALUES"), [])
-        fields = sql.SQL(", ").join(map(sql.Identifier, values))
-        return rows.write(insert + sql.SQL(" ({0}) SELECT {0} FROM {1}").format(fields, rows.input_row),
-                          [Jsonb(values)])
-
-
-@mcp.tool()
-def update_table_row(table: str, filters: dict[str, Any], values: dict[str, Any], schema: str = "public") -> dict:
-    """更新匹配的一行，仅写入 values 指定的字段；条件匹配多行时取消操作。"""
-    if not values:
-        raise ValueError("请提供要更新的字段")
-    with get_connection() as conn:
-        rows = TableRows(conn, schema, table)
-        rows.check_fields(values, writing=True)
-        location = rows.locate_one(filters)
-        assignments = sql.SQL(", ").join(sql.SQL("{0} = v.{0}").format(sql.Identifier(k)) for k in values)
-        query = sql.SQL("UPDATE {} AS t SET {} FROM {} AS v WHERE t.tableoid = %s AND t.ctid = %s").format(
-            rows.table, assignments, rows.input_row)
-        return rows.write(query, [Jsonb(values), *location])
-
-
-@mcp.tool()
-def delete_table_row(table: str, filters: dict[str, Any], confirm: bool = False, schema: str = "public") -> dict:
-    """按条件删除一行；用户确认后传 confirm=true，条件须唯一定位目标。"""
-    if not confirm:
-        raise ValueError("删除操作需要确认")
-    with get_connection() as conn:
-        rows = TableRows(conn, schema, table)
-        location = rows.locate_one(filters)
-        query = sql.SQL("DELETE FROM {} AS t WHERE t.tableoid = %s AND t.ctid = %s").format(rows.table)
-        return rows.write(query, location)
+# 5. 通用数据库 HTTP 接口
 
 
 class InsertRow(BaseModel):
@@ -414,22 +461,12 @@ async def database_rows(request: Request) -> JSONResponse:
                         headers={"Cache-Control": "no-store"})
 
 
-def execute_sql(sql: str, params: tuple = ()) -> list[dict]:
-    """执行内部 SQL 语句并返回结果。"""
-
-    with get_connection() as conn:
-        with conn.cursor() as cursor:
-            cursor.execute(sql, params)
-
-            if cursor.description is not None:
-                return cursor.fetchall()
-
-            return []
+# 6. 业务列表查询
 
 
 def read_register(query, *, source, key, sort, filters, values, choices, page, selected,
                   detail_query=None, selected_value="%s"):
-    # SQL 片段由下方两个路由固定提供；所有用户输入均作为参数绑定。
+    # SQL 片段由业务路由固定提供；所有用户输入均作为参数绑定。
     where = " WHERE " + " AND ".join(filters) if filters else ""
     with get_connection() as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
@@ -486,6 +523,9 @@ async def register_response(request, *, query, source, key, sort, search, equals
     return JSONResponse(to_jsonable_python(result), headers={"Cache-Control": "no-store"})
 
 
+# 7. 订单 HTTP 接口及统计
+
+
 @mcp.custom_route("/api/orders", methods=["GET"])
 async def sales_orders(request: Request) -> JSONResponse:
     featured = request.query_params.get("featured") == "1"
@@ -496,6 +536,103 @@ async def sales_orders(request: Request) -> JSONResponse:
         equals={"category": "o.status"}, choices={"categories": "o.status"},
         base_filters=("o.is_key_order",) if featured else (),
     )
+
+UnitPrice = Annotated[Decimal, Field(ge=0, max_digits=16, decimal_places=4)]
+
+
+class OrderKey(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    order_id: str = Field(min_length=1, max_length=50)
+
+
+class OrderForm(OrderKey):
+    customer: str = Field(min_length=1, max_length=200)
+    product: str = Field(min_length=1, max_length=100)
+    product_model: str | None = Field(default=None, max_length=100)
+    quantity: int = Field(gt=0, le=2147483647)
+    unit: str = Field(default="台", min_length=1, max_length=20)
+    unit_price: UnitPrice | None = None
+    order_date: date
+    due_date: date
+    actual_delivery_date: date | None = None
+    status: str = Field(default="待生产", min_length=1, max_length=50)
+    priority: int = Field(default=3, ge=1, le=5)
+    remark: str | None = None
+
+
+class ExistingOrder(OrderKey):
+    version: str = Field(pattern=r"^[0-9]+$")
+
+
+class EditedOrder(OrderForm, ExistingOrder):
+    pass
+
+
+class StarredOrder(ExistingOrder):
+    is_key_order: StrictBool
+
+
+@mcp.custom_route("/api/orders", methods=["POST", "PUT", "PATCH", "DELETE"])
+async def write_sales_order(request: Request) -> JSONResponse:
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+        return JSONResponse({"error": "需要 JSON 格式的订单数据"}, status_code=415)
+    method = request.method
+    models = {"POST": OrderForm, "PUT": EditedOrder, "PATCH": StarredOrder, "DELETE": ExistingOrder}
+    try:
+        fields = models[method].model_validate_json(await request.body()).model_dump()
+    except ValidationError as exc:
+        field = ".".join(map(str, exc.errors()[0]["loc"]))
+        return JSONResponse({"error": "订单字段无效：" + (field or "请求内容")}, status_code=422)
+
+    try:
+        rows = await run_in_threadpool(write_versioned_row, "orders", "order_id", method, fields)
+    except psycopg.errors.UniqueViolation:
+        return JSONResponse({"error": "订单号已存在"}, status_code=409)
+    except psycopg.errors.ForeignKeyViolation:
+        return JSONResponse({"error": "该订单已有关联记录，无法删除"}, status_code=409)
+    except psycopg.Error:
+        return JSONResponse({"error": "写入失败，请检查数据库权限和迁移状态"}, status_code=503)
+    if not rows:
+        return JSONResponse({"error": "订单已被修改或删除，请刷新后重试"}, status_code=409)
+    return JSONResponse(rows[0], status_code=201 if method == "POST" else 200)
+
+@mcp.custom_route("/api/orders/pending-summary", methods=["GET"])
+async def pending_order_summary(request: Request) -> JSONResponse:
+    """按当前状态汇总仍需交付的订单，每行订单计为一笔。"""
+    sql = """
+        SELECT status AS name,
+               COUNT(*) FILTER (WHERE actual_delivery_date IS NULL AND status <> '已交付') AS value,
+               COUNT(*) FILTER (WHERE actual_delivery_date IS NULL AND status <> '已交付'
+                                AND due_date < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date) AS overdue,
+               trim_scale((CASE WHEN COUNT(*) = 0 THEN 0 ELSE SUM(amount) END) * 0.0001)::text AS sales_amount_wan,
+               COUNT(*) FILTER (WHERE amount IS NULL) AS unpriced
+        FROM public.orders
+        WHERE status <> '已取消'
+        GROUP BY GROUPING SETS ((), (status))
+        ORDER BY GROUPING(status) DESC, value DESC, status
+    """
+    headers = {"Cache-Control": "no-store"}
+    try:
+        rows = await run_in_threadpool(execute_sql, sql)
+    except psycopg.Error:
+        return JSONResponse({"error": "订单统计暂不可用"}, status_code=503, headers=headers)
+    # 第一行是全部非取消订单的小计，其后各行按状态分组。
+    totals = rows[0]
+    pending = [row for row in rows[1:] if row["value"]]
+    return JSONResponse(
+        {
+            "total": totals["value"],
+            "in_production": sum(row["value"] for row in pending if row["name"] == "生产中"),
+            "overdue": totals["overdue"],
+            "distribution": [{"name": row["name"], "value": row["value"]} for row in pending],
+            "sales_amount_wan": totals["sales_amount_wan"],
+            "unpriced_orders": totals["unpriced"],
+        },
+        headers=headers,
+    )
+
+
+# 8. 客户 HTTP 接口
 
 
 @mcp.custom_route("/api/customers", methods=["GET"])
@@ -562,21 +699,8 @@ async def write_customer(request: Request) -> JSONResponse:
     except ValidationError as exc:
         name = ".".join(map(str, exc.errors()[0]["loc"]))
         return JSONResponse({"error": "客户字段无效：" + (name or "请求内容")}, status_code=422)
-    if request.method == "POST":
-        names = sql.SQL(", ").join(map(sql.Identifier, fields))
-        query = sql.SQL("INSERT INTO public.customers ({}) VALUES ({})").format(
-            names, sql.SQL(", ").join([sql.Placeholder()] * len(fields)))
-        params = list(fields.values())
-    else:
-        customer_id, version = fields.pop("customer_id"), fields.pop("version")
-        query = sql.SQL("DELETE FROM public.customers")
-        if request.method == "PUT":
-            assignments = sql.SQL(", ").join(sql.SQL("{} = %s").format(sql.Identifier(k)) for k in fields)
-            query = sql.SQL("UPDATE public.customers SET {}").format(assignments)
-        query += sql.SQL(" WHERE customer_id::text = %s AND xmin::text = %s")
-        params = [*fields.values(), customer_id, version]
     try:
-        rows = await run_in_threadpool(execute_sql, query + sql.SQL(" RETURNING customer_id::text"), tuple(params))
+        rows = await run_in_threadpool(write_versioned_row, "customers", "customer_id", request.method, fields)
     except psycopg.errors.UniqueViolation:
         return JSONResponse({"error": "客户编号或税号已存在，请检查重复客户"}, status_code=409)
     except psycopg.IntegrityError:
@@ -586,6 +710,9 @@ async def write_customer(request: Request) -> JSONResponse:
     if not rows:
         return JSONResponse({"error": "客户已被修改或删除，请刷新后重试"}, status_code=409)
     return JSONResponse(rows[0], status_code=201 if request.method == "POST" else 200)
+
+
+# 9. 报价 HTTP 接口与事务
 
 
 class QuoteItem(BaseModel):
@@ -782,6 +909,9 @@ async def write_quotation(request):
         return JSONResponse({"error":"报价操作失败，请检查迁移和数据库连接"},status_code=503)
 
 
+# 10. 生产事件 HTTP 接口
+
+
 @mcp.custom_route("/api/production-event-files", methods=["GET"])
 async def production_event_files(request: Request) -> JSONResponse:
     return await register_response(
@@ -830,359 +960,8 @@ async def latest_production_events(request: Request) -> JSONResponse:
     return JSONResponse(to_jsonable_python(rows), headers={"Cache-Control": "no-store"})
 
 
-@mcp.custom_route("/api/orders/pending-summary", methods=["GET"])
-async def pending_order_summary(request: Request) -> JSONResponse:
-    """按当前状态汇总仍需交付的订单，每行订单计为一笔。"""
-    sql = """
-        SELECT status AS name,
-               COUNT(*) FILTER (WHERE actual_delivery_date IS NULL AND status <> '已交付') AS value,
-               COUNT(*) FILTER (WHERE actual_delivery_date IS NULL AND status <> '已交付'
-                                AND due_date < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date) AS overdue,
-               trim_scale((CASE WHEN COUNT(*) = 0 THEN 0 ELSE SUM(amount) END) * 0.0001)::text AS sales_amount_wan,
-               COUNT(*) FILTER (WHERE amount IS NULL) AS unpriced
-        FROM public.orders
-        WHERE status <> '已取消'
-        GROUP BY GROUPING SETS ((), (status))
-        ORDER BY GROUPING(status) DESC, value DESC, status
-    """
-    headers = {"Cache-Control": "no-store"}
-    try:
-        rows = await run_in_threadpool(execute_sql, sql)
-    except psycopg.Error:
-        return JSONResponse({"error": "订单统计暂不可用"}, status_code=503, headers=headers)
-    # 第一行是全部非取消订单的小计，其后各行按状态分组。
-    totals = rows[0]
-    pending = [row for row in rows[1:] if row["value"]]
-    return JSONResponse(
-        {
-            "total": totals["value"],
-            "in_production": sum(row["value"] for row in pending if row["name"] == "生产中"),
-            "overdue": totals["overdue"],
-            "distribution": [{"name": row["name"], "value": row["value"]} for row in pending],
-            "sales_amount_wan": totals["sales_amount_wan"],
-            "unpriced_orders": totals["unpriced"],
-        },
-        headers=headers,
-    )
+# 11. 服务启动与命令行入口
 
-
-# ============================
-# 4. CREATE：新增订单
-# ============================
-
-
-UnitPrice = Annotated[Decimal, Field(ge=0, max_digits=16, decimal_places=4)]
-
-
-class OrderKey(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    order_id: str = Field(min_length=1, max_length=50)
-
-
-class OrderForm(OrderKey):
-    customer: str = Field(min_length=1, max_length=200)
-    product: str = Field(min_length=1, max_length=100)
-    product_model: str | None = Field(default=None, max_length=100)
-    quantity: int = Field(gt=0, le=2147483647)
-    unit: str = Field(default="台", min_length=1, max_length=20)
-    unit_price: UnitPrice | None = None
-    order_date: date
-    due_date: date
-    actual_delivery_date: date | None = None
-    status: str = Field(default="待生产", min_length=1, max_length=50)
-    priority: int = Field(default=3, ge=1, le=5)
-    remark: str | None = None
-
-
-class ExistingOrder(OrderKey):
-    version: str = Field(pattern=r"^[0-9]+$")
-
-
-class EditedOrder(OrderForm, ExistingOrder):
-    pass
-
-
-class StarredOrder(ExistingOrder):
-    is_key_order: StrictBool
-
-
-@mcp.custom_route("/api/orders", methods=["POST", "PUT", "PATCH", "DELETE"])
-async def write_sales_order(request: Request) -> JSONResponse:
-    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
-        return JSONResponse({"error": "需要 JSON 格式的订单数据"}, status_code=415)
-    method = request.method
-    models = {"POST": OrderForm, "PUT": EditedOrder, "PATCH": StarredOrder, "DELETE": ExistingOrder}
-    try:
-        fields = models[method].model_validate_json(await request.body()).model_dump()
-    except ValidationError as exc:
-        field = ".".join(map(str, exc.errors()[0]["loc"]))
-        return JSONResponse({"error": "订单字段无效：" + (field or "请求内容")}, status_code=422)
-
-    if method == "POST":
-        columns = ", ".join(fields)
-        placeholders = ", ".join(["%s"] * len(fields))
-        sql = f"INSERT INTO public.orders ({columns}) VALUES ({placeholders})"
-        params = list(fields.values())
-    else:
-        order_id = fields.pop("order_id")
-        version = fields.pop("version")
-        sql = "DELETE FROM public.orders"
-        if method != "DELETE":
-            assignments = ", ".join(f"{field} = %s" for field in fields)
-            sql = f"UPDATE public.orders SET {assignments}, updated_at = NOW()"
-        sql += " WHERE order_id = %s AND xmin::text = %s"
-        params = [*fields.values(), order_id, version]
-    try:
-        rows = await run_in_threadpool(execute_sql, sql + " RETURNING order_id", tuple(params))
-    except psycopg.errors.UniqueViolation:
-        return JSONResponse({"error": "订单号已存在"}, status_code=409)
-    except psycopg.errors.ForeignKeyViolation:
-        return JSONResponse({"error": "该订单已有关联记录，无法删除"}, status_code=409)
-    except psycopg.Error:
-        return JSONResponse({"error": "写入失败，请检查数据库权限和迁移状态"}, status_code=503)
-    if not rows:
-        return JSONResponse({"error": "订单已被修改或删除，请刷新后重试"}, status_code=409)
-    return JSONResponse(rows[0], status_code=201 if method == "POST" else 200)
-
-
-@mcp.tool()
-def create_order(
-    order_id: str,
-    customer: str,
-    product: str,
-    quantity: int,
-    due_date: date,
-    status: str = "待生产",
-    unit_price: UnitPrice | None = None,
-) -> dict:
-    """新增一条订单记录。
-
-    Args:
-        order_id: 唯一订单编号。
-        customer: 客户名称。
-        product: 产品名称。
-        quantity: 订单数量，必须大于0。
-        due_date: 计划交付日期，格式为YYYY-MM-DD。
-        status: 订单状态，默认为待生产。
-        unit_price: 单价（元），最多四位小数，留空表示未报价。
-    """
-
-    if quantity <= 0:
-        raise ValueError("订单数量必须大于0")
-
-    sql = """
-        INSERT INTO public.orders (
-            order_id,
-            customer,
-            product,
-            quantity,
-            due_date,
-            status,
-            unit_price
-        )
-        VALUES (%s, %s, %s, %s, %s, %s, %s)
-        RETURNING *;
-    """
-
-    rows = execute_sql(
-        sql,
-        (
-            order_id,
-            customer,
-            product,
-            quantity,
-            due_date,
-            status,
-            unit_price,
-        ),
-    )
-
-    return {
-        "success": True,
-        "message": "订单创建成功",
-        "data": rows[0],
-    }
-
-
-# ============================
-# 5. READ：查询订单
-# ============================
-
-
-@mcp.tool()
-def query_orders(
-    order_id: str | None = None,
-    customer: str | None = None,
-    product: str | None = None,
-    status: str | None = None,
-    limit: int = 100,
-) -> dict:
-    """根据指定条件查询订单，不指定条件时查询订单列表。
-
-    Args:
-        order_id: 订单编号。
-        customer: 客户名称。
-        product: 产品名称。
-        status: 订单状态。
-        limit: 最大返回记录数，范围为1至500。
-    """
-
-    if not 1 <= limit <= 500:
-        raise ValueError("limit 必须在1至500之间")
-
-    sql = "SELECT * FROM public.orders WHERE 1=1"
-
-    params = []
-
-    if order_id is not None:
-        sql += " AND order_id = %s"
-        params.append(order_id)
-
-    if customer is not None:
-        sql += " AND customer = %s"
-        params.append(customer)
-
-    if product is not None:
-        sql += " AND product = %s"
-        params.append(product)
-
-    if status is not None:
-        sql += " AND status = %s"
-        params.append(status)
-
-    sql += " ORDER BY due_date, order_id LIMIT %s"
-    params.append(limit)
-
-    rows = execute_sql(sql, tuple(params))
-
-    return {
-        "success": True,
-        "count": len(rows),
-        "data": rows,
-    }
-
-
-# ============================
-# 6. UPDATE：修改订单
-# ============================
-
-
-@mcp.tool()
-def update_order(
-    order_id: str,
-    customer: str | None = None,
-    product: str | None = None,
-    quantity: int | None = None,
-    due_date: date | None = None,
-    status: str | None = None,
-    unit_price: UnitPrice | None = None,
-) -> dict:
-    """根据订单编号修改订单，仅修改传入的字段。
-
-    Args:
-        order_id: 待修改的订单编号。
-        customer: 新客户名称。
-        product: 新产品名称。
-        quantity: 新订单数量。
-        due_date: 新计划交付日期。
-        status: 新订单状态。
-        unit_price: 新单价（元），最多四位小数。
-    """
-
-    if quantity is not None and quantity <= 0:
-        raise ValueError("订单数量必须大于0")
-
-    if all(value is None for value in [customer, product, quantity, due_date, status, unit_price]):
-        raise ValueError("至少需要指定一个待修改字段")
-
-    sql = """
-        UPDATE public.orders
-        SET
-            customer = COALESCE(%s, customer),
-            product = COALESCE(%s, product),
-            quantity = COALESCE(%s, quantity),
-            due_date = COALESCE(%s, due_date),
-            status = COALESCE(%s, status),
-            unit_price = COALESCE(%s, unit_price)
-        WHERE order_id = %s
-        RETURNING *;
-    """
-
-    rows = execute_sql(
-        sql,
-        (
-            customer,
-            product,
-            quantity,
-            due_date,
-            status,
-            unit_price,
-            order_id,
-        ),
-    )
-
-    if not rows:
-        return {
-            "success": False,
-            "message": "指定订单不存在",
-        }
-
-    return {
-        "success": True,
-        "message": "订单修改成功",
-        "data": rows[0],
-    }
-
-
-# ============================
-# 7. DELETE：删除订单
-# ============================
-
-
-@mcp.tool()
-def delete_order(
-    order_id: str,
-    confirm: bool = False,
-) -> dict:
-    """根据订单编号永久删除单条订单。
-
-    必须在用户明确确认删除后，才可以将confirm设置为True。
-
-    Args:
-        order_id: 待删除的订单编号。
-        confirm: 是否已确认删除。
-    """
-
-    if not confirm:
-        return {
-            "success": False,
-            "message": "删除操作需要确认",
-        }
-
-    sql = """
-        DELETE FROM public.orders
-        WHERE order_id = %s
-        RETURNING *;
-    """
-
-    rows = execute_sql(sql, (order_id,))
-
-    if not rows:
-        return {
-            "success": False,
-            "message": "指定订单不存在",
-        }
-
-    return {
-        "success": True,
-        "message": "订单删除成功",
-        "data": rows[0],
-    }
-
-
-# ============================
-# 8. 启动 MCP Server
-# ============================
 
 def create_app():
     app = mcp.streamable_http_app()

@@ -68,7 +68,7 @@ auth.users 保存 scrypt 密码哈希，auth.sessions 保存会话令牌哈希�
 
 公网部署使用 HTTPS，并在 mcp-service/.env 中设置 `AUTH_COOKIE_SECURE=true` 后重新创建 python-dev。HTTP 本地或 SSH 隧道调试可使用默认值 false。前端通过同源 `/api/auth` 代理登录，DSH 的 MCP 连接继续使用现有容器内部地址。
 
-`list_tables` 列出当前数据库角色可读的业务表，`describe_table` 查看字段。各工具的 `schema` 默认是 `public`，可显式指定其他业务 schema。现有订单专用工具仍可使用。
+`server.py` 对 DSH 注册六个通用工具：`list_tables`、`describe_table`、`query_table`、`insert_table_row`、`update_table_row`、`delete_table_row`。各工具的 `schema` 默认是 `public`，可显式指定其他业务 schema。`describe_table` 返回字段类型、主键、默认值和生成列信息。订单操作也通过这套工具执行。
 
 | MCP 工具 | 参数示例 |
 | --- | --- |
