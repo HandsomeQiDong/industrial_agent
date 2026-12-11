@@ -14,10 +14,11 @@ import { useRegister } from '../../composables/useRegister.js'
 const keyword = usePageQuery('keyword')
 const category = usePageQuery('category')
 const order = usePageQuery('order')
+const customer = usePageQuery('customer')
 const route = useRoute()
 const router = useRouter()
 const { data, loading, error, refresh } = useRegister('/api/orders',
-  () => ({ keyword: keyword.value, category: category.value }), order)
+  () => ({ keyword: keyword.value, category: category.value, customer: customer.value }), order)
 const editorOpen = ref(false)
 const editing = ref(null)
 const writing = ref(false)
@@ -75,6 +76,7 @@ async function changeOrder(row, remove = false) {
     <section class="crm-register" aria-label="订单档案">
       <div class="crm-register-heading"><h2>订单档案</h2><span v-if="data" class="crm-result-count" role="status">{{ keyword || category ? '筛选结果' : '共' }} <b>{{ data.total }}</b> 条订单</span></div>
       <div class="crm-filters">
+        <div v-if="customer" class="crm-search-field"><span>正在查看关联客户的订单</span><el-button text size="small" @click="customer = ''">显示全部客户</el-button></div>
         <div class="crm-search-field"><label for="sales-order-search">搜索订单</label>
         <el-input id="sales-order-search" v-model="keyword" :prefix-icon="Search" clearable placeholder="订单号、客户或产品" aria-label="搜索订单" /></div>
         <div class="crm-status-field"><label for="sales-order-status">订单状态</label>
@@ -83,7 +85,7 @@ async function changeOrder(row, remove = false) {
         </el-select></div>
         <el-button v-if="keyword || category" text size="small" @click="router.replace({query:{...route.query,keyword:undefined,category:undefined}})">清除筛选</el-button>
       </div>
-      <RequestState :loading="loading" :error="error" @retry="refresh()">
+      <RequestState :loading="loading" :error="error" :has-data="Boolean(data)" @retry="refresh()">
         <el-table :data="data?.items" row-key="order_id" :row-class-name="({row}) => row.order_id === order ? 'crm-row-selected' : ''"
           @row-click="row => order = row.order_id">
           <el-table-column label="重点" width="64" align="center"><template #default="{row}">

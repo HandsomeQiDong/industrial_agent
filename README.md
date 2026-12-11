@@ -10,6 +10,30 @@ delivery-ai/
 
 `mcp-service/server.py` 是单文件服务入口，向 DSH 提供 MCP 工具，也向应用提供按 schema 和表名调用的 HTTP 接口。工作台业务接口使用用户登录会话。
 
+## 业务数据一致性与编辑保护（迁移 008）
+
+已有数据库必须先执行迁移，再部署新版后端与前端。先备份数据库，使用以下只读检查列出历史矛盾记录及不能唯一匹配的客户；检查脚本不会修改数据。
+
+```sh
+sudo docker exec -i delivery-postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < data-service/checks/business_integrity.sql
+sudo docker exec -i delivery-postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < data-service/migrations/008_business_integrity.sql
+sudo docker restart python-dev node-dev
+```
+
+迁移新增订单的 `customer_id`、`customer_snapshot` 和 `source_quotation_item_id`。来源报价优先确定客户与成交时快照，其余历史订单仅按去除首尾空格后的企业全称唯一匹配；重名或未建档的订单保留原文、保持未关联，随后可在编辑订单中人工选择客户。不会自动创建客户或猜测交付日期。人工更换关联客户时，原始名称另存于快照并在订单详情中展示。新增订单必须选择客户档案，客户名称和快照由数据库生成；客户改名不改写历史订单。报价转单保留已接受版本的客户快照、负责人和每条产品来源，下单日期沿用报价日期，计划交付日期沿用报价交付日期。客户详情可跳转关联报价及订单，订单可返回客户档案和来源报价。
+
+订单状态固定为待生产、生产中、待发运、已交付、已取消。已交付必须有实际交付日期，其他状态必须为空；计划、实际及预计交付日期不得早于下单日期。已交付或已取消订单若需恢复，须先保存为待生产。状态与日期约束使用 `NOT VALID` 保留原有矛盾记录，但新增和修改均受约束；历史数据须按真实情况人工核对后修正，不会由迁移静默改变业务状态。
+
+报价规则下沉为数据库触发器：正式报价的内容与产品明细冻结，只能按合法状态流转；修订保留原版本，转单必须在同一事务中生成全部订单、双向来源关联和转单标记。通用 MCP 六工具保持不变，普通 CRUD 不能伪造转单或部分转单。多行事务由原业务报价接口执行。报价明细变化也更新主记录版本，防止旧表单覆盖 MCP 刚修改的产品。通用工具复用业务表单的字段验证，HTTP、MCP 与直接 SQL 均受数据库业务约束。
+
+驾驶舱和工业大屏在生产指标及趋势旁标注“示例数据 · 非实时生产数据”；数据库订单指标显示读取时间（北京时间）和刷新/失败状态。全局底部不再固定显示“服务待接入”。示例数值未冒充真实生产数据。
+
+客户、报价、订单、履约节点与跟进表单提供关闭、路由切换及浏览器离开保护。未提交内容保存在当前标签页的 `sessionStorage`，按账号和记录隔离，只有用户点击“恢复草稿”才会填回，保存成功即清除。基于旧记录版本的草稿不允许覆盖新版本。关闭标签页会失去该标签页草稿，浏览器存储不可用时仍可编辑并显示真实的丢失提示。AI 宽度、导航紧凑模式及展开分组保存到 `localStorage`；DSH 每次打开平台仍默认展开。列表原条件刷新保留上次内容并注明刷新或失败状态，切换条件会清空旧数据，避免错认记录。
+
+人工修正历史数据后，可由管理员使用 `ALTER TABLE ... VALIDATE CONSTRAINT ...` 验证迁移中命名的约束；检查未通过前不应把历史数据视为已完成清洗。
+
+回归测试见 [业务一致性测试说明](mcp-service/tests/README.md)。测试使用独立数据库，不连接运行中的业务库。
+
 ## 销售订单详情与跟进
 
 销售订单详情提供订单资料、履约进展、跟进记录三个页签。负责人和预计交期保存在原 orders 表，节点与跟进记录通过 order_id 关联。履约页按北京时间计算逾期天数及预计延期，展示来源报价和最近 20 条生产事件。业务人员可建立七个标准节点并登记计划与实际完成日期；交付完成节点直接使用订单实际交付日期和状态。
@@ -86,7 +110,7 @@ auth.users 保存 scrypt 密码哈希，auth.sessions 保存会话令牌哈希�
 | MCP 工具 | 参数示例 |
 | --- | --- |
 | `query_table` | `{"table":"orders","filters":{"status":"生产中"},"limit":20,"offset":0}` |
-| `insert_table_row` | `{"table":"orders","values":{"order_id":"SO-NEW","customer":"客户名称","product":"球阀","quantity":1,"due_date":"2027-01-31"}}` |
+| `insert_table_row` | `{"table":"orders","values":{"order_id":"SO-NEW","customer_id":"<已存在的客户 UUID>","product":"球阀","quantity":1,"due_date":"2027-01-31"}}` |
 | `update_table_row` | `{"table":"orders","filters":{"order_id":"SO-NEW"},"values":{"unit_price":"125.5000"}}` |
 | `delete_table_row` | `{"table":"orders","filters":{"order_id":"SO-NEW"},"confirm":true}` |
 
@@ -101,6 +125,6 @@ auth.users 保存 scrypt 密码哈希，auth.sessions 保存会话令牌哈希�
 | 方法 | 对 `/api/database/public/orders` 的操作 |
 | --- | --- |
 | GET | 查询。可选参数 `filters` 为 URL 编码的 JSON 对象，另可传 `limit` 和 `offset`。 |
-| POST | 新增。请求体为 `{"values":{"order_id":"SO-NEW","customer":"客户名称","product":"球阀","quantity":1,"due_date":"2027-01-31"}}`。 |
+| POST | 新增。请求体为 `{"values":{"order_id":"SO-NEW","customer_id":"<已存在的客户 UUID>","product":"球阀","quantity":1,"due_date":"2027-01-31"}}`。 |
 | PATCH | 修改。请求体为 `{"filters":{"order_id":"SO-NEW"},"values":{"quantity":2}}`。 |
 | DELETE | 删除。请求体为 `{"filters":{"order_id":"SO-NEW"},"confirm":true}`。 |

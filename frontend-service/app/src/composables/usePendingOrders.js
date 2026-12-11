@@ -10,7 +10,7 @@ export function usePendingOrders() {
       throw new Error('订单统计响应无效')
     }
     return data
-  })
+  }, { retainData: true })
   onMounted(() => resource.load())
   return resource
 }

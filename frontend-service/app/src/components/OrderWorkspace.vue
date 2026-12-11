@@ -43,12 +43,15 @@ const details = {
 <template>
   <div class="sales-order-detail">
   <div class="sales-detail-identity"><h3>{{order.order_id}}</h3><p class="crm-secondary">{{order.customer}} · {{order.product}}</p></div>
+  <p v-if="order.customer_id"><router-link :to="{name:'sales.customers',query:{customer:order.customer_id}}">查看关联客户档案 →</router-link><small class="crm-secondary">订单客户名称保留成交时的历史快照。</small></p>
+  <p v-else class="crm-secondary">历史订单尚未关联客户档案，可在编辑订单时选择客户；原始客户名称已保留。</p>
   <OrderActivityEditor v-if="kind" :order-id="order.order_id" :kind="kind" :record="editing" @close="kind=''" @saved="saved" />
   <el-tabs v-model="activeTab">
     <el-tab-pane name="info" label="订单资料">
       <el-button class="edit-order" @click="$emit('edit',order)">编辑订单资料</el-button>
       <dl class="sales-info-grid">
         <div v-for="(label,key) in details" :key="key"><dt>{{label}}</dt><dd>{{order[key] === '' || order[key] == null ? '—' : order[key]}}</dd></div>
+        <div v-if="order.customer_snapshot?.original_customer_name"><dt>原始客户名称</dt><dd>{{order.customer_snapshot.original_customer_name}}</dd></div>
         <div><dt>创建时间</dt><dd>{{time(order.created_at)}}</dd></div>
         <div><dt>更新时间</dt><dd>{{time(order.updated_at)}}</dd></div>
       </dl>

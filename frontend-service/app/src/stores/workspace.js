@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
+import { usePreference } from '../composables/usePreference.js'
 
 // 业务选择与筛选写入路由查询，使刷新、浏览器后退和智能体读取同一份上下文。
 export function businessContext(route) {
@@ -12,7 +13,9 @@ export function businessContext(route) {
 
 export const useWorkspace = defineStore('workspace', () => {
   const agentOpen = ref(true)
-  const compactNav = ref(window.innerWidth < 1000)
+  const compactNav = usePreference('compactNav', window.innerWidth < 1000)
+  const agentWidth = usePreference('agentWidth', 560, value => Number.isFinite(value) && value >= 360 && value <= 840)
+  const navExpanded = usePreference('navExpanded', null, value => value === null || (Array.isArray(value) && value.every(id => typeof id === 'string')))
   const revision = ref(0)
   const analysis = ref('')
   const operation = ref('')
@@ -24,5 +27,5 @@ export const useWorkspace = defineStore('workspace', () => {
     try { localStorage.setItem('valve_rul_theme', value ? 'dark' : 'light') } catch { /* 仅在本页生效 */ }
   }
   theme(dark.value)
-  return { agentOpen, compactNav, dark, theme, revision, analysis, operation }
+  return { agentOpen, compactNav, agentWidth, navExpanded, dark, theme, revision, analysis, operation }
 })

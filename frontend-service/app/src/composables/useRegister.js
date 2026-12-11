@@ -10,7 +10,7 @@ export function useRegister(path, filters, selection = ref('')) {
       throw new Error('记录列表响应无效，请检查前端代理和后端版本')
     }
     return data
-  })
+  }, { retainData: (args, previous) => JSON.stringify(args) === JSON.stringify(previous) })
   function refresh(nextPage = page.value) {
     page.value = nextPage
     return resource.load({ ...filters(), selected: selection.value || undefined, page: nextPage })

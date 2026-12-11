@@ -1,4 +1,5 @@
 <script setup>
+import DataOrigin from './common/DataOrigin.vue'
 defineProps({ summary: Object, error: String, loading: Boolean, panel: Boolean })
 defineEmits(['refresh'])
 const metrics = [
@@ -11,8 +12,9 @@ const metrics = [
   <div v-for="[key, label] in metrics" :key="key" :class="{ panel }">
     <el-statistic :value="summary?.[key]" :formatter="summary ? undefined : () => '—'" :aria-busy="loading"
       :class="{ 'at-risk': key === 'overdue' && summary?.overdue > 0 }">
-      <template #title>{{ label }} · 数据库
+      <template #title>{{ label }}{{ key === 'total' ? '' : ' · 数据库' }}
         <el-button v-if="key === 'total'" link size="small" :disabled="loading" aria-label="刷新订单统计" @click="$emit('refresh')">刷新</el-button>
+        <DataOrigin v-if="key === 'total'" :updated-at="summary?.as_of" :loading="loading" :error="error" />
       </template>
       <template #suffix>{{ summary ? '笔' : error ? '读取失败' : '读取中' }}</template>
     </el-statistic>

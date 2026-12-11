@@ -1,21 +1,25 @@
 import { onScopeDispose, ref, shallowRef } from 'vue'
 
 // 组件卸载或切换阀门时丢弃旧请求，避免较慢的响应覆盖当前选择。
-export function useResource(fetcher) {
+export function useResource(fetcher, { retainData = false } = {}) {
   const data = shallowRef(null)
   const loading = ref(false)
   const error = ref('')
+  const updatedAt = ref(null)
   let active
+  let previousArgs
   async function load(...args) {
     active?.abort()
     const request = new AbortController()
     active = request
-    data.value = null
+    const keep = typeof retainData === 'function' ? retainData(args, previousArgs) : retainData
+    previousArgs = args
+    if (!keep) { data.value = null; updatedAt.value = null }
     error.value = ''
     loading.value = true
     try {
       const result = await fetcher(...args, request.signal)
-      if (!request.signal.aborted) data.value = result
+      if (!request.signal.aborted) { data.value = result; updatedAt.value = new Date().toISOString() }
     } catch (cause) {
       if (!request.signal.aborted) error.value = cause.message
     } finally {
@@ -23,5 +27,5 @@ export function useResource(fetcher) {
     }
   }
   onScopeDispose(() => active?.abort())
-  return { data, error, loading, load }
+  return { data, error, loading, updatedAt, load }
 }

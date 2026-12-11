@@ -23,4 +23,4 @@ const root = useChart(p => {
     series:[{type:'line',name:'产量（件）',data:trend.values,symbolSize:5,lineStyle:{width:2.5},itemStyle:{color:p.accent},areaStyle:{color:p.accent,opacity:.07}}] }
 })
 </script>
-<template><div ref="root" class="operations-chart" role="img" :aria-label="kind === 'status' ? '待交付订单按数据库状态统计，单位笔' : (range === 'month' ? '按周统计的月产量' : '按日统计的周产量') + '，单位件'" /></template>
+<template><div ref="root" class="operations-chart" role="img" :aria-label="kind === 'status' ? '待交付订单按数据库状态统计，单位笔' : '示例数据，非实时生产数据：' + (range === 'month' ? '按周统计的月产量' : '按日统计的周产量') + '，单位件'" /></template>

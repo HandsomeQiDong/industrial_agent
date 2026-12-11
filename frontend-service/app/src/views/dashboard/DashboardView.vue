@@ -3,6 +3,7 @@ import { computed, onMounted } from 'vue'
 import axios from 'axios'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeading from '../../components/common/PageHeading.vue'
+import DataOrigin from '../../components/common/DataOrigin.vue'
 import StatusLabel from '../../components/common/StatusLabel.vue'
 import { productionMetrics } from '../../config/preview.js'
 import RequestState from '../../components/RequestState.vue'
@@ -11,12 +12,8 @@ import KeyOrders from '../../components/KeyOrders.vue'
 import OperationsChart from '../../components/charts/OperationsChart.vue'
 import OrderMetrics from '../../components/OrderMetrics.vue'
 import { usePendingOrders } from '../../composables/usePendingOrders.js'
-import { useWorkspace } from '../../stores/workspace.js'
-import { useAgent } from '../../stores/agent.js'
 const route = useRoute()
 const router = useRouter()
-const workspace = useWorkspace()
-const agent = useAgent()
 const {data: pending, loading, error, load} = usePendingOrders()
 const { data: events, loading: eventsLoading, error: eventsError, load: loadEvents } = useResource(async signal => {
   const { data } = await axios.get('/api/production-events/latest', { signal, timeout: 15000 })
@@ -27,22 +24,18 @@ const eventClock = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '
 onMounted(() => loadEvents())
 const range = computed({ get: () => route.query.range === 'month' ? 'month' : 'week',
   set: range => router.replace({ query: { ...route.query, range } }) })
-function analyze() { agent.current.draft = '分析当前重点订单的交付风险'; workspace.agentOpen = true }
 </script>
 <template>
-  <PageHeading title="经营驾驶舱">
-    <el-button @click="router.push({name:'overview.screen'})">工业大屏 ↗</el-button>
-    <el-button type="primary" @click="analyze">AI 分析交付风险</el-button>
-  </PageHeading>
+  <PageHeading title="经营驾驶舱" />
   <section class="kpi-strip" aria-label="订单与销售指标">
     <OrderMetrics :summary="pending" :loading="loading" :error="error" @refresh="load()" />
   </section>
   <div class="overview-charts">
-    <article class="panel"><div class="toolbar"><h2>生产运行趋势</h2><el-radio-group v-model="range" size="small" aria-label="生产趋势时间范围">
+    <article class="panel"><div class="toolbar"><div><h2>生产运行趋势</h2><DataOrigin kind="sample" /></div><el-radio-group v-model="range" size="small" aria-label="生产趋势时间范围">
       <el-radio-button value="week">周</el-radio-button><el-radio-button value="month">月</el-radio-button></el-radio-group></div>
       <div class="production-kpis"><div v-for="[label,value,unit] in productionMetrics" :key="label"><small>{{ label }}</small><strong>{{ value }} <em>{{ unit }}</em></strong></div></div>
       <OperationsChart kind="trend" :range="range" /></article>
-    <article class="panel order-distribution"><h2>订单状态分布</h2><small>待交付订单 · 按数据库状态</small>
+    <article class="panel order-distribution"><h2>订单状态分布</h2><small>待交付订单 · 按数据库状态</small><DataOrigin :updated-at="pending?.as_of" :loading="loading" :error="error" />
       <OperationsChart v-if="pending?.total" kind="status" :distribution="pending.distribution" />
       <p v-else>{{ error ? '订单统计读取失败' : pending ? '暂无待交付订单' : '读取中…' }}</p>
     </article>

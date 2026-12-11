@@ -8,7 +8,7 @@ import { brand } from '../config/platform.js'
 import { useWorkspace } from '../stores/workspace.js'
 const route = useRoute()
 const workspace = useWorkspace()
-const width = ref(560)
+const width = computed({ get: () => workspace.agentWidth, set: value => { workspace.agentWidth = value } })
 const viewportWidth = ref(window.innerWidth)
 // Keep the business pane usable while allowing a wider AI workspace on large screens.
 const maxWidth = computed(() => viewportWidth.value <= 1159
@@ -48,7 +48,7 @@ onBeforeUnmount(() => {
 })
 watch(() => workspace.agentOpen, open => { if (!open) setExpanded(false) })
 const wall = computed(() => route.name === 'overview.screen')
-const sample = computed(() => ['dashboard','records'].includes(route.meta.view))
+const sample = computed(() => route.meta.view === 'records')
 const businessArea = ref(null)
 function resize(next) { width.value = Math.max(360, Math.min(next, maxWidth.value)) }
 function drag(event) {
@@ -73,7 +73,7 @@ watch(() => route.name, () => {
         @keydown.left.prevent="resize(panelWidth+20)" @keydown.right.prevent="resize(panelWidth-20)"></div>
       <AgentPanel v-show="workspace.agentOpen && !wall" :expanded="expanded" @update:expanded="setExpanded" />
     </div>
-    <footer v-if="!wall && !expanded" class="platform-footer"><span><i></i>界面预览 · 制造业务服务待接入</span><span>{{ brand.platform }} V{{ brand.version }}</span></footer>
+    <footer v-if="!wall && !expanded" class="platform-footer"><span>业务数据由对应接口提供 · 示例内容在所在区域单独标注</span><span>{{ brand.platform }} V{{ brand.version }}</span></footer>
     <el-dialog :model-value="Boolean(workspace.analysis)" title="智能分析结果" @close="workspace.analysis = ''"><p class="analysis-result">{{ workspace.analysis }}</p></el-dialog>
   </div>
 </template>

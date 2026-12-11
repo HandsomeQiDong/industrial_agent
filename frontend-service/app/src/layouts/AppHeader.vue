@@ -6,9 +6,11 @@ import { pages, brand } from '../config/platform.js'
 import { useWorkspace } from '../stores/workspace.js'
 import { currentUser, logout } from '../stores/auth.js'
 import { ElMessage } from 'element-plus'
+import { confirmPendingEdits } from '../composables/useEditProtection.js'
 const router = useRouter()
 const workspace = useWorkspace()
 async function signOut() {
+  if (!await confirmPendingEdits()) return
   try { await logout(); await router.replace({name:'login'}) }
   catch { ElMessage.error('退出失败，请重试') }
 }

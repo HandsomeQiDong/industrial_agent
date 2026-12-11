@@ -43,8 +43,11 @@ const customers = ref([])
 let searchId = 0
 async function searchCustomers(keyword = '') {
   const id = ++searchId
-  try { const {data} = await axios.get('/api/customers',{params:{keyword}})
-    if(id === searchId) customers.value=data.items
+  try { const {data} = await axios.get('/api/customers',{params:{keyword,selected:customer.value || undefined},timeout:15000})
+    if(id === searchId) {
+      customers.value=data.items
+      if(data.selected && !data.items.some(row => row.customer_id===data.selected.customer_id)) customers.value.unshift(data.selected)
+    }
   } catch { ElMessage.error('客户选项读取失败') }
 }
 onMounted(() => searchCustomers())
@@ -126,7 +129,7 @@ function showHistory() {
       <div class="quote-date-field"><label for="quote-date-to">报价止日</label><input id="quote-date-to" v-model="dateTo" type="date" /></div>
       <el-button v-if="keyword||category||customer||owner||dateFrom||dateTo" text @click="clearFilters">清除筛选</el-button>
     </div>
-    <RequestState :loading="loading" :error="error" @retry="refresh()">
+    <RequestState :loading="loading" :error="error" :has-data="Boolean(data)" @retry="refresh()">
       <el-table :data="data?.items" row-key="quotation_id" :row-class-name="({row}) => row.quotation_id === selectedId ? 'crm-row-selected' : ''" @row-click="q=>selectedId=q.quotation_id">
         <el-table-column label="报价单 / 主题" min-width="240"><template #default="{row}">
           <el-button class="crm-record-link" link type="primary" @click.stop="selectedId=row.quotation_id">{{row.quotation_number}} / V{{row.revision}}</el-button>

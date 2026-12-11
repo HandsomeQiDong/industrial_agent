@@ -1,6 +1,8 @@
 <script setup>
 import { ref } from 'vue'
 import axios from 'axios'
+import EditorDraftNotice from './EditorDraftNotice.vue'
+import { useEditProtection } from '../composables/useEditProtection.js'
 import '../assets/styles/sales-workspace.css'
 const props = defineProps({ orderId: String, kind: String, record: Object })
 const emit = defineEmits(['close','saved'])
@@ -25,6 +27,8 @@ const form = ref(milestone ? {
 })
 const busy = ref(false)
 const error = ref('')
+const guard = useEditProtection({ key: 'activity:' + props.orderId + ':' + props.kind + ':' + (props.record?.milestone_id || props.record?.followup_id || 'new'), version: props.record?.version || '',
+  state: () => form.value, restore: saved => { form.value = { ...form.value, ...saved } }, busy, close: () => emit('close') })
 async function save() {
   if(busy.value) return
   busy.value=true
@@ -40,6 +44,7 @@ async function save() {
   }
   try {
     await axios({url:'/api/orders/'+props.kind, method:props.record ? 'put' : 'post',data:body})
+    guard.markSaved()
     emit('saved')
   } catch(cause) {error.value=cause.response?.data?.error || '保存失败，请重试'}
   finally {busy.value=false}
@@ -47,8 +52,9 @@ async function save() {
 </script>
 <template>
   <el-dialog class="crm-editor-dialog activity-editor-dialog" :model-value="true" :title="milestone ? '更新履约节点 · '+record.stage_name : record ? '编辑跟进记录' : '新增跟进记录'"
-    width="min(800px,95vw)" top="6vh" :before-close="() => {if(!busy) $emit('close')}">
+    width="min(800px,95vw)" top="6vh" :before-close="guard.requestClose">
     <form class="activity-form" @submit.prevent="save">
+      <EditorDraftNotice :guard="guard" />
       <p class="crm-form-intro">订单 {{orderId}}<span v-if="!milestone">，带 <span class="required-mark" aria-hidden="true">*</span> 为必填项</span>。</p>
       <div class="sales-form-scroll"><fieldset :disabled="busy"><legend>{{milestone ? '履约节点' : '客户跟进'}}</legend>
       <template v-if="milestone">
@@ -67,7 +73,7 @@ async function save() {
       </template>
       </fieldset></div>
       <el-alert v-if="error" :title="error" type="error" :closable="false" role="alert" />
-      <div class="sales-editor-actions"><el-button :disabled="busy" @click="$emit('close')">取消</el-button><el-button type="primary" native-type="submit" :loading="busy">保存记录</el-button></div>
+      <div class="sales-editor-actions"><el-button :disabled="busy" @click="guard.requestClose">取消</el-button><el-button type="primary" native-type="submit" :loading="busy">保存记录</el-button></div>
     </form>
   </el-dialog>
 </template>

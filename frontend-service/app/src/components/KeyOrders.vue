@@ -9,7 +9,7 @@ function orderLink(row) { return { name: 'sales.orders', query: { order: row.ord
 <template>
   <section class="panel">
     <div class="toolbar"><h2>重点订单交付</h2><router-link :to="{name:'sales.orders'}">查看全部订单 →</router-link></div>
-    <RequestState :loading="loading" :error="error" @retry="refresh()">
+    <RequestState :loading="loading" :error="error" :has-data="Boolean(data)" @retry="refresh()">
       <el-table :data="data?.items" row-key="order_id" empty-text="暂无重点订单，可在销售订单中点击 ☆ 添加" @row-click="row => router.push(orderLink(row))">
         <el-table-column label="销售订单" min-width="145"><template #default="{row}">
           <router-link :to="orderLink(row)" @click.stop>{{ row.product }}</router-link>

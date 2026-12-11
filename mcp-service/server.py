@@ -6,14 +6,15 @@ import hashlib
 import hmac
 import getpass
 import argparse
-from datetime import date
+from datetime import date, datetime, timezone, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from functools import partial
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 from dotenv import load_dotenv
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator, model_validator
 from pydantic_core import to_jsonable_python
 
 import psycopg
@@ -58,6 +59,7 @@ DB_CONFIG = {
     "connect_timeout": 5,
     "row_factory": dict_row,
 }
+BUSINESS_TZ = timezone(timedelta(hours=8))
 
 
 # 2. 数据库连接与 SQL 执行
@@ -66,6 +68,15 @@ DB_CONFIG = {
 def get_connection():
     """建立数据库连接。"""
     return psycopg.connect(**DB_CONFIG)
+
+
+@contextmanager
+def rule_connection():
+    try:
+        with get_connection() as conn:
+            yield conn
+    except psycopg.errors.CheckViolation as exc:
+        raise ValueError(business_constraint_message(exc)) from exc
 
 def execute_sql(statement: str | sql.Composable, params: tuple = ()) -> list[dict]:
     """执行内部 SQL 语句并返回结果。"""
@@ -132,6 +143,7 @@ def table_columns(conn, schema, table):
 class TableRows:
     def __init__(self, conn, schema, table):
         self.conn = conn
+        self.schema, self.name = schema, table
         self.columns = table_columns(conn, schema, table)
         self.table = sql.Identifier(schema, table)
         self.input_row = sql.SQL("jsonb_populate_record(NULL::{}, %s)").format(self.table)
@@ -166,12 +178,12 @@ class TableRows:
             raise ValueError("修改或删除需要提供能定位一行的条件")
         source, params = self.filtered_source(filters)
         matches = self.conn.execute(
-            sql.SQL("SELECT t.tableoid, t.ctid") + source + sql.SQL(" LIMIT 2 FOR UPDATE OF t"),
+            sql.SQL("SELECT t.tableoid, t.ctid, to_jsonb(t.*) AS record") + source + sql.SQL(" LIMIT 2 FOR UPDATE OF t"),
             params,
         ).fetchall()
         if len(matches) != 1:
             raise ValueError("未找到该记录" if not matches else "条件匹配多行，请提供更具体的条件")
-        return matches[0]["tableoid"], matches[0]["ctid"]
+        return matches[0]
 
     def write(self, statement, params):
         row = self.conn.execute(statement + sql.SQL(" RETURNING to_jsonb(t.*) AS record"), params).fetchone()
@@ -181,6 +193,7 @@ class TableRows:
 
     def insert(self, values):
         self.check_fields(values, writing=True)
+        values = validate_table_values(self.schema, self.name, values)
         statement = sql.SQL("INSERT INTO {} AS t").format(self.table)
         if not values:
             return self.write(statement + sql.SQL(" DEFAULT VALUES"), [])
@@ -194,14 +207,17 @@ class TableRows:
         if not values:
             raise ValueError("请提供要更新的字段")
         self.check_fields(values, writing=True)
-        location = self.locate_one(filters)
+        current = self.locate_one(filters)
+        values = validate_table_values(self.schema, self.name, values, current["record"])
+        location = current["tableoid"], current["ctid"]
         assignments = sql.SQL(", ").join(sql.SQL("{0} = v.{0}").format(sql.Identifier(k)) for k in values)
         statement = sql.SQL("UPDATE {} AS t SET {} FROM {} AS v WHERE t.tableoid = %s AND t.ctid = %s").format(
             self.table, assignments, self.input_row)
         return self.write(statement, [Jsonb(values), *location])
 
     def delete(self, filters):
-        location = self.locate_one(filters)
+        current = self.locate_one(filters)
+        location = current["tableoid"], current["ctid"]
         statement = sql.SQL("DELETE FROM {} AS t WHERE t.tableoid = %s AND t.ctid = %s").format(self.table)
         return self.write(statement, location)
 
@@ -246,14 +262,14 @@ def query_table(table: str, filters: dict[str, Any] | None = None, limit: int = 
 @mcp.tool()
 def insert_table_row(table: str, values: dict[str, Any], schema: str = "public") -> dict:
     """插入一行，省略的字段使用数据库默认值。日期用 ISO 字符串，高精度金额可用十进制字符串。"""
-    with get_connection() as conn:
+    with rule_connection() as conn:
         return TableRows(conn, schema, table).insert(values)
 
 
 @mcp.tool()
 def update_table_row(table: str, filters: dict[str, Any], values: dict[str, Any], schema: str = "public") -> dict:
     """更新匹配的一行，仅写入 values 指定的字段；条件匹配多行时取消操作。"""
-    with get_connection() as conn:
+    with rule_connection() as conn:
         return TableRows(conn, schema, table).update(filters, values)
 
 
@@ -262,7 +278,7 @@ def delete_table_row(table: str, filters: dict[str, Any], confirm: bool = False,
     """按条件删除一行；用户确认后传 confirm=true，条件须唯一定位目标。"""
     if not confirm:
         raise ValueError("删除操作需要确认")
-    with get_connection() as conn:
+    with rule_connection() as conn:
         return TableRows(conn, schema, table).delete(filters)
 
 
@@ -533,7 +549,7 @@ async def sales_orders(request: Request) -> JSONResponse:
         request, query="o.*, o.xmin::text AS version", source="public.orders o", key="o.order_id",
         sort="o.due_date, o.order_id" if featured else "o.order_date DESC, o.order_id",
         search="o.order_id, o.customer, o.product, o.product_model",
-        equals={"category": "o.status"}, choices={"categories": "o.status"},
+        equals={"category": "o.status", "customer": "o.customer_id::text"}, choices={"categories": "o.status"},
         base_filters=("o.is_key_order",) if featured else (),
     )
 
@@ -546,20 +562,30 @@ class OrderKey(BaseModel):
 
 
 class OrderForm(OrderKey):
-    customer: str = Field(min_length=1, max_length=200)
+    customer: str = Field(default="", max_length=200)
+    customer_id: UUID | None = None
     product: str = Field(min_length=1, max_length=100)
     product_model: str | None = Field(default=None, max_length=100)
     quantity: int = Field(gt=0, le=2147483647)
     unit: str = Field(default="台", min_length=1, max_length=20)
     unit_price: UnitPrice | None = None
-    order_date: date
+    order_date: date = Field(default_factory=lambda: datetime.now(BUSINESS_TZ).date())
     due_date: date
     actual_delivery_date: date | None = None
-    status: str = Field(default="待生产", min_length=1, max_length=50)
+    status: Literal['待生产', '生产中', '待发运', '已交付', '已取消'] = '待生产'
     priority: int = Field(default=3, ge=1, le=5)
     remark: str | None = None
     owner_name: str | None = Field(default=None, max_length=100)
     estimated_delivery_date: date | None = None
+
+    @model_validator(mode="after")
+    def consistent_delivery(self):
+        if (self.status == '已交付') != (self.actual_delivery_date is not None):
+            raise ValueError('已交付订单须填写实际交付日期，其他状态须清空实际交付日期')
+        if any(value and value < self.order_date for value in
+               (self.due_date, self.actual_delivery_date, self.estimated_delivery_date)):
+            raise ValueError('交付日期不得早于下单日期')
+        return self
 
 
 class ExistingOrder(OrderKey):
@@ -583,10 +609,12 @@ async def write_sales_order(request: Request) -> JSONResponse:
     try:
         body = models[method].model_validate_json(await request.body())
         fields = body.model_dump()
-        for name in ("owner_name", "estimated_delivery_date"):
+        for name in ("owner_name", "estimated_delivery_date", "customer_id"):
             if name not in body.model_fields_set:
                 fields.pop(name, None)
     except ValidationError as exc:
+        if exc.errors()[0]['type'] == 'value_error':
+            return JSONResponse({'error': str(exc.errors()[0]['ctx']['error'])}, status_code=422)
         field = ".".join(map(str, exc.errors()[0]["loc"]))
         return JSONResponse({"error": "订单字段无效：" + (field or "请求内容")}, status_code=422)
 
@@ -595,12 +623,14 @@ async def write_sales_order(request: Request) -> JSONResponse:
     except psycopg.errors.UniqueViolation:
         return JSONResponse({"error": "订单号已存在"}, status_code=409)
     except psycopg.errors.ForeignKeyViolation:
-        return JSONResponse({"error": "该订单已有关联记录，无法删除"}, status_code=409)
+        return JSONResponse({"error": "该订单已有关联记录，无法删除" if method == 'DELETE' else '关联的客户或来源报价不存在，请重新选择'}, status_code=409)
+    except psycopg.errors.CheckViolation as exc:
+        return JSONResponse({"error": business_constraint_message(exc)}, status_code=409)
     except psycopg.Error:
         return JSONResponse({"error": "写入失败，请检查数据库权限和迁移状态"}, status_code=503)
     if not rows:
         return JSONResponse({"error": "订单已被修改或删除，请刷新后重试"}, status_code=409)
-    return JSONResponse(rows[0], status_code=201 if method == "POST" else 200)
+    return JSONResponse(to_jsonable_python(rows[0]), status_code=201 if method == "POST" else 200)
 
 @mcp.custom_route("/api/orders/pending-summary", methods=["GET"])
 async def pending_order_summary(request: Request) -> JSONResponse:
@@ -633,6 +663,7 @@ async def pending_order_summary(request: Request) -> JSONResponse:
             "distribution": [{"name": row["name"], "value": row["value"]} for row in pending],
             "sales_amount_wan": totals["sales_amount_wan"],
             "unpriced_orders": totals["unpriced"],
+            "as_of": datetime.now(BUSINESS_TZ).isoformat(),
         },
         headers=headers,
     )
@@ -898,7 +929,7 @@ class QuoteItem(BaseModel):
     tax_percent: Annotated[Decimal, Field(ge=0, le=100, decimal_places=2)] = Decimal(0)
 
 
-class QuoteForm(BaseModel):
+class QuoteHeader(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     title: str = Field(min_length=1, max_length=200)
     customer_id: UUID
@@ -911,7 +942,54 @@ class QuoteForm(BaseModel):
     payment_terms: str = ""
     shipping_fee: Annotated[Decimal, Field(ge=0, max_digits=16, decimal_places=2)] = Decimal(0)
     remark: str = ""
+
+    @model_validator(mode="after")
+    def valid_dates(self):
+        if self.valid_until < self.quote_date or self.delivery_date < self.quote_date:
+            raise ValueError('有效期和计划交付日期须不早于报价日期')
+        return self
+
+
+class QuoteForm(QuoteHeader):
     items: list[QuoteItem] = Field(min_length=1, max_length=100)
+
+
+def business_constraint_message(exc):
+    """Only expose our business messages, never raw SQL or database internals."""
+    messages = {
+        'orders_status_valid': '请选择待生产、生产中、待发运、已交付或已取消',
+        'orders_delivery_consistent': '已交付订单须填写实际交付日期，其他状态须清空实际交付日期',
+        'orders_dates_valid': '交付日期不得早于下单日期',
+        'orders_customer_snapshot_valid': '客户快照无效，请重新关联客户档案',
+        'quotations_delivery_date_valid': '计划交付日期不得早于报价日期',
+    }
+    if exc.diag.constraint_name:
+        return messages.get(exc.diag.constraint_name, '字段违反业务约束，请检查状态、日期及关联资料')
+    # These messages are authored by migration 008's business triggers.
+    return exc.diag.message_primary or '操作违反业务规则'
+
+
+def validate_table_values(schema, table, values, current=None):
+    """Generic tools reuse the form validators; database triggers enforce cross-row rules.
+
+    Only values explicitly supplied by the caller are written on PATCH. Defaults are
+    validated, not blindly copied over stored data. All public aliases resolve to the
+    same PostgreSQL table triggers, including direct SQL clients.
+    """
+    if schema != 'public' or table not in ('orders', 'customers', 'quotations', 'quotation_items'):
+        return values
+    models = {'orders': OrderForm, 'customers': CustomerForm, 'quotation_items': QuoteItem, 'quotations': QuoteHeader}
+    model = models[table]
+    combined = {**(current or {}), **values}
+    fields = {key: value for key, value in combined.items() if key in model.model_fields}
+    try:
+        checked = model.model_validate(fields).model_dump()
+    except ValidationError as exc:
+        issue = exc.errors()[0]
+        if issue['type'] == 'value_error':
+            raise ValueError(str(issue['ctx']['error'])) from exc
+        raise ValueError('字段无效：' + '.'.join(map(str, issue['loc']))) from exc
+    return to_jsonable_python({key: checked.get(key, value) for key, value in values.items()})
 
 
 class QuoteKey(BaseModel):
@@ -1036,10 +1114,12 @@ def mutate_quote(method, body):
                     "报价单运费":str(row["shipping_fee"]), "技术要求":item["technical_requirements"],
                     "DN":item["dn"],"压力":item["pressure"],"材质":item["material"],
                     "连接":item["connection"],"驱动":item["actuator"]},ensure_ascii=False)
-                conn.execute("""INSERT INTO public.orders(order_id,customer,product,product_model,quantity,unit,unit_price,due_date,remark)
-                    VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-                    (order_id,row["customer_snapshot"]["customer_name"],item["product"],item["product_model"],
-                     item["quantity"],item["unit"],price,row["delivery_date"],note))
+                conn.execute("""INSERT INTO public.orders(order_id,customer,customer_id,source_quotation_item_id,
+                    product,product_model,quantity,unit,unit_price,order_date,due_date,remark,owner_name)
+                    VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                    (order_id,row["customer_snapshot"]["customer_name"],row['customer_id'],item['item_id'],
+                     item["product"],item["product_model"],item["quantity"],item["unit"],price,
+                     row['quote_date'],row["delivery_date"],note,row['owner_name']))
                 conn.execute("UPDATE public.quotation_items SET generated_order_id=%s WHERE item_id=%s", (order_id,item["item_id"]))
             conn.execute("UPDATE public.quotations SET converted_at=NOW(),updated_at=NOW() WHERE quotation_id=%s", (body.quotation_id,))
         else:
@@ -1066,9 +1146,13 @@ async def write_quotation(request):
         identifier = await run_in_threadpool(mutate_quote, request.method, body)
         return JSONResponse({"quotation_id":identifier}, status_code=201 if request.method=="POST" else 200)
     except ValidationError as exc:
+        if exc.errors()[0]['type'] == 'value_error':
+            return JSONResponse({'error': str(exc.errors()[0]['ctx']['error'])}, status_code=422)
         return JSONResponse({"error":"报价字段无效：" + ".".join(map(str,exc.errors()[0]["loc"]))},status_code=422)
     except ValueError as exc:
         return JSONResponse({"error":str(exc)},status_code=409)
+    except psycopg.errors.CheckViolation as exc:
+        return JSONResponse({"error":business_constraint_message(exc)},status_code=409)
     except psycopg.IntegrityError:
         return JSONResponse({"error":"报价与数据库记录冲突，请检查客户、编号和关联订单"},status_code=409)
     except psycopg.Error:

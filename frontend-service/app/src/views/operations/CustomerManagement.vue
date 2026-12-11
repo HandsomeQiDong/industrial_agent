@@ -84,7 +84,7 @@ function statusTone(status) {
           </div>
           <el-button v-if="keyword || category" text @click="router.replace({query:{...route.query,keyword:undefined,category:undefined}})">清除筛选</el-button>
         </div>
-        <RequestState :loading="loading" :error="error" @retry="refresh()">
+        <RequestState :loading="loading" :error="error" :has-data="Boolean(data)" @retry="refresh()">
           <el-table :data="data?.items" row-key="customer_id" :row-class-name="({row}) => row.customer_id === customerId ? 'crm-row-selected' : ''"
             @row-click="row => customerId = row.customer_id">
             <el-table-column label="客户名称 / 编号" min-width="240"><template #default="{row}">
@@ -131,6 +131,7 @@ function statusTone(status) {
             <el-button @click="edit(data.selected)">编辑客户</el-button>
           </div>
           <div class="crm-detail-groups">
+            <p><router-link :to="{name:'sales.quotes',query:{customer:data.selected.customer_id}}">关联报价 →</router-link> · <router-link :to="{name:'sales.orders',query:{customer:data.selected.customer_id}}">关联订单 →</router-link></p>
             <section v-for="group in customerGroups" :key="group.title" class="crm-detail-group">
               <h3>{{ group.title }}</h3>
               <dl>

@@ -2,12 +2,16 @@
 import { ref } from 'vue'
 import axios from 'axios'
 import { customerGroups, customerStatuses } from '../config/customers.js'
+import EditorDraftNotice from './EditorDraftNotice.vue'
+import { useEditProtection } from '../composables/useEditProtection.js'
 const props = defineProps({ customer: Object })
 const emit = defineEmits(['close', 'saved'])
 const fields = customerGroups.flatMap(group => group.fields)
 const form = ref(Object.fromEntries(fields.map(f => [f.key, props.customer?.[f.key] ?? (f.key === 'status' ? '潜在客户' : '')])))
 const busy = ref(false)
 const error = ref('')
+const guard = useEditProtection({ key: 'customer:' + (props.customer?.customer_id || 'new'), version: props.customer?.version || '',
+  state: () => form.value, restore: saved => { form.value = { ...form.value, ...Object.fromEntries(fields.filter(field => field.key in saved).map(field => [field.key, saved[field.key]])) } }, busy, close: () => emit('close') })
 async function save() {
   if (busy.value) return
   busy.value = true
@@ -17,6 +21,7 @@ async function save() {
     if (props.customer) {
       await axios.put('/api/customers', { ...body, customer_id: props.customer.customer_id, version: props.customer.version })
     } else await axios.post('/api/customers', body)
+    guard.markSaved()
     emit('saved')
   } catch (cause) {
     error.value = cause.response?.data?.error || '保存失败，请检查网络连接'
@@ -25,8 +30,9 @@ async function save() {
 </script>
 <template>
   <el-dialog class="crm-editor-dialog" :model-value="true" :title="customer ? '编辑客户' : '新增客户'" width="min(800px, 95vw)" top="6vh"
-    :before-close="() => { if (!busy) $emit('close') }">
+    :before-close="guard.requestClose">
     <form class="customer-editor" @submit.prevent="save">
+      <EditorDraftNotice :guard="guard" />
       <p class="crm-form-intro">填写客户资料，带 <span class="required-mark" aria-hidden="true">*</span> 为必填项。</p>
       <div class="customer-form-scroll">
         <fieldset v-for="group in customerGroups" :key="group.title" :disabled="busy">
@@ -45,7 +51,7 @@ async function save() {
         </fieldset>
       </div>
       <el-alert v-if="error" :title="error" type="error" :closable="false" role="alert" />
-      <div class="customer-form-actions"><el-button :disabled="busy" @click="$emit('close')">取消</el-button>
+      <div class="customer-form-actions"><el-button :disabled="busy" @click="guard.requestClose">取消</el-button>
         <el-button type="primary" native-type="submit" :loading="busy">保存客户</el-button></div>
     </form>
   </el-dialog>
