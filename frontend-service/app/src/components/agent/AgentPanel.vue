@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MarkdownIt from 'markdown-it'
-import { ChatDotRound, Plus, Clock, Close, FullScreen, CopyDocument, Paperclip, Position } from '@element-plus/icons-vue'
+import { Plus, Clock, Close, FullScreen, CopyDocument, Paperclip, Position, Setting } from '@element-plus/icons-vue'
 import { useAgent } from '../../stores/agent.js'
 import { businessContext, useWorkspace } from '../../stores/workspace.js'
 import { agentAdapter } from '../../agent/adapter.js'
@@ -19,27 +19,40 @@ const context = computed(() => businessContext(route))
 const thread = ref(null)
 const composer = ref(null)
 const dshUrl = import.meta.env.VITE_DSH_WEB_URL || 'http://127.0.0.1:3080/'
-const frameMounted = ref(workspace.agentOpen)
+const frameMounted = ref(workspace.agentOpen && !agentAdapter.value)
 const frameRevision = ref(0)
-const panelTitle = ref(null)
+const frame = ref(null)
+const frameFailed = ref(false)
+const panel = ref(null)
+const settingsOpen = ref(false)
 let opener
 watch(() => workspace.agentOpen, async open => {
   if (open) {
     opener = document.activeElement
-    frameMounted.value = true
+    if (!agentAdapter.value) frameMounted.value = true
     await nextTick()
     if (agentAdapter.value) composer.value?.focus()
-    else panelTitle.value?.focus()
+    else if (!diagnostic.value && !frameFailed.value) frame.value?.focus()
+    else panel.value?.focus()
   } else {
+    settingsOpen.value = false
     await nextTick()
     if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
   }
 })
+watch(agentAdapter, adapter => {
+  if (!adapter && workspace.agentOpen) frameMounted.value = true
+})
+function reloadFrame() {
+  settingsOpen.value = false
+  frameFailed.value = false
+  frameRevision.value++
+}
 const historyOpen = ref(false)
 const diagnostic = ref(false)
 const md = new MarkdownIt({html:false, breaks:true, linkify:false}).disable(['image'])
 const shortcuts = ['生成生产日报','分析订单交付风险','查询生产异常']
-watch(() => route.meta.section, () => { diagnostic.value = false })
+watch(() => route.meta.section, () => { diagnostic.value = false; settingsOpen.value = false })
 watch(() => [agent.activeId, agent.current.messages.length], async () => {
   await nextTick()
   if (thread.value) thread.value.scrollTop = thread.value.scrollHeight
@@ -52,16 +65,25 @@ function attach(file) {
 }
 </script>
 <template>
-  <aside id="agent-panel" class="agent-panel" aria-label="AI 工作区" @keydown.esc="expanded && emit('update:expanded', false)">
-    <header class="agent-heading"><el-icon><ChatDotRound /></el-icon><h2 ref="panelTitle" tabindex="-1">AI 工作区</h2>
-      <el-button :icon="expanded ? CopyDocument : FullScreen" text circle :aria-label="expanded ? '返回分栏' : '全屏工作区'" :title="expanded ? '返回分栏' : '全屏工作区'" @click="emit('update:expanded', !expanded)" />
-      <el-button :icon="Close" text circle aria-label="收起 AI 工作区" @click="workspace.agentOpen = false" /></header>
-    <div class="agent-inner" :class="{ 'dsh-workspace': !agentAdapter && !diagnostic }"><div class="agent-scroll">
-      <div v-if="!agentAdapter && !diagnostic" class="dsh-controls">
-        <a :href="dshUrl" target="_blank" rel="noopener noreferrer" title="在独立标签页完成 DSH 设备配对">设备配对 ↗</a>
-        <el-button size="small" @click="frameRevision++">重新加载</el-button>
-      </div>
-      <p v-if="!agentAdapter && agent.current.draft">可在 DSH 中提问：{{ agent.current.draft }}</p>
+  <aside id="agent-panel" ref="panel" class="agent-panel" aria-label="AI 工作区" tabindex="-1" @keydown.esc="expanded && emit('update:expanded', false)">
+    <div class="agent-tools" role="toolbar" aria-label="AI 工作区控件" aria-orientation="vertical">
+      <button type="button" :aria-label="expanded ? '返回分栏' : '全屏工作区'" :title="expanded ? '返回分栏' : '全屏工作区'" @click="emit('update:expanded', !expanded)">
+        <el-icon aria-hidden="true"><component :is="expanded ? CopyDocument : FullScreen" /></el-icon>
+      </button>
+      <el-popover v-model:visible="settingsOpen" title="工作区设置" trigger="click" placement="left-start" :hide-after="0" :width="260" popper-class="agent-settings">
+        <template #reference><button type="button" aria-label="AI 工作区设置" title="AI 工作区设置" :aria-expanded="settingsOpen"><el-icon aria-hidden="true"><Setting /></el-icon></button></template>
+        <template v-if="!agentAdapter">
+          <a :href="dshUrl" target="_blank" rel="noopener noreferrer">设备配对 / 在 DSH 中登录</a>
+          <p>认证和会话由 DSH 原生界面管理。</p>
+          <el-button size="small" @click="reloadFrame">重新加载 DSH</el-button>
+          <div v-if="agent.current.draft" class="agent-settings-draft"><small>业务提问草稿</small><p>{{ agent.current.draft }}</p></div>
+        </template>
+        <el-checkbox v-if="route.meta.section === 'equipment'" v-model="diagnostic">设备诊断问答</el-checkbox>
+        <p v-if="agentAdapter && route.meta.section !== 'equipment'">当前使用已配置的智能体适配器。</p>
+      </el-popover>
+      <button type="button" aria-label="收起 AI 工作区" title="收起 AI 工作区" @click="workspace.agentOpen = false"><el-icon aria-hidden="true"><Close /></el-icon></button>
+    </div>
+    <div class="agent-inner" :class="{ 'dsh-workspace': !agentAdapter && !diagnostic }"><div v-show="agentAdapter || diagnostic" class="agent-scroll">
       <template v-if="agentAdapter">
       <div class="agent-context"><small>当前业务上下文</small><b>{{ route.meta.moduleTitle }} / {{ route.meta.title }}</b>
         <small v-if="context.order">订单 · {{ context.order }}</small><small v-if="context.workOrder">工单 · {{ context.workOrder }}</small>
@@ -74,7 +96,6 @@ function attach(file) {
       <div v-if="historyOpen" class="history-list"><button v-for="s in agent.sessions" :key="s.id" class="history-row"
         @click="agent.activeId = s.id; historyOpen = false">{{ s.title }}<small>{{ s.messages.length }}</small></button></div>
       </template>
-      <template v-if="route.meta.section === 'equipment'"><el-checkbox v-model="diagnostic">设备诊断问答</el-checkbox></template>
       <template v-if="diagnostic">
         <AskPanel v-if="apiEnabled" :key="context.device" :tag="context.device" />
         <el-empty v-else :image-size="56" description="设备诊断接口未启用" />
@@ -95,8 +116,14 @@ function attach(file) {
           <el-button :disabled="!agentAdapter?.approve" @click="agent.decide(false)">拒绝</el-button></div>
       </template>
       </div>
-      <iframe v-if="frameMounted && !agentAdapter" v-show="!diagnostic" :key="frameRevision" :src="dshUrl"
-        class="dsh-frame" title="DSH 原生 AI 工作区"></iframe>
+      <!-- Keep the browsing context mounted across closing, routing, resizing and fullscreen changes. -->
+      <iframe v-if="frameMounted" v-show="!agentAdapter && !diagnostic && !frameFailed" ref="frame" :key="frameRevision" :src="dshUrl"
+        class="dsh-frame" title="DSH 原生 AI 工作区" @load="frameFailed = false" @error="frameFailed = true"></iframe>
+      <section v-if="frameFailed && !agentAdapter && !diagnostic" class="dsh-error" role="alert">
+        <h2>无法载入 DSH 工作区</h2><p>请检查 DSH 连接，或在原生页面完成设备配对与登录。</p>
+        <el-button @click="reloadFrame">重新加载 DSH</el-button>
+        <a :href="dshUrl" target="_blank" rel="noopener noreferrer">打开 DSH 原生页面</a>
+      </section>
       <div v-if="agentAdapter && !diagnostic" class="agent-input-area">
         <form class="agent-compose" @submit.prevent="send">
           <el-input ref="composer" v-model="agent.current.draft" type="textarea" :rows="3" resize="none" maxlength="4000"
