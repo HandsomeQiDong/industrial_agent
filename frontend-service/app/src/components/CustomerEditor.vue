@@ -24,11 +24,12 @@ async function save() {
 }
 </script>
 <template>
-  <el-dialog :model-value="true" :title="customer ? '编辑客户' : '新增客户'" width="min(760px, 95vw)"
+  <el-dialog class="crm-editor-dialog" :model-value="true" :title="customer ? '编辑客户' : '新增客户'" width="min(800px, 95vw)" top="6vh"
     :before-close="() => { if (!busy) $emit('close') }">
     <form class="customer-editor" @submit.prevent="save">
+      <p class="crm-form-intro">填写客户资料，带 <span class="required-mark" aria-hidden="true">*</span> 为必填项。</p>
       <div class="customer-form-scroll">
-        <fieldset v-for="group in customerGroups" :key="group.title">
+        <fieldset v-for="group in customerGroups" :key="group.title" :disabled="busy">
           <legend>{{ group.title }}</legend>
           <label v-for="field in group.fields" :key="field.key" :for="'customer-' + field.key" :class="{wide: field.type === 'textarea'}">
             <span>{{ field.label }}<span v-if="field.required" class="required-mark" aria-hidden="true"> *</span></span>
@@ -43,20 +44,9 @@ async function save() {
           </label>
         </fieldset>
       </div>
-      <el-alert v-if="error" :title="error" type="error" :closable="false" />
+      <el-alert v-if="error" :title="error" type="error" :closable="false" role="alert" />
       <div class="customer-form-actions"><el-button :disabled="busy" @click="$emit('close')">取消</el-button>
         <el-button type="primary" native-type="submit" :loading="busy">保存客户</el-button></div>
     </form>
   </el-dialog>
 </template>
-<style scoped>
-.customer-form-scroll { max-height: 60vh; overflow: auto; padding: 2px; }
-fieldset { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; border: 0; padding: 12px 0 20px; margin: 0; }
-legend { font-weight: 650; padding: 0; }
-label { display: grid; gap: 5px; }
-.required-mark { color: var(--danger); }
-input, textarea, select { width: 100%; box-sizing: border-box; padding: 8px; color: var(--text); background: var(--surface); border: 1px solid var(--edge); border-radius: 4px; font: inherit; min-width: 0; }
-.wide { grid-column: 1 / -1; }
-.customer-form-actions { display: flex; justify-content: flex-end; margin-top: 16px; }
-@media(max-width: 540px) { fieldset { grid-template-columns: 1fr; } }
-</style>

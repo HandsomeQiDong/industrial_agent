@@ -1,10 +1,10 @@
 <script setup>
-import { ref } from 'vue'
-import { Search } from '@element-plus/icons-vue'
+import { nextTick, ref, watch } from 'vue'
+import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import axios from 'axios'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
-import PageHeading from '../../components/common/PageHeading.vue'
+import '../../assets/styles/customer-workspace.css'
 import RequestState from '../../components/RequestState.vue'
 import CustomerEditor from '../../components/CustomerEditor.vue'
 import { customerGroups, customerStatuses } from '../../config/customers.js'
@@ -20,6 +20,17 @@ const { data, loading, error, refresh } = useRegister('/api/customers',
 const editorOpen = ref(false)
 const editing = ref(null)
 const deleting = ref(false)
+const registerPanel = ref(null)
+const detailPanel = ref(null)
+watch(customerId, async id => {
+  if (!id) return
+  await nextTick()
+  const detail = detailPanel.value
+  const register = registerPanel.value
+  if (detail && register && detail.getBoundingClientRect().top > register.getBoundingClientRect().bottom) {
+    detail.scrollIntoView({ block: 'start' })
+  }
+}, { immediate: true })
 function edit(row = null) { editing.value = row; editorOpen.value = true }
 async function saved() {
   editorOpen.value = false
@@ -43,62 +54,99 @@ async function remove(row) {
   } finally { deleting.value = false }
 }
 function time(value) { return new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) }
+function statusTone(status) {
+  return { '潜在客户': 'info', '合作客户': 'success', '暂停合作': 'warning', '流失客户': 'neutral' }[status] || 'neutral'
+}
 </script>
 <template>
-  <PageHeading title="客户管理"><el-button @click="refresh()">刷新</el-button></PageHeading>
-  <CustomerEditor v-if="editorOpen" :customer="editing" @close="editorOpen = false" @saved="saved" />
-  <div class="register-layout" :class="{'with-selection': customerId}">
-    <section class="panel">
-      <div class="filter-row">
-        <el-input v-model="keyword" :prefix-icon="Search" placeholder="搜索客户、编号或联系人" aria-label="搜索客户" clearable />
-        <el-select v-model="category" placeholder="全部客户阶段" aria-label="客户阶段" clearable>
-          <el-option v-for="status in customerStatuses" :key="status" :value="status" />
-        </el-select>
-        <el-button v-if="keyword || category" text size="small" @click="router.replace({query:{...route.query,keyword:undefined,category:undefined}})">清除筛选</el-button>
-        <small v-if="data" class="result-count">{{ data.total }} 位客户</small>
-      </div>
-      <RequestState :loading="loading" :error="error" @retry="refresh()">
-        <el-table :data="data?.items" row-key="customer_id" empty-text="无匹配客户" @row-click="row => customerId = row.customer_id">
-          <el-table-column prop="customer_code" label="客户编号" min-width="110" />
-          <el-table-column label="客户名称" min-width="160"><template #default="{row}">
-            <el-button link type="primary" @click.stop="customerId = row.customer_id">{{ row.customer_name }}</el-button>
-          </template></el-table-column>
-          <el-table-column prop="status" label="客户阶段" min-width="100" />
-          <el-table-column prop="industry" label="行业" min-width="90" />
-          <el-table-column prop="contact_name" label="主要联系人" min-width="100" />
-          <el-table-column prop="phone" label="联系电话" min-width="125" />
-          <el-table-column prop="owner_name" label="销售负责人" min-width="100" />
-          <el-table-column label="操作" width="108"><template #default="{row}">
-            <el-button link type="primary" @click.stop="edit(row)">编辑</el-button>
-            <el-button link type="danger" :disabled="deleting" @click.stop="remove(row)">删除</el-button>
-          </template></el-table-column>
-        </el-table>
-      </RequestState>
-      <el-tooltip content="点击新增客户" placement="top" effect="light" :trigger-keys="[]">
-        <button type="button" class="inline-create-customer" aria-label="新增客户" @click="edit()">
-          <span aria-hidden="true">+</span> 新增客户
-        </button>
-      </el-tooltip>
-      <el-pagination v-if="data && data.total > data.page_size" layout="prev, pager, next"
-        :current-page="data.page" :page-size="data.page_size" :total="data.total" @current-change="refresh" />
-    </section>
-    <section v-if="customerId" class="panel detail-block">
-      <div class="toolbar"><h2>客户详情</h2><el-button text @click="customerId = ''">收起</el-button></div>
-      <template v-if="data?.selected">
-        <template v-for="group in customerGroups" :key="group.title">
-          <h3>{{ group.title }}</h3>
-          <el-descriptions :column="1" border>
-            <el-descriptions-item v-for="field in group.fields" :key="field.key" :label="field.label">{{ data.selected[field.key] ?? '—' }}</el-descriptions-item>
-          </el-descriptions>
+  <div class="crm-workspace">
+    <header class="crm-heading">
+      <div><h1>客户管理</h1><p>维护客户资料、联系人与商务信息</p></div>
+      <el-button :icon="Refresh" :loading="loading" @click="refresh()">刷新</el-button>
+    </header>
+    <CustomerEditor v-if="editorOpen" :customer="editing" @close="editorOpen = false" @saved="saved" />
+    <div class="crm-layout" :class="{'with-selection': customerId}">
+      <section ref="registerPanel" class="crm-register" aria-label="客户档案">
+        <div class="crm-register-heading">
+          <h2>客户档案</h2>
+          <span v-if="data" class="crm-result-count" role="status">{{ keyword || category ? '筛选结果' : '共' }} <b>{{ data.total }}</b> 位客户</span>
+        </div>
+        <div class="crm-filters">
+          <div class="crm-search-field">
+            <label for="crm-search">搜索客户</label>
+            <el-input id="crm-search" v-model="keyword" :prefix-icon="Search" placeholder="客户名称、编号或联系人" clearable />
+          </div>
+          <div class="crm-status-field">
+            <label for="crm-status">客户阶段</label>
+            <el-select id="crm-status" v-model="category" placeholder="全部客户阶段" aria-label="客户阶段" clearable>
+              <el-option v-for="status in customerStatuses" :key="status" :value="status" />
+            </el-select>
+          </div>
+          <el-button v-if="keyword || category" text @click="router.replace({query:{...route.query,keyword:undefined,category:undefined}})">清除筛选</el-button>
+        </div>
+        <RequestState :loading="loading" :error="error" @retry="refresh()">
+          <el-table :data="data?.items" row-key="customer_id" :row-class-name="({row}) => row.customer_id === customerId ? 'crm-row-selected' : ''"
+            @row-click="row => customerId = row.customer_id">
+            <el-table-column label="客户名称 / 编号" min-width="240"><template #default="{row}">
+              <el-button class="crm-customer-name" link type="primary" @click.stop="customerId = row.customer_id">{{ row.customer_name }}</el-button>
+              <span class="crm-secondary crm-customer-code">{{ row.customer_code }}</span>
+            </template></el-table-column>
+            <el-table-column label="客户阶段" min-width="120"><template #default="{row}">
+              <span class="crm-status" :data-tone="statusTone(row.status)">{{ row.status || '—' }}</span>
+            </template></el-table-column>
+            <el-table-column label="行业" min-width="120"><template #default="{row}">{{ row.industry || '—' }}</template></el-table-column>
+            <el-table-column label="主要联系人 / 电话" min-width="170"><template #default="{row}">
+              <span class="crm-contact-name">{{ row.contact_name || '—' }}</span>
+              <span class="crm-secondary">{{ row.phone || '—' }}</span>
+            </template></el-table-column>
+            <el-table-column label="销售负责人" min-width="110"><template #default="{row}">{{ row.owner_name || '未分配' }}</template></el-table-column>
+            <el-table-column label="操作" width="124" fixed="right"><template #default="{row}">
+              <el-button link type="primary" @click.stop="edit(row)">编辑</el-button>
+              <el-button link type="danger" :disabled="deleting" @click.stop="remove(row)">删除</el-button>
+            </template></el-table-column>
+            <template #empty>
+              <div class="crm-empty">
+                <h3>{{ keyword || category ? '没有找到匹配的客户' : '还没有客户档案' }}</h3>
+                <p>{{ keyword || category ? '试试其他关键词，或清除筛选条件。' : '从下方新增客户，开始维护客户资料。' }}</p>
+              </div>
+            </template>
+          </el-table>
+        </RequestState>
+        <div class="crm-register-footer">
+          <p class="crm-table-hint">左右滑动表格，查看完整资料与操作</p>
+          <el-tooltip content="点击新增客户" placement="top" effect="light" :trigger-keys="[]">
+            <button type="button" class="inline-create-customer" aria-label="新增客户" @click="edit()">
+              <el-icon aria-hidden="true"><Plus /></el-icon> 新增客户
+            </button>
+          </el-tooltip>
+          <el-pagination v-if="data && data.total > data.page_size" layout="prev, pager, next"
+            :current-page="data.page" :page-size="data.page_size" :total="data.total" @current-change="refresh" />
+        </div>
+      </section>
+      <section v-if="customerId" ref="detailPanel" class="crm-detail" aria-label="客户详情">
+        <div class="crm-detail-toolbar"><h2>客户详情</h2><el-button text @click="customerId = ''">收起</el-button></div>
+        <template v-if="data?.selected">
+          <div class="crm-detail-identity">
+            <div><h3>{{ data.selected.customer_name }}</h3><span class="crm-secondary">{{ data.selected.customer_code }}</span></div>
+            <el-button @click="edit(data.selected)">编辑客户</el-button>
+          </div>
+          <div class="crm-detail-groups">
+            <section v-for="group in customerGroups" :key="group.title" class="crm-detail-group">
+              <h3>{{ group.title }}</h3>
+              <dl>
+                <div v-for="field in group.fields" :key="field.key"><dt>{{ field.label }}</dt><dd>{{ data.selected[field.key] === '' || data.selected[field.key] == null ? '—' : data.selected[field.key] }}</dd></div>
+              </dl>
+            </section>
+          </div>
+          <div class="crm-detail-meta">
+            <span v-if="data.selected.created_at">创建于 {{ time(data.selected.created_at) }}</span>
+            <span v-if="data.selected.updated_at">更新于 {{ time(data.selected.updated_at) }}</span>
+          </div>
         </template>
-        <p>创建于 {{ time(data.selected.created_at) }}</p><p>更新于 {{ time(data.selected.updated_at) }}</p>
-      </template>
-      <el-empty v-else-if="data" description="未找到该客户" />
-    </section>
+        <el-skeleton v-else-if="loading" :rows="3" animated aria-label="正在读取客户详情" />
+        <el-alert v-else-if="error" :title="error" type="error" :closable="false" />
+        <el-empty v-else-if="data" description="未找到该客户" />
+      </section>
+    </div>
   </div>
 </template>
-<style scoped>
-.inline-create-customer { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 44px; box-sizing: border-box; margin-top: 8px; border: 1px dashed var(--edge); border-radius: 4px; background: var(--surface); color: var(--accent); font: inherit; cursor: pointer; }
-.inline-create-customer:hover { background: var(--soft); border-color: var(--accent); }
-.inline-create-customer:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-</style>
