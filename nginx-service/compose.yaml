@@ -1,0 +1,18 @@
+services:
+  nginx:
+    image: nginx:stable-alpine
+    container_name: nginx
+    restart: unless-stopped
+
+    ports:
+      - "0.0.0.0:80:80"
+
+    volumes:
+      - ./conf.d:/etc/nginx/conf.d:ro
+
+    networks:
+      - delivery-network
+
+networks:
+  delivery-network:
+    external: true
