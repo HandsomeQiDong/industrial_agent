@@ -4,6 +4,7 @@ import vue from '@vitejs/plugin-vue'
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'API_')
   const proxy = {
+    '/api/auth': { target: env.API_ORDERS_PROXY_TARGET || 'http://python-dev:8000', changeOrigin: true },
     '^/api/(?:orders(?:/pending-summary)?|(?:production-events|production-event-files)(?:/latest)?)(?:\\?|$)': {
       target: env.API_ORDERS_PROXY_TARGET || 'http://python-dev:8000', changeOrigin: true
     },

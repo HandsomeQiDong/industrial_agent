@@ -1,5 +1,6 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { pages, brand } from '../config/platform.js'
+import { checkSession, currentUser } from '../stores/auth.js'
 
 const views = {
   dashboard: () => import('../views/dashboard/DashboardView.vue'),
@@ -15,9 +16,15 @@ const views = {
 export const router = createRouter({
   history: createWebHashHistory(),
   routes: [
+    { path: '/login', name: 'login', component: () => import('../views/LoginView.vue'), meta: { title: '账号登录' } },
     { path: '/', redirect: { name: 'overview.cockpit' } },
     ...pages.map(page => ({ path: page.path, name: page.id, component: views[page.view], meta: page })),
     { path: '/:pathMatch(.*)*', redirect: '/' }
   ]
+})
+router.beforeEach(async to => {
+  if (to.name === 'login') return
+  try { await checkSession() } catch { return { name: 'login', query: { redirect: to.fullPath } } }
+  if (!currentUser.value) return { name: 'login', query: { redirect: to.fullPath } }
 })
 router.afterEach(to => { document.title = to.meta.title + ' · ' + brand.platform })

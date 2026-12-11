@@ -4,8 +4,14 @@ import { Search, Bell, Sunny, Moon, User, OfficeBuilding, ChatDotRound } from '@
 import { useRouter } from 'vue-router'
 import { pages, brand } from '../config/platform.js'
 import { useWorkspace } from '../stores/workspace.js'
+import { currentUser, logout } from '../stores/auth.js'
+import { ElMessage } from 'element-plus'
 const router = useRouter()
 const workspace = useWorkspace()
+async function signOut() {
+  try { await logout(); await router.replace({name:'login'}) }
+  catch { ElMessage.error('退出失败，请重试') }
+}
 const searchOpen = ref(false)
 const query = ref('')
 const settings = ref(false)
@@ -44,6 +50,8 @@ function go(page) { if (page) { router.push({name:page.id}); searchOpen.value = 
       <el-empty v-if="!results.length" description="未找到匹配的功能" /></div>
   </el-dialog>
   <el-dialog v-model="settings" title="用户设置" width="min(400px, 95vw)">
+    <p>当前账号 · {{ currentUser?.username }}</p>
+    <el-button @click="signOut">退出登录</el-button>
     <el-form label-width="110px"><el-form-item label="深色主题"><el-switch :model-value="workspace.dark" @update:model-value="workspace.theme" /></el-form-item>
       <el-form-item label="紧凑导航"><el-switch v-model="workspace.compactNav" /></el-form-item><el-form-item label="展开 AI 工作区"><el-switch v-model="workspace.agentOpen" /></el-form-item></el-form>
   </el-dialog>

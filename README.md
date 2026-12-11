@@ -8,7 +8,30 @@ delivery-ai/
 
 ## 通用数据库服务
 
-`mcp-service/server.py` 是单文件服务入口，向 DSH 提供 MCP 工具，也向应用提供按 schema 和表名调用的 HTTP 接口。原订单、驾驶舱和事件中心沿用原有地址及认证方式。
+`mcp-service/server.py` 是单文件服务入口，向 DSH 提供 MCP 工具，也向应用提供按 schema 和表名调用的 HTTP 接口。工作台业务接口使用用户登录会话。
+
+## 登录与管理员分配账号
+
+在已有 delivery_db 上执行认证表迁移，然后启动更新后的服务。新建数据库的 Compose 初始化流程会创建相同的表。
+
+```sh
+sudo docker exec -i delivery-postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < data-service/migrations/004_user_auth.sql
+sudo docker restart python-dev node-dev
+sudo docker exec -it python-dev python server.py --manage-user create --username admin
+```
+
+命令会交互式要求输入两遍密码，密码至少 10 位。账号由持有服务器运维权限的管理员分配。当前所有启用账号具有工作台业务访问和订单维护权限。
+
+```sh
+sudo docker exec -it python-dev python server.py --manage-user create --username zhangsan
+sudo docker exec -it python-dev python server.py --manage-user reset-password --username zhangsan
+sudo docker exec -it python-dev python server.py --manage-user disable --username zhangsan
+sudo docker exec -it python-dev python server.py --manage-user enable --username zhangsan
+```
+
+auth.users 保存 scrypt 密码哈希，auth.sessions 保存会话令牌哈希及 8 小时有效期。连续 5 次密码错误锁定 15 分钟。认证表由账号维护命令管理。浏览器会话通过 HttpOnly Cookie 传递，写操作校验 CSRF 令牌。
+
+公网部署使用 HTTPS，并在 mcp-service/.env 中设置 `AUTH_COOKIE_SECURE=true` 后重新创建 python-dev。HTTP 本地或 SSH 隧道调试可使用默认值 false。前端通过同源 `/api/auth` 代理登录，DSH 的 MCP 连接继续使用现有容器内部地址。
 
 `list_tables` 列出当前数据库角色可读的业务表，`describe_table` 查看字段。各工具的 `schema` 默认是 `public`，可显式指定其他业务 schema。现有订单专用工具仍可使用。
 

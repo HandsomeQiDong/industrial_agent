@@ -1,8 +1,11 @@
 """PostgreSQL 通用行服务：在同一进程提供 MCP 工具、通用 HTTP CRUD 和工作台业务接口。"""
-import base64
 import json
 import os
 import secrets
+import hashlib
+import hmac
+import getpass
+import argparse
 from datetime import date
 from decimal import Decimal
 from functools import partial
@@ -23,6 +26,8 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse
+from starlette.middleware.base import BaseHTTPMiddleware
+import uvicorn
 
 # ============================
 # 1. 初始化 MCP Server
@@ -69,6 +74,138 @@ def get_connection():
     return psycopg.connect(**DB_CONFIG)
 
 
+def password_hash(password, salt=None):
+    salt = salt or secrets.token_hex(16)
+    digest = hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=16384, r=8, p=1).hex()
+    return "$".join(("scrypt", salt, digest))
+
+
+def token_hash(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+DUMMY_PASSWORD_HASH = password_hash("unknown-user", "0" * 32)
+
+
+def session_user(token):
+    if not token:
+        return None
+    with get_connection() as conn:
+        return conn.execute("""SELECT u.user_id::text, u.username, s.csrf_token FROM auth.sessions s
+            JOIN auth.users u ON u.user_id = s.user_id
+            WHERE s.token_hash = %s AND s.expires_at > NOW() AND u.is_active""", (token_hash(token),)).fetchone()
+
+
+class SessionAuth(BaseHTTPMiddleware):
+    async def dispatch(self, request, call_next):
+        path = request.url.path
+        if not path.startswith("/api/") or path.startswith("/api/database/") or path == "/api/auth/login":
+            return await call_next(request)
+        try:
+            user = await run_in_threadpool(session_user, request.cookies.get("delivery_session"))
+        except psycopg.Error:
+            return JSONResponse({"error": "认证服务暂时不可用，请联系管理员检查数据库迁移"}, status_code=503)
+        if not user:
+            return JSONResponse({"error": "请先登录"}, status_code=401)
+        if request.method not in ("GET", "HEAD", "OPTIONS") and not secrets.compare_digest(
+                request.headers.get("x-csrf-token", "").encode(), user["csrf_token"].encode()):
+            return JSONResponse({"error": "登录校验已失效，请刷新页面"}, status_code=403)
+        request.state.user = user
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+
+class LoginBody(BaseModel):
+    username: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=1, max_length=1024)
+
+
+def authenticate(username, password):
+    with get_connection() as conn:
+        user = conn.execute("SELECT *, locked_until > NOW() AS locked FROM auth.users WHERE username = %s FOR UPDATE",
+                            (username,)).fetchone()
+        stored = user["password_hash"] if user else DUMMY_PASSWORD_HASH
+        salt = stored.split("$")[1]
+        valid = hmac.compare_digest(password_hash(password, salt), stored)
+        if not user or not user["is_active"] or user["locked"]:
+            return None
+        if not valid:
+            conn.execute("""UPDATE auth.users SET failed_attempts = failed_attempts + 1,
+                locked_until = CASE WHEN failed_attempts >= 4 THEN NOW() + INTERVAL '15 minutes' END
+                WHERE user_id = %s""", (user["user_id"],))
+            return None
+        conn.execute("UPDATE auth.users SET failed_attempts = 0, locked_until = NULL WHERE user_id = %s", (user["user_id"],))
+        conn.execute("DELETE FROM auth.sessions WHERE expires_at <= NOW()")
+        token, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        conn.execute("""INSERT INTO auth.sessions(token_hash, user_id, csrf_token, expires_at)
+            VALUES (%s, %s, %s, NOW() + INTERVAL '8 hours')""", (token_hash(token), user["user_id"], csrf))
+        return {"username": user["username"], "csrf_token": csrf, "token": token}
+
+
+@mcp.custom_route("/api/auth/login", methods=["POST"])
+async def login(request):
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+        return JSONResponse({"error": "登录请求需使用 JSON"}, status_code=415)
+    try:
+        body = LoginBody.model_validate_json(await request.body())
+    except ValidationError:
+        return JSONResponse({"error": "请输入账号和密码"}, status_code=422)
+    try:
+        result = await run_in_threadpool(authenticate, body.username, body.password)
+    except psycopg.Error:
+        return JSONResponse({"error": "认证数据库暂时不可用，请联系管理员"}, status_code=503)
+    if not result:
+        return JSONResponse({"error": "账号或密码错误，账号停用或暂时锁定时也无法登录"}, status_code=401)
+    token = result.pop("token")
+    response = JSONResponse(result, headers={"Cache-Control": "no-store"})
+    response.set_cookie("delivery_session", token, httponly=True, samesite="lax", max_age=28800,
+                        secure=os.getenv("AUTH_COOKIE_SECURE", "false").lower() == "true")
+    return response
+
+
+@mcp.custom_route("/api/auth/me", methods=["GET"])
+async def current_user(request):
+    return JSONResponse(request.state.user, headers={"Cache-Control": "no-store"})
+
+
+@mcp.custom_route("/api/auth/logout", methods=["POST"])
+async def logout(request):
+    try:
+        await run_in_threadpool(execute_sql, "DELETE FROM auth.sessions WHERE token_hash = %s",
+                               (token_hash(request.cookies["delivery_session"]),))
+    except psycopg.Error:
+        return JSONResponse({"error": "退出失败，请重试"}, status_code=503)
+    response = JSONResponse({"success": True})
+    response.delete_cookie("delivery_session")
+    return response
+
+
+def manage_user(action, username):
+    if not 1 <= len(username) <= 100:
+        raise ValueError("账号长度必须在 1 到 100 之间")
+    hashed = None
+    if action in ("create", "reset-password"):
+        password = getpass.getpass("密码（至少 10 位）: ")
+        if len(password) < 10 or len(password) > 1024 or password != getpass.getpass("再次输入密码: "):
+            raise ValueError("密码长度不符合要求或两次输入不一致")
+        hashed = password_hash(password)
+    with get_connection() as conn:
+        if action == "create":
+            conn.execute("INSERT INTO auth.users(username,password_hash) VALUES (%s,%s)", (username, hashed))
+        else:
+            user = conn.execute("SELECT user_id FROM auth.users WHERE username=%s FOR UPDATE", (username,)).fetchone()
+            if not user:
+                raise ValueError("账号不存在")
+            if action == "reset-password":
+                conn.execute("UPDATE auth.users SET password_hash=%s, failed_attempts=0, locked_until=NULL WHERE user_id=%s",
+                             (hashed, user["user_id"]))
+            else:
+                conn.execute("UPDATE auth.users SET is_active=%s WHERE user_id=%s", (action == "enable", user["user_id"]))
+            conn.execute("DELETE FROM auth.sessions WHERE user_id=%s", (user["user_id"],))
+    print("账号操作已完成")
+
+
 def table_columns(conn, schema, table):
     columns = conn.execute("""
         SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type,
@@ -78,7 +215,7 @@ def table_columns(conn, schema, table):
         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
         JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid
         WHERE n.nspname::text = %s AND c.relname::text = %s AND c.relkind IN ('r', 'p')
-          AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+          AND n.nspname !~ '^pg_' AND n.nspname NOT IN ('information_schema', 'auth')
           AND a.attnum > 0 AND NOT a.attisdropped
           AND has_schema_privilege(n.oid, 'USAGE')
           AND has_table_privilege(c.oid, 'SELECT')
@@ -148,7 +285,7 @@ def list_tables(schema: str = "public") -> dict:
             SELECT c.relname AS name FROM pg_catalog.pg_class c
             JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
             WHERE n.nspname::text = %s AND c.relkind IN ('r', 'p')
-              AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+              AND n.nspname !~ '^pg_' AND n.nspname NOT IN ('information_schema', 'auth')
               AND has_schema_privilege(n.oid, 'USAGE') AND has_table_privilege(c.oid, 'SELECT')
             ORDER BY c.relname
         """, (schema,)).fetchall()
@@ -477,14 +614,6 @@ class StarredOrder(ExistingOrder):
 
 @mcp.custom_route("/api/orders", methods=["POST", "PUT", "PATCH", "DELETE"])
 async def write_sales_order(request: Request) -> JSONResponse:
-    password = os.getenv("ORDER_WRITE_PASSWORD")
-    if not password:
-        return JSONResponse({"error": "请在 python-dev 配置 ORDER_WRITE_PASSWORD 后启用订单维护"}, status_code=503)
-    expected = base64.b64encode(("orders:" + password).encode()).decode()
-    auth = request.headers.get("authorization", "").split()
-    if len(auth) != 2 or auth[0].lower() != "basic" or not secrets.compare_digest(auth[1].encode(), expected.encode()):
-        return JSONResponse({"error": "订单维护需要认证"}, status_code=401,
-                            headers={"WWW-Authenticate": 'Basic realm="Order management", charset="UTF-8"'})
     if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
         return JSONResponse({"error": "需要 JSON 格式的订单数据"}, status_code=415)
     method = request.method
@@ -761,5 +890,23 @@ def delete_order(
 # 8. 启动 MCP Server
 # ============================
 
+def create_app():
+    app = mcp.streamable_http_app()
+    app.add_middleware(SessionAuth)
+    return app
+
+
 if __name__ == "__main__":
-    mcp.run(transport="streamable-http")
+    parser = argparse.ArgumentParser(description="数据库服务与管理员账号维护")
+    parser.add_argument("--manage-user", choices=["create", "reset-password", "disable", "enable"])
+    parser.add_argument("--username")
+    args = parser.parse_args()
+    if args.manage_user:
+        if not args.username:
+            parser.error("请提供 --username")
+        try:
+            manage_user(args.manage_user, args.username)
+        except (ValueError, psycopg.Error) as exc:
+            parser.exit(1, "账号操作失败，请检查账号、数据库迁移和连接配置。\n")
+    else:
+        uvicorn.run(create_app(), host="0.0.0.0", port=8000)
