@@ -11,6 +11,8 @@ from decimal import Decimal
 from functools import partial
 from pathlib import Path
 from typing import Annotated, Any
+from uuid import UUID, uuid4
+from decimal import ROUND_HALF_UP
 from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator
 from pydantic_core import to_jsonable_python
@@ -450,7 +452,7 @@ def read_register(query, *, source, key, sort, filters, values, choices, page, s
 
 
 async def register_response(request, *, query, source, key, sort, search, equals, choices, base_filters=(),
-                            detail_query=None, selected_value="%s"):
+                            detail_query=None, selected_value="%s", date_ranges=None):
     params = request.query_params
     try:
         page = int(params.get("page", "1"))
@@ -466,6 +468,14 @@ async def register_response(request, *, query, source, key, sort, search, equals
         if value := params.get(param):
             filters.append(f"{field} = %s")
             values.append(value)
+    for param, (field, operator) in (date_ranges or {}).items():
+        if value := params.get(param):
+            try:
+                parsed = date.fromisoformat(value)
+            except ValueError:
+                return JSONResponse({"error":"日期筛选格式无效"},status_code=422)
+            filters.append(f"{field} {operator} %s")
+            values.append(parsed)
     try:
         result = await run_in_threadpool(read_register, query, source=source, key=key, sort=sort,
                                          filters=filters, values=values, choices=choices,
@@ -578,6 +588,200 @@ async def write_customer(request: Request) -> JSONResponse:
     return JSONResponse(rows[0], status_code=201 if request.method == "POST" else 200)
 
 
+class QuoteItem(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    product: str = Field(min_length=1, max_length=100)
+    product_model: str | None = Field(default=None, max_length=100)
+    dn: str | None = Field(default=None, max_length=50)
+    pressure: str | None = Field(default=None, max_length=50)
+    material: str | None = Field(default=None, max_length=100)
+    connection: str | None = Field(default=None, max_length=100)
+    actuator: str | None = Field(default=None, max_length=100)
+    technical_requirements: str = ""
+    quantity: int = Field(gt=0, le=2147483647)
+    unit: str = Field(default="台", min_length=1, max_length=20)
+    unit_price: Annotated[Decimal, Field(ge=0, max_digits=16, decimal_places=4)]
+    discount_percent: Annotated[Decimal, Field(ge=0, le=100, decimal_places=2)] = Decimal(0)
+    tax_percent: Annotated[Decimal, Field(ge=0, le=100, decimal_places=2)] = Decimal(0)
+
+
+class QuoteForm(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    title: str = Field(min_length=1, max_length=200)
+    customer_id: UUID
+    seller_name: str = Field(min_length=1, max_length=200)
+    owner_name: str = Field(min_length=1, max_length=100)
+    quote_date: date
+    valid_until: date
+    delivery_date: date
+    delivery_address: str = ""
+    payment_terms: str = ""
+    shipping_fee: Annotated[Decimal, Field(ge=0, max_digits=16, decimal_places=2)] = Decimal(0)
+    remark: str = ""
+    items: list[QuoteItem] = Field(min_length=1, max_length=100)
+
+
+class QuoteKey(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    quotation_id: UUID
+    version: str = Field(pattern=r"^[0-9]+$")
+
+
+class QuoteEdit(QuoteForm, QuoteKey):
+    pass
+
+
+class QuoteAction(QuoteKey):
+    action: str = Field(pattern="^(publish|accept|reject|cancel|revise|convert)$")
+    feedback: str = ""
+    revision_reason: str = ""
+
+
+QUOTE_SOURCE = """public.quotations q LEFT JOIN LATERAL (
+    SELECT COUNT(*) AS item_count, COALESCE(SUM(net_amount),0) AS net_total,
+           COALESCE(SUM(tax_amount),0) AS tax_total FROM public.quotation_items
+    WHERE quotation_id = q.quotation_id
+) totals ON TRUE"""
+QUOTE_COLUMNS = """q.*, q.xmin::text AS version, totals.item_count,
+    totals.net_total::text AS net_total, totals.tax_total::text AS tax_total,
+    (totals.net_total + totals.tax_total + q.shipping_fee)::text AS grand_total,
+    (q.valid_until < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date) AS expired"""
+QUOTE_DETAILS = QUOTE_COLUMNS + """, (SELECT jsonb_agg(to_jsonb(i) || jsonb_build_object(
+    'unit_price',i.unit_price::text,'net_amount',i.net_amount::text,'tax_amount',i.tax_amount::text,
+    'discount_percent',i.discount_percent::text,'tax_percent',i.tax_percent::text)
+    ORDER BY line_number) FROM public.quotation_items i WHERE i.quotation_id=q.quotation_id) AS items"""
+
+
+@mcp.custom_route("/api/quotations", methods=["GET"])
+async def quotations(request):
+    return await register_response(
+        request, query=QUOTE_COLUMNS, detail_query=QUOTE_DETAILS, source=QUOTE_SOURCE,
+        key="q.quotation_id::text", sort="q.updated_at DESC, q.quotation_id",
+        search="q.quotation_number, q.title, q.customer_snapshot->>'customer_name', q.owner_name",
+        equals={"category":"q.status", "customer":"q.customer_id::text", "owner":"q.owner_name"},
+        choices={"categories":"q.status"},
+        date_ranges={"date_from":("q.quote_date",">="),"date_to":("q.quote_date","<=")},
+    )
+
+
+def save_quote_items(conn, quotation_id, items):
+    for number, item in enumerate(items, 1):
+        fields = item.model_dump()
+        fields.update(quotation_id=quotation_id, line_number=number)
+        names = sql.SQL(", ").join(map(sql.Identifier, fields))
+        conn.execute(sql.SQL("INSERT INTO public.quotation_items ({}) VALUES ({})").format(
+            names, sql.SQL(", ").join([sql.Placeholder()] * len(fields))), list(fields.values()))
+
+
+def insert_quote(conn, fields, items, number=None, revision=1, snapshot=None):
+    customer = conn.execute("SELECT to_jsonb(c) AS data FROM public.customers c WHERE customer_id=%s",
+                            (fields["customer_id"],)).fetchone()
+    if not customer:
+        raise ValueError("所选客户不存在")
+    fields = dict(fields, quotation_id=uuid4(), quotation_number=number or "QUO-" + uuid4().hex[:16].upper(),
+                  revision=revision, customer_snapshot=Jsonb(snapshot or customer["data"]))
+    names = sql.SQL(", ").join(map(sql.Identifier, fields))
+    conn.execute(sql.SQL("INSERT INTO public.quotations ({}) VALUES ({})").format(
+        names, sql.SQL(", ").join([sql.Placeholder()] * len(fields))), list(fields.values()))
+    save_quote_items(conn, fields["quotation_id"], items)
+    return str(fields["quotation_id"])
+
+
+def mutate_quote(method, body):
+    with get_connection() as conn:
+        if method in ("POST", "PUT"):
+            if body.valid_until < body.quote_date or body.delivery_date < body.quote_date:
+                raise ValueError("有效期和计划交付日期须不早于报价日期")
+        if method == "POST":
+            return insert_quote(conn, body.model_dump(exclude={"items"}), body.items)
+        row = conn.execute("""SELECT *, xmin::text AS version,
+                valid_until < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date AS expired
+                FROM public.quotations WHERE quotation_id=%s FOR UPDATE""", (body.quotation_id,)).fetchone()
+        if not row or row["version"] != body.version:
+            raise ValueError("报价已被修改或删除，请刷新后重试")
+        if method == "PUT":
+            if row["status"] != "草稿":
+                raise ValueError("只有草稿可编辑，请通过修订生成新版本")
+            fields = body.model_dump(exclude={"quotation_id","version","items"})
+            customer = conn.execute("SELECT to_jsonb(c) AS data FROM public.customers c WHERE customer_id=%s",
+                                    (body.customer_id,)).fetchone()
+            if not customer:
+                raise ValueError("所选客户不存在")
+            fields["customer_snapshot"] = Jsonb(customer["data"])
+            assignments = sql.SQL(", ").join(sql.SQL("{}=%s").format(sql.Identifier(k)) for k in fields)
+            conn.execute(sql.SQL("UPDATE public.quotations SET {},updated_at=NOW() WHERE quotation_id=%s").format(assignments),
+                         [*fields.values(), body.quotation_id])
+            conn.execute("DELETE FROM public.quotation_items WHERE quotation_id=%s", (body.quotation_id,))
+            save_quote_items(conn, body.quotation_id, body.items)
+        elif method == "DELETE":
+            if row["status"] != "草稿":
+                raise ValueError("仅可删除草稿，正式报价可作废")
+            conn.execute("DELETE FROM public.quotations WHERE quotation_id=%s", (body.quotation_id,))
+        elif body.action == "revise":
+            if row["status"] not in ("已报价","已拒绝") or not body.revision_reason.strip():
+                raise ValueError("已报价或已拒绝的报价可修订，请填写修订原因")
+            fields = {k: row[k] for k in QuoteForm.model_fields if k != "items"}
+            fields["revision_reason"] = body.revision_reason
+            records = conn.execute("SELECT * FROM public.quotation_items WHERE quotation_id=%s ORDER BY line_number",
+                                   (body.quotation_id,)).fetchall()
+            items = [QuoteItem(**{k:r[k] for k in QuoteItem.model_fields}) for r in records]
+            new_id = insert_quote(conn, fields, items, row["quotation_number"], row["revision"]+1, row["customer_snapshot"])
+            conn.execute("UPDATE public.quotations SET status='已修订',updated_at=NOW() WHERE quotation_id=%s", (body.quotation_id,))
+            return new_id
+        elif body.action == "convert":
+            if row["status"] != "已接受" or row["converted_at"]:
+                raise ValueError("仅已接受且未转单的报价可生成订单")
+            items = conn.execute("SELECT * FROM public.quotation_items WHERE quotation_id=%s ORDER BY line_number",
+                                 (body.quotation_id,)).fetchall()
+            if not items:
+                raise ValueError("报价没有产品明细，无法转单")
+            for item in items:
+                order_id = "SO-" + body.quotation_id.hex[:20] + "-" + str(item["line_number"])
+                price = (item["unit_price"] * (1 - item["discount_percent"]/100)).quantize(Decimal(".0001"), rounding=ROUND_HALF_UP)
+                note = json.dumps({"报价单":row["quotation_number"],"版本":row["revision"],
+                    "税率":str(item["tax_percent"]),"付款条件":row["payment_terms"],"交货地点":row["delivery_address"],
+                    "报价单运费":str(row["shipping_fee"]), "技术要求":item["technical_requirements"],
+                    "DN":item["dn"],"压力":item["pressure"],"材质":item["material"],
+                    "连接":item["connection"],"驱动":item["actuator"]},ensure_ascii=False)
+                conn.execute("""INSERT INTO public.orders(order_id,customer,product,product_model,quantity,unit,unit_price,due_date,remark)
+                    VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                    (order_id,row["customer_snapshot"]["customer_name"],item["product"],item["product_model"],
+                     item["quantity"],item["unit"],price,row["delivery_date"],note))
+                conn.execute("UPDATE public.quotation_items SET generated_order_id=%s WHERE item_id=%s", (order_id,item["item_id"]))
+            conn.execute("UPDATE public.quotations SET converted_at=NOW(),updated_at=NOW() WHERE quotation_id=%s", (body.quotation_id,))
+        else:
+            transitions = {"publish":("草稿","已报价"),"accept":("已报价","已接受"),
+                           "reject":("已报价","已拒绝"),"cancel":(row["status"],"已作废")}
+            source, target = transitions[body.action]
+            if row["status"] != source or row["status"] in ("已作废","已修订","已接受"):
+                raise ValueError("当前状态不支持此操作")
+            if body.action in ("publish","accept") and row["expired"]:
+                raise ValueError("报价已过有效期，请修订有效期后继续")
+            if body.action == "publish" and not conn.execute(
+                    "SELECT 1 FROM public.quotation_items WHERE quotation_id=%s LIMIT 1", (body.quotation_id,)).fetchone():
+                raise ValueError("请先添加产品明细")
+            conn.execute("UPDATE public.quotations SET status=%s,feedback=%s,updated_at=NOW() WHERE quotation_id=%s",
+                         (target,body.feedback,body.quotation_id))
+        return str(body.quotation_id)
+
+
+@mcp.custom_route("/api/quotations", methods=["POST","PUT","PATCH","DELETE"])
+async def write_quotation(request):
+    try:
+        model = {"POST":QuoteForm,"PUT":QuoteEdit,"PATCH":QuoteAction,"DELETE":QuoteKey}[request.method]
+        body = model.model_validate_json(await request.body())
+        identifier = await run_in_threadpool(mutate_quote, request.method, body)
+        return JSONResponse({"quotation_id":identifier}, status_code=201 if request.method=="POST" else 200)
+    except ValidationError as exc:
+        return JSONResponse({"error":"报价字段无效：" + ".".join(map(str,exc.errors()[0]["loc"]))},status_code=422)
+    except ValueError as exc:
+        return JSONResponse({"error":str(exc)},status_code=409)
+    except psycopg.IntegrityError:
+        return JSONResponse({"error":"报价与数据库记录冲突，请检查客户、编号和关联订单"},status_code=409)
+    except psycopg.Error:
+        return JSONResponse({"error":"报价操作失败，请检查迁移和数据库连接"},status_code=503)
+
+
 @mcp.custom_route("/api/production-event-files", methods=["GET"])
 async def production_event_files(request: Request) -> JSONResponse:
     return await register_response(
@@ -676,7 +880,7 @@ class OrderKey(BaseModel):
 
 
 class OrderForm(OrderKey):
-    customer: str = Field(min_length=1, max_length=100)
+    customer: str = Field(min_length=1, max_length=200)
     product: str = Field(min_length=1, max_length=100)
     product_model: str | None = Field(default=None, max_length=100)
     quantity: int = Field(gt=0, le=2147483647)

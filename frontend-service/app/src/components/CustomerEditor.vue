@@ -31,7 +31,7 @@ async function save() {
         <fieldset v-for="group in customerGroups" :key="group.title">
           <legend>{{ group.title }}</legend>
           <label v-for="field in group.fields" :key="field.key" :for="'customer-' + field.key" :class="{wide: field.type === 'textarea'}">
-            {{ field.label }}{{ field.required ? ' *' : '' }}
+            <span>{{ field.label }}<span v-if="field.required" class="required-mark" aria-hidden="true"> *</span></span>
             <select v-if="field.type === 'status'" :id="'customer-' + field.key" aria-label="客户阶段" v-model="form[field.key]">
               <option v-for="status in customerStatuses" :key="status">{{ status }}</option>
             </select>
@@ -54,6 +54,7 @@ async function save() {
 fieldset { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; border: 0; padding: 12px 0 20px; margin: 0; }
 legend { font-weight: 650; padding: 0; }
 label { display: grid; gap: 5px; }
+.required-mark { color: var(--danger); }
 input, textarea, select { width: 100%; box-sizing: border-box; padding: 8px; color: var(--text); background: var(--surface); border: 1px solid var(--edge); border-radius: 4px; font: inherit; min-width: 0; }
 .wide { grid-column: 1 / -1; }
 .customer-form-actions { display: flex; justify-content: flex-end; margin-top: 16px; }

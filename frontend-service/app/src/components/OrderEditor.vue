@@ -32,7 +32,7 @@ async function save() {
     :before-close="() => { if (!busy) $emit('close') }">
     <form class="order-editor" @submit.prevent="save">
       <label>订单号<input v-model="form.order_id" required maxlength="50" :disabled="Boolean(order)" /></label>
-      <label>客户<input v-model="form.customer" required maxlength="100" /></label>
+      <label>客户<input v-model="form.customer" required maxlength="200" /></label>
       <label>产品<input v-model="form.product" required maxlength="100" /></label>
       <label>规格型号<input v-model="form.product_model" maxlength="100" /></label>
       <label>数量<input v-model.number="form.quantity" required type="number" min="1" max="2147483647" step="1" /></label>

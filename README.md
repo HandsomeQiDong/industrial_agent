@@ -10,6 +10,21 @@ delivery-ai/
 
 `mcp-service/server.py` 是单文件服务入口，向 DSH 提供 MCP 工具，也向应用提供按 schema 和表名调用的 HTTP 接口。工作台业务接口使用用户登录会话。
 
+## 产品报价
+
+报价功能使用 `quotations` 和 `quotation_items`，在项目根目录执行下列迁移后重启前后端服务。首次部署须已完成客户表迁移。新数据库通过 Compose 挂载同一迁移文件初始化。
+
+```sh
+sudo docker exec -i delivery-postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < data-service/migrations/006_quotations.sql
+sudo docker restart python-dev node-dev
+```
+
+报价流程为草稿、已报价、已接受或已拒绝，支持作废、创建修订版本和从已接受报价转订单。列表按客户、负责人、日期或状态筛选，可搜索主题与单号。报价保存客户资料快照。已报价版本保留当时内容，议价通过新草稿继续。
+
+首期使用人民币和未税单价。折后单价先保留四位小数，逐行未税金额、税额分别四舍五入到分，总额加上含税运费。打印按钮打开正式报价打印版，可在浏览器打印窗口保存为 PDF。
+
+现有订单以一种产品一行保存，转单为每条报价明细生成一笔订单。订单金额保存折后未税商品金额；税额、运费及商务条款由原报价保留，生成订单的备注同时保存税率、交货地点、付款和技术要求。订单可通过报价明细关联查看。转单使用数据库事务和行锁，重复提交不会重复生成订单。为完整保存企业客户名称，迁移将订单的 customer 字段长度扩展为 200。
+
 ## 客户管理
 
 客户管理使用独立的 `public.customers` 表。字段参考 [Dynamics 365 企业客户表](https://learn.microsoft.com/power-apps/developer/data-platform/reference/entities/account) 和 [HubSpot 企业资料字段](https://knowledge.hubspot.com/records/enrich-your-contact-and-company-data?project=cloud-farm-listed)，使用企业客户加主要联系人的单表结构。

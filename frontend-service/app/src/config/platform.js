@@ -16,7 +16,7 @@ export const modules = [
   ]),
   section('sales', '销售管理', 'ShoppingCart', [
     ['customers', '客户管理', 'customers'],
-    ['quotes', '产品报价'],
+    ['quotes', '产品报价', 'quotations'],
     ['orders', '销售订单', 'salesOrders'],
     ['tracking', '订单跟踪'],
     ['deliveries', '交付管理']
