@@ -11,7 +11,7 @@ export function businessContext(route) {
 }
 
 export const useWorkspace = defineStore('workspace', () => {
-  const agentOpen = ref(false)
+  const agentOpen = ref(true)
   const compactNav = ref(window.innerWidth < 1000)
   const revision = ref(0)
   const analysis = ref('')
