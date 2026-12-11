@@ -95,7 +95,7 @@ function showHistory() {
 }
 </script>
 <template>
-  <PageHeading title="产品报价"><el-button type="primary" @click="edit()">新建报价</el-button><el-button @click="refresh()">刷新</el-button></PageHeading>
+  <PageHeading title="产品报价"><el-button @click="refresh()">刷新</el-button></PageHeading>
   <QuotationEditor v-if="editorOpen" :quote="editing" @close="editorOpen=false" @saved="saved" />
   <section class="panel">
     <div class="filter-row">
@@ -123,8 +123,13 @@ function showHistory() {
         <el-table-column prop="valid_until" label="有效期至" min-width="110" />
         <el-table-column prop="owner_name" label="负责人" />
       </el-table>
-      <el-pagination v-if="data && data.total>data.page_size" layout="prev,pager,next" :current-page="data.page" :page-size="data.page_size" :total="data.total" @current-change="refresh" />
     </RequestState>
+    <el-tooltip content="点击新建报价" placement="top" effect="light" :trigger-keys="[]">
+      <button type="button" class="inline-create-quotation" aria-label="新建报价" @click="edit()">
+        <span aria-hidden="true">+</span> 新建报价
+      </button>
+    </el-tooltip>
+    <el-pagination v-if="data && data.total>data.page_size" layout="prev,pager,next" :current-page="data.page" :page-size="data.page_size" :total="data.total" @current-change="refresh" />
   </section>
   <section v-if="selectedId" class="panel quotation-detail">
     <div class="toolbar"><h2>报价详情</h2><el-button text @click="selectedId=''">收起</el-button></div>
@@ -172,6 +177,9 @@ function showHistory() {
   </section>
 </template>
 <style scoped>
+.inline-create-quotation { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 44px; box-sizing: border-box; margin-top: 8px; border: 1px dashed var(--edge); border-radius: 4px; background: var(--surface); color: var(--accent); font: inherit; cursor: pointer; }
+.inline-create-quotation:hover { background: var(--soft); border-color: var(--accent); }
+.inline-create-quotation:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .filter-row {flex-wrap:wrap;}
 .filter-row label {display:flex;align-items:center;gap:8px;font-size:12px;}
 .filter-row input {font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--edge);padding:6px;border-radius:4px;}

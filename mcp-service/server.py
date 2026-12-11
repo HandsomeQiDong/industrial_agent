@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Annotated, Any
 from uuid import UUID, uuid4
 from dotenv import load_dotenv
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator
 from pydantic_core import to_jsonable_python
 
 import psycopg
@@ -558,6 +558,8 @@ class OrderForm(OrderKey):
     status: str = Field(default="待生产", min_length=1, max_length=50)
     priority: int = Field(default=3, ge=1, le=5)
     remark: str | None = None
+    owner_name: str | None = Field(default=None, max_length=100)
+    estimated_delivery_date: date | None = None
 
 
 class ExistingOrder(OrderKey):
@@ -579,7 +581,11 @@ async def write_sales_order(request: Request) -> JSONResponse:
     method = request.method
     models = {"POST": OrderForm, "PUT": EditedOrder, "PATCH": StarredOrder, "DELETE": ExistingOrder}
     try:
-        fields = models[method].model_validate_json(await request.body()).model_dump()
+        body = models[method].model_validate_json(await request.body())
+        fields = body.model_dump()
+        for name in ("owner_name", "estimated_delivery_date"):
+            if name not in body.model_fields_set:
+                fields.pop(name, None)
     except ValidationError as exc:
         field = ".".join(map(str, exc.errors()[0]["loc"]))
         return JSONResponse({"error": "订单字段无效：" + (field or "请求内容")}, status_code=422)
@@ -630,6 +636,166 @@ async def pending_order_summary(request: Request) -> JSONResponse:
         },
         headers=headers,
     )
+
+
+ORDER_STAGES = [
+    ("confirmed", "订单确认"), ("technical", "技术确认"), ("materials", "物料准备"),
+    ("production", "生产"), ("inspection", "检验"), ("shipping", "待发运"), ("delivered", "交付完成"),
+]
+
+
+def read_order_workspace(order_id, page):
+    with get_connection() as conn:
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        order = conn.execute("""SELECT *,
+            due_date - (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date AS days_until_due
+            FROM public.orders WHERE order_id=%s""", (order_id,)).fetchone()
+        if not order:
+            raise ValueError("订单不存在")
+        if order["status"] == "已取消":
+            state = "已取消"
+        elif order["actual_delivery_date"] or order["status"] == "已交付":
+            state = "已交付"
+        elif order["days_until_due"] < 0:
+            state = "已逾期"
+        elif order["estimated_delivery_date"] and order["estimated_delivery_date"] > order["due_date"]:
+            state = "预计延期"
+        else:
+            state = "交期正常"
+        milestones = conn.execute("""SELECT *, xmin::text AS version FROM public.order_milestones
+            WHERE order_id=%s ORDER BY position, milestone_id""", (order_id,)).fetchall()
+        for milestone in milestones:
+            milestone["readonly"] = milestone["stage_code"] == "delivered"
+            if milestone["readonly"]:
+                milestone["planned_date"] = order["due_date"]
+                milestone["actual_date"] = order["actual_delivery_date"]
+                milestone["status"] = "已完成" if state == "已交付" else "不适用" if state == "已取消" else "未开始"
+                milestone["remark"] = "由订单实际交付日期及状态确定"
+                milestone["updated_by"] = "订单资料"
+                milestone["updated_at"] = order["updated_at"]
+        events = conn.execute("""SELECT event_id, event_type, occurred_at, source,
+            COALESCE(NULLIF(btrim(remark),''), NULLIF(payload->>'title',''),source_event_id) AS title
+            FROM public.production_events WHERE order_id=%s ORDER BY occurred_at DESC,event_id LIMIT 20""",
+            (order_id,)).fetchall()
+        counts = conn.execute("""SELECT count(*) AS total,
+            count(*) FILTER (WHERE status='待跟进') AS open,
+            count(*) FILTER (WHERE status='待跟进' AND next_followup_at <= NOW()) AS due
+            FROM public.order_followups WHERE order_id=%s""", (order_id,)).fetchone()
+        page = min(page, max(1, (counts["total"]+19)//20))
+        followups = conn.execute("""SELECT *, xmin::text AS version,
+            (status='待跟进' AND next_followup_at <= NOW()) AS is_due FROM public.order_followups
+            WHERE order_id=%s ORDER BY created_at DESC,followup_id LIMIT 20 OFFSET %s""",
+            (order_id, (page-1)*20)).fetchall()
+        quote = conn.execute("""SELECT q.quotation_id, q.quotation_number, q.revision
+            FROM public.quotation_items i JOIN public.quotations q ON q.quotation_id=i.quotation_id
+            WHERE i.generated_order_id=%s""", (order_id,)).fetchone()
+        return dict(delivery_state=state, days_until_due=order["days_until_due"],
+                    estimated_delivery_date=order["estimated_delivery_date"], milestones=milestones,
+                    events=events, followups=followups, followup_counts=counts, page=page, page_size=20, quote=quote)
+
+
+@mcp.custom_route("/api/orders/workspace", methods=["GET"])
+async def order_workspace(request):
+    try:
+        page = int(request.query_params.get("page", "1"))
+        if page < 1:
+            raise ValueError("页码必须为正整数")
+        result = await run_in_threadpool(read_order_workspace, request.query_params.get("order_id", ""), page)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=404 if str(exc) == "订单不存在" else 422)
+    except psycopg.Error:
+        return JSONResponse({"error": "订单跟进数据暂时不可用，请检查迁移与连接"}, status_code=503)
+    return JSONResponse(to_jsonable_python(result), headers={"Cache-Control":"no-store"})
+
+
+class MilestoneEdit(OrderKey):
+    milestone_id: UUID
+    version: str = Field(pattern=r"^[0-9]+$")
+    status: str = Field(pattern="^(未开始|进行中|已完成|不适用)$")
+    planned_date: date | None = None
+    actual_date: date | None = None
+    remark: str = ""
+
+
+class FollowupForm(OrderKey):
+    followup_id: UUID
+    content: str = Field(min_length=1, max_length=10000)
+    issue: str = Field(default="", max_length=10000)
+    owner_name: str = Field(default="", max_length=100)
+    next_step: str = Field(default="", max_length=10000)
+    next_followup_at: AwareDatetime | None = None
+    status: str = Field(default="待跟进", pattern="^(待跟进|已完成)$")
+
+    @field_validator("content")
+    @classmethod
+    def content_required(cls, value):
+        if not value.strip():
+            raise ValueError("请填写跟进内容")
+        return value
+
+
+class FollowupEdit(FollowupForm):
+    version: str = Field(pattern=r"^[0-9]+$")
+
+
+def save_order_activity(method, kind, body, username):
+    with get_connection() as conn:
+        if not conn.execute("SELECT 1 FROM public.orders WHERE order_id=%s FOR UPDATE", (body.order_id,)).fetchone():
+            raise ValueError("订单不存在")
+        if kind == "milestones" and method == "POST":
+            for position, (code, name) in enumerate(ORDER_STAGES):
+                conn.execute("""INSERT INTO public.order_milestones(order_id,stage_code,stage_name,position,updated_by)
+                    VALUES(%s,%s,%s,%s,%s) ON CONFLICT(order_id,stage_code) DO NOTHING""",
+                    (body.order_id,code,name,position,username))
+            return
+        if kind == "milestones":
+            if (body.status == "已完成") != (body.actual_date is not None):
+                raise ValueError("已完成节点须填写实际完成日期，其他状态须清空实际日期")
+            result = conn.execute("""UPDATE public.order_milestones SET status=%s,planned_date=%s,
+                actual_date=%s,remark=%s,updated_by=%s,updated_at=NOW()
+                WHERE milestone_id=%s AND order_id=%s AND xmin::text=%s AND stage_code <> 'delivered'
+                RETURNING milestone_id""",
+                (body.status,body.planned_date,body.actual_date,body.remark,username,
+                 body.milestone_id,body.order_id,body.version)).fetchone()
+        else:
+            fields = body.model_dump(exclude={"version"})
+            identifier = fields.pop("followup_id")
+            values = (fields["content"],fields["issue"],fields["owner_name"],fields["next_step"],
+                      fields["next_followup_at"],fields["status"])
+            if method == "POST":
+                conn.execute("""INSERT INTO public.order_followups(followup_id,order_id,content,issue,owner_name,
+                    next_step,next_followup_at,status,created_by,updated_by,completed_at)
+                    VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,CASE WHEN %s='已完成' THEN NOW() END)
+                    ON CONFLICT(followup_id) DO NOTHING""",
+                    (identifier,body.order_id,*values,username,username,body.status))
+                result = conn.execute("SELECT followup_id FROM public.order_followups WHERE followup_id=%s AND order_id=%s",
+                                      (identifier,body.order_id)).fetchone()
+            else:
+                result = conn.execute("""UPDATE public.order_followups SET content=%s,issue=%s,owner_name=%s,
+                    next_step=%s,next_followup_at=%s,status=%s,updated_by=%s,updated_at=NOW(),
+                    completed_at=CASE WHEN %s='已完成' THEN COALESCE(completed_at,NOW()) END
+                    WHERE followup_id=%s AND order_id=%s AND xmin::text=%s RETURNING followup_id""",
+                    (*values,username,body.status,identifier,body.order_id,body.version)).fetchone()
+        if not result:
+            raise ValueError("记录已变更或不存在，请刷新后重试")
+
+
+@mcp.custom_route("/api/orders/milestones", methods=["POST","PUT"])
+@mcp.custom_route("/api/orders/followups", methods=["POST","PUT"])
+async def write_order_activity(request):
+    kind = request.url.path.rsplit("/",1)[-1]
+    model = (OrderKey if request.method=="POST" else MilestoneEdit) if kind=="milestones" else (
+        FollowupForm if request.method=="POST" else FollowupEdit)
+    try:
+        body = model.model_validate_json(await request.body())
+        await run_in_threadpool(save_order_activity, request.method, kind, body, request.state.user["username"])
+    except ValidationError as exc:
+        return JSONResponse({"error":"跟进字段无效："+".".join(map(str,exc.errors()[0]["loc"]))},status_code=422)
+    except ValueError as exc:
+        return JSONResponse({"error":str(exc)},status_code=409)
+    except psycopg.Error:
+        return JSONResponse({"error":"保存失败，请检查数据库连接和迁移"},status_code=503)
+    return JSONResponse({"success":True})
 
 
 # 8. 客户 HTTP 接口

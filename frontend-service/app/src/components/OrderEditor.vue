@@ -6,7 +6,8 @@ const props = defineProps({ order: Object })
 const emit = defineEmits(['close', 'saved'])
 const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
 const defaults = { order_id: '', customer: '', product: '', product_model: '', quantity: 1, unit: '台',
-  unit_price: '', status: '待生产', order_date: today, due_date: '', actual_delivery_date: '', priority: 3, remark: '' }
+  unit_price: '', status: '待生产', order_date: today, due_date: '', actual_delivery_date: '', priority: 3, remark: '',
+  owner_name: '', estimated_delivery_date: '' }
 const form = ref(Object.fromEntries(Object.entries(defaults).map(([key, value]) => [key, props.order?.[key] ?? value])))
 const busy = ref(false)
 const error = ref('')
@@ -15,7 +16,7 @@ async function save() {
   busy.value = true
   error.value = ''
   const body = { ...form.value }
-  for (const key of ['unit_price','product_model','actual_delivery_date','remark']) {
+  for (const key of ['unit_price','product_model','actual_delivery_date','remark','owner_name','estimated_delivery_date']) {
     if (body[key] === '') body[key] = null
   }
   try {
@@ -44,6 +45,8 @@ async function save() {
       <label>下单日期<input v-model="form.order_date" required type="date" /></label>
       <label>计划交付<input v-model="form.due_date" required type="date" /></label>
       <label>实际交付<input v-model="form.actual_delivery_date" type="date" /></label>
+      <label>销售负责人<input v-model="form.owner_name" maxlength="100" /></label>
+      <label>预计交付<input v-model="form.estimated_delivery_date" type="date" /></label>
       <label>优先级<input v-model.number="form.priority" required type="number" min="1" max="5" step="1" /></label>
       <label class="wide">备注<textarea v-model="form.remark" rows="2" /></label>
       <el-alert v-if="error" class="wide" :title="error" type="error" :closable="false" />

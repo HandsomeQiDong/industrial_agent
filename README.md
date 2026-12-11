@@ -10,6 +10,19 @@ delivery-ai/
 
 `mcp-service/server.py` 是单文件服务入口，向 DSH 提供 MCP 工具，也向应用提供按 schema 和表名调用的 HTTP 接口。工作台业务接口使用用户登录会话。
 
+## 销售订单详情与跟进
+
+销售订单详情提供订单资料、履约进展、跟进记录三个页签。负责人和预计交期保存在原 orders 表，节点与跟进记录通过 order_id 关联。履约页按北京时间计算逾期天数及预计延期，展示来源报价和最近 20 条生产事件。业务人员可建立七个标准节点并登记计划与实际完成日期；交付完成节点直接使用订单实际交付日期和状态。
+
+跟进记录保存沟通内容、当前问题、处理负责人、下一步和下次跟进时间。登录账号自动记录为操作人，支持编辑及完成跟进，已到期的待办显示提醒。跟进列表按 20 条分页。并发修改校验版本，新增重试采用同一个记录编号避免重复写入。
+
+在项目根目录执行以下迁移后重启服务，新建数据库通过 Compose 初始化同一结构。
+
+```sh
+sudo docker exec -i delivery-postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < data-service/migrations/007_order_workspace.sql
+sudo docker restart python-dev node-dev
+```
+
 ## 产品报价
 
 报价功能使用 `quotations` 和 `quotation_items`，在项目根目录执行下列迁移后重启前后端服务。首次部署须已完成客户表迁移。新数据库通过 Compose 挂载同一迁移文件初始化。

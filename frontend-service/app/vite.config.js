@@ -7,7 +7,7 @@ export default defineConfig(({ mode }) => {
     '/api/auth': { target: env.API_ORDERS_PROXY_TARGET || 'http://python-dev:8000', changeOrigin: true },
     '^/api/customers(?:\\?|$)': { target: env.API_ORDERS_PROXY_TARGET || 'http://python-dev:8000', changeOrigin: true },
     '^/api/quotations(?:\\?|$)': { target: env.API_ORDERS_PROXY_TARGET || 'http://python-dev:8000', changeOrigin: true },
-    '^/api/(?:orders(?:/pending-summary)?|(?:production-events|production-event-files)(?:/latest)?)(?:\\?|$)': {
+    '^/api/(?:orders(?:/(?:pending-summary|workspace|milestones|followups))?|(?:production-events|production-event-files)(?:/latest)?)(?:\\?|$)': {
       target: env.API_ORDERS_PROXY_TARGET || 'http://python-dev:8000', changeOrigin: true
     },
     '/api': { target: env.API_PROXY_TARGET || 'http://127.0.0.1:5000', changeOrigin: true }

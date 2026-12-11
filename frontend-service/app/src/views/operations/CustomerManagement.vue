@@ -45,7 +45,7 @@ async function remove(row) {
 function time(value) { return new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) }
 </script>
 <template>
-  <PageHeading title="客户管理"><el-button type="primary" @click="edit()">新增客户</el-button><el-button @click="refresh()">刷新</el-button></PageHeading>
+  <PageHeading title="客户管理"><el-button @click="refresh()">刷新</el-button></PageHeading>
   <CustomerEditor v-if="editorOpen" :customer="editing" @close="editorOpen = false" @saved="saved" />
   <div class="register-layout" :class="{'with-selection': customerId}">
     <section class="panel">
@@ -73,9 +73,14 @@ function time(value) { return new Date(value).toLocaleString('zh-CN', { timeZone
             <el-button link type="danger" :disabled="deleting" @click.stop="remove(row)">删除</el-button>
           </template></el-table-column>
         </el-table>
-        <el-pagination v-if="data && data.total > data.page_size" layout="prev, pager, next"
-          :current-page="data.page" :page-size="data.page_size" :total="data.total" @current-change="refresh" />
       </RequestState>
+      <el-tooltip content="点击新增客户" placement="top" effect="light" :trigger-keys="[]">
+        <button type="button" class="inline-create-customer" aria-label="新增客户" @click="edit()">
+          <span aria-hidden="true">+</span> 新增客户
+        </button>
+      </el-tooltip>
+      <el-pagination v-if="data && data.total > data.page_size" layout="prev, pager, next"
+        :current-page="data.page" :page-size="data.page_size" :total="data.total" @current-change="refresh" />
     </section>
     <section v-if="customerId" class="panel detail-block">
       <div class="toolbar"><h2>客户详情</h2><el-button text @click="customerId = ''">收起</el-button></div>
@@ -92,3 +97,8 @@ function time(value) { return new Date(value).toLocaleString('zh-CN', { timeZone
     </section>
   </div>
 </template>
+<style scoped>
+.inline-create-customer { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 44px; box-sizing: border-box; margin-top: 8px; border: 1px dashed var(--edge); border-radius: 4px; background: var(--surface); color: var(--accent); font: inherit; cursor: pointer; }
+.inline-create-customer:hover { background: var(--soft); border-color: var(--accent); }
+.inline-create-customer:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
