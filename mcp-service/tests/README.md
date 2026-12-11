@@ -2,7 +2,7 @@
 
 测试覆盖真实 HTTP 会话/CSRF、通用 MCP CRUD、数据库触发器、报价生命周期、转单回滚与防重复、客户历史快照、明细并发版本和明细数量限制。
 
-在独立 PostgreSQL 测试实例创建名称以 `_test` 结尾的数据库，依序执行 `data-service/schema.sql`、角色授权初始化及迁移 004–008。不要复用业务数据库，也不要仅修改业务数据库连接字符串中的名称。测试会写入记录，拒绝连接非 localhost 或不以 `_test` 结尾的地址；不自动删除已有数据。
+在独立 PostgreSQL 测试实例创建名称以 `_test` 结尾的数据库，依序执行 `data-service/schema.sql`、角色授权初始化及迁移 004–009。不要复用业务数据库，也不要仅修改业务数据库连接字符串中的名称。测试会写入记录，拒绝连接非 localhost 或不以 `_test` 结尾的地址；不自动删除已有数据。
 
 ```powershell
 python -m pip install -r mcp-service/requirements.txt pytest httpx
@@ -17,6 +17,7 @@ $taskQa = Join-Path $env:TEMP 'industrial-agent-qa'
 npm.cmd install --prefix $taskQa --registry=https://registry.npmjs.org @electric-sql/pglite
 $env:PGLITE_MODULE=Join-Path $taskQa 'node_modules/@electric-sql/pglite'
 node --test data-service/tests/legacy-migration.test.cjs
+node --test data-service/tests/order-numbers.test.cjs
 ```
 
 PGlite 可验证 SQL 规则与迁移，不能代替部署环境 PostgreSQL 16 上的多连接并发与负载验证。

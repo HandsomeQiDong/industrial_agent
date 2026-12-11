@@ -34,6 +34,17 @@ sudo docker restart python-dev node-dev
 
 回归测试见 [业务一致性测试说明](mcp-service/tests/README.md)。测试使用独立数据库，不连接运行中的业务库。
 
+## 订单自动编号（迁移 009）
+
+新建销售订单无需填写编号，数据库在实际保存时分配无字母前缀的 `年月日-流水号`（如 `20261211-000001`）。日期使用北京时间，流水号全局递增；回滚可能产生跳号，不会复用号码。前端新建请求省略 `order_id`，保存成功后显示返回编号；编辑订单时编号只读且保持不变。MCP 插入省略 `order_id`、报价转单使用同一数据库默认规则。
+
+新建数据库通过 Compose 自动执行 `009_order_numbers.sql`。仅更新代码不会自动改变已有数据卷中的表默认值；运行中的数据库可执行下面的结构更新，不涉及历史数据清洗：
+
+```sh
+sudo docker exec -i delivery-postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < data-service/migrations/009_order_numbers.sql
+sudo docker restart python-dev node-dev
+```
+
 ## 销售订单详情与跟进
 
 销售订单详情提供订单资料、履约进展、跟进记录三个页签。负责人和预计交期保存在原 orders 表，节点与跟进记录通过 order_id 关联。履约页按北京时间计算逾期天数及预计延期，展示来源报价和最近 20 条生产事件。业务人员可建立七个标准节点并登记计划与实际完成日期；交付完成节点直接使用订单实际交付日期和状态。
@@ -110,9 +121,9 @@ auth.users 保存 scrypt 密码哈希，auth.sessions 保存会话令牌哈希�
 | MCP 工具 | 参数示例 |
 | --- | --- |
 | `query_table` | `{"table":"orders","filters":{"status":"生产中"},"limit":20,"offset":0}` |
-| `insert_table_row` | `{"table":"orders","values":{"order_id":"SO-NEW","customer_id":"<已存在的客户 UUID>","product":"球阀","quantity":1,"due_date":"2027-01-31"}}` |
-| `update_table_row` | `{"table":"orders","filters":{"order_id":"SO-NEW"},"values":{"unit_price":"125.5000"}}` |
-| `delete_table_row` | `{"table":"orders","filters":{"order_id":"SO-NEW"},"confirm":true}` |
+| `insert_table_row` | `{"table":"orders","values":{"customer_id":"<已存在的客户 UUID>","product":"球阀","quantity":1,"due_date":"2027-01-31"}}` |
+| `update_table_row` | `{"table":"orders","filters":{"order_id":"<返回的订单编号>"},"values":{"unit_price":"125.5000"}}` |
+| `delete_table_row` | `{"table":"orders","filters":{"order_id":"<返回的订单编号>"},"confirm":true}` |
 
 查询每次返回 1–500 条以内的数据（默认上限 100），支持多个字段同时精确匹配。更新和删除按条件定位单条记录，多个条件可用于复合主键；多个匹配时不提交修改。插入时省略的字段由 PostgreSQL 应用默认值。JSONB 字段可以直接传 JSON 对象。
 
@@ -125,6 +136,6 @@ auth.users 保存 scrypt 密码哈希，auth.sessions 保存会话令牌哈希�
 | 方法 | 对 `/api/database/public/orders` 的操作 |
 | --- | --- |
 | GET | 查询。可选参数 `filters` 为 URL 编码的 JSON 对象，另可传 `limit` 和 `offset`。 |
-| POST | 新增。请求体为 `{"values":{"order_id":"SO-NEW","customer_id":"<已存在的客户 UUID>","product":"球阀","quantity":1,"due_date":"2027-01-31"}}`。 |
-| PATCH | 修改。请求体为 `{"filters":{"order_id":"SO-NEW"},"values":{"quantity":2}}`。 |
-| DELETE | 删除。请求体为 `{"filters":{"order_id":"SO-NEW"},"confirm":true}`。 |
+| POST | 新增。请求体为 `{"values":{"customer_id":"<已存在的客户 UUID>","product":"球阀","quantity":1,"due_date":"2027-01-31"}}`。 |
+| PATCH | 修改。请求体为 `{"filters":{"order_id":"<返回的订单编号>"},"values":{"quantity":2}}`。 |
+| DELETE | 删除。请求体为 `{"filters":{"order_id":"<返回的订单编号>"},"confirm":true}`。 |

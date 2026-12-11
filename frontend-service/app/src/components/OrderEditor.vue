@@ -9,7 +9,7 @@ import '../assets/styles/sales-workspace.css'
 const props = defineProps({ order: Object })
 const emit = defineEmits(['close', 'saved'])
 const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
-const defaults = { order_id: '', customer: '', customer_id: null, product: '', product_model: '', quantity: 1, unit: '台',
+const defaults = { customer: '', customer_id: null, product: '', product_model: '', quantity: 1, unit: '台',
   unit_price: '', status: '待生产', order_date: today, due_date: '', actual_delivery_date: '', priority: 3, remark: '',
   owner_name: '', estimated_delivery_date: '' }
 const form = ref(Object.fromEntries(Object.entries(defaults).map(([key, value]) => [key, props.order?.[key] ?? value])))
@@ -29,10 +29,11 @@ async function save() {
     if (body[key] === '') body[key] = null
   }
   try {
-    if (props.order) await axios.put('/api/orders', { ...body, version: props.order.version })
-    else await axios.post('/api/orders', body)
+    const response = props.order
+      ? await axios.put('/api/orders', { ...body, order_id: props.order.order_id, version: props.order.version })
+      : await axios.post('/api/orders', body)
     guard.markSaved()
-    emit('saved')
+    emit('saved', response.data.order_id)
   } catch (cause) {
     error.value = cause.response?.data?.error || '保存失败，请检查连接并刷新订单'
   } finally { busy.value = false }
@@ -46,7 +47,9 @@ async function save() {
       <p class="crm-form-intro">维护订单与交付资料，带 <span class="required-mark" aria-hidden="true">*</span> 为必填项。</p>
       <div class="sales-form-scroll">
       <fieldset :disabled="busy"><legend>订单资料</legend>
-      <label><span>订单号 <span class="required-mark" aria-hidden="true">*</span></span><input v-model="form.order_id" required maxlength="50" :disabled="Boolean(order)" /></label>
+      <label><span>订单编号</span><input :value="order?.order_id || '保存后自动生成'" readonly aria-label="订单编号" />
+        <small v-if="!order">系统自动编号，无需填写。</small>
+      </label>
       <label><span>客户档案 <span v-if="!order" class="required-mark" aria-hidden="true">*</span></span>
         <CustomerPicker v-model="form.customer_id" :snapshot="order?.customer_snapshot" :disabled="busy || Boolean(order?.source_quotation_item_id)" @select="row => { if (row) form.customer = row.customer_name }" />
         <small v-if="order">历史客户名称：{{ order.customer }}{{ !order.customer_id ? ' · 尚未关联客户档案' : '' }}</small>

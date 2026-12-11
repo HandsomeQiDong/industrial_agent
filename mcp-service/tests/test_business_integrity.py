@@ -4,6 +4,7 @@ TEST_DATABASE_URL must point to localhost; never load production credentials her
 """
 import importlib.util
 import os
+import re
 from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -165,6 +166,7 @@ def test_conversion_atomic_and_preserves_snapshot(client, customer):
     assert converted.status_code == 200, converted.text
     orders = read('SELECT * FROM public.orders WHERE source_quotation_item_id IN (SELECT item_id FROM public.quotation_items WHERE quotation_id=%s)', (identifier,))
     assert len(orders) == 2
+    assert all(re.fullmatch(r'\d{8}-\d{6,}', row['order_id']) for row in orders)
     assert all(str(row['customer_id']) == customer['customer_id'] and row['customer'] == customer['customer_name'] for row in orders)
     assert all(row['owner_name'] == '测试销售' for row in orders)
     assert {str(row['amount']) for row in orders} == {'37.04', '38.00'}
@@ -228,3 +230,22 @@ def test_item_limit_shared_with_mcp(client, customer):
     with pytest.raises(ValueError, match='100'):
         service.insert_table_row('quotation_items', {'quotation_id': identifier, 'line_number': 101,
                                                     'product': '产品', 'quantity': 1, 'unit_price': '1'})
+
+
+def test_auto_number_http_mcp_and_edit(client, customer):
+    body = order_form(customer)
+    body.pop('order_id')
+    result = client.post('/api/orders', json=body)
+    assert result.status_code == 201, result.text
+    identifier = result.json()['order_id']
+    prefix = TODAY.strftime('%Y%m%d') + '-'
+    assert re.fullmatch(re.escape(prefix) + r'\d{6,}', identifier)
+    first = service.query_table('orders', {'order_id': identifier})['data'][0]
+    edited = client.put('/api/orders', json={**body, 'customer': first['customer'], 'order_id': identifier,
+        'version': read('SELECT xmin::text AS version FROM public.orders WHERE order_id=%s', (identifier,))[0]['version'], 'quantity': 4})
+    assert edited.status_code == 200, edited.text
+    assert edited.json()['order_id'] == identifier
+    generated = [service.insert_table_row('orders', body)['order_id'] for _ in range(10)]
+    assert len(set([identifier, *generated])) == 11
+    assert all(re.fullmatch(re.escape(prefix) + r'\d{6,}', value) for value in generated)
+    assert first['customer_id'] == customer['customer_id']

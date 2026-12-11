@@ -588,6 +588,10 @@ class OrderForm(OrderKey):
         return self
 
 
+class CreateOrder(OrderForm):
+    order_id: str | None = Field(default=None, min_length=1, max_length=50)
+
+
 class ExistingOrder(OrderKey):
     version: str = Field(pattern=r"^[0-9]+$")
 
@@ -605,10 +609,12 @@ async def write_sales_order(request: Request) -> JSONResponse:
     if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
         return JSONResponse({"error": "需要 JSON 格式的订单数据"}, status_code=415)
     method = request.method
-    models = {"POST": OrderForm, "PUT": EditedOrder, "PATCH": StarredOrder, "DELETE": ExistingOrder}
+    models = {"POST": CreateOrder, "PUT": EditedOrder, "PATCH": StarredOrder, "DELETE": ExistingOrder}
     try:
         body = models[method].model_validate_json(await request.body())
         fields = body.model_dump()
+        if method == 'POST' and fields.get('order_id') is None:
+            fields.pop('order_id', None)
         for name in ("owner_name", "estimated_delivery_date", "customer_id"):
             if name not in body.model_fields_set:
                 fields.pop(name, None)
@@ -978,7 +984,7 @@ def validate_table_values(schema, table, values, current=None):
     """
     if schema != 'public' or table not in ('orders', 'customers', 'quotations', 'quotation_items'):
         return values
-    models = {'orders': OrderForm, 'customers': CustomerForm, 'quotation_items': QuoteItem, 'quotations': QuoteHeader}
+    models = {'orders': OrderForm if current is not None else CreateOrder, 'customers': CustomerForm, 'quotation_items': QuoteItem, 'quotations': QuoteHeader}
     model = models[table]
     combined = {**(current or {}), **values}
     fields = {key: value for key, value in combined.items() if key in model.model_fields}
@@ -989,7 +995,8 @@ def validate_table_values(schema, table, values, current=None):
         if issue['type'] == 'value_error':
             raise ValueError(str(issue['ctx']['error'])) from exc
         raise ValueError('字段无效：' + '.'.join(map(str, issue['loc']))) from exc
-    return to_jsonable_python({key: checked.get(key, value) for key, value in values.items()})
+    return to_jsonable_python({key: checked.get(key, value) for key, value in values.items()
+                              if not (table == 'orders' and current is None and key == 'order_id' and value is None)})
 
 
 class QuoteKey(BaseModel):
@@ -1107,20 +1114,19 @@ def mutate_quote(method, body):
             if not items:
                 raise ValueError("报价没有产品明细，无法转单")
             for item in items:
-                order_id = "SO-" + body.quotation_id.hex[:20] + "-" + str(item["line_number"])
                 price = (item["unit_price"] * (1 - item["discount_percent"]/100)).quantize(Decimal(".0001"), rounding=ROUND_HALF_UP)
                 note = json.dumps({"报价单":row["quotation_number"],"版本":row["revision"],
                     "税率":str(item["tax_percent"]),"付款条件":row["payment_terms"],"交货地点":row["delivery_address"],
                     "报价单运费":str(row["shipping_fee"]), "技术要求":item["technical_requirements"],
                     "DN":item["dn"],"压力":item["pressure"],"材质":item["material"],
                     "连接":item["connection"],"驱动":item["actuator"]},ensure_ascii=False)
-                conn.execute("""INSERT INTO public.orders(order_id,customer,customer_id,source_quotation_item_id,
+                created = conn.execute("""INSERT INTO public.orders(customer,customer_id,source_quotation_item_id,
                     product,product_model,quantity,unit,unit_price,order_date,due_date,remark,owner_name)
-                    VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-                    (order_id,row["customer_snapshot"]["customer_name"],row['customer_id'],item['item_id'],
+                    VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING order_id""",
+                    (row["customer_snapshot"]["customer_name"],row['customer_id'],item['item_id'],
                      item["product"],item["product_model"],item["quantity"],item["unit"],price,
-                     row['quote_date'],row["delivery_date"],note,row['owner_name']))
-                conn.execute("UPDATE public.quotation_items SET generated_order_id=%s WHERE item_id=%s", (order_id,item["item_id"]))
+                     row['quote_date'],row["delivery_date"],note,row['owner_name'])).fetchone()
+                conn.execute("UPDATE public.quotation_items SET generated_order_id=%s WHERE item_id=%s", (created['order_id'],item["item_id"]))
             conn.execute("UPDATE public.quotations SET converted_at=NOW(),updated_at=NOW() WHERE quotation_id=%s", (body.quotation_id,))
         else:
             transitions = {"publish":("草稿","已报价"),"accept":("已报价","已接受"),

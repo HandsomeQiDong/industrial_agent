@@ -39,10 +39,10 @@ function openEditor(row = null) {
   editing.value = row
   editorOpen.value = true
 }
-function saved() {
+function saved(id) {
   editorOpen.value = false
   refresh(editing.value ? data.value?.page : 1)
-  ElMessage.success('订单已保存')
+  ElMessage.success(id ? '订单已保存：' + id : '订单已保存')
 }
 async function changeOrder(row, remove = false) {
   if (writing.value) return
