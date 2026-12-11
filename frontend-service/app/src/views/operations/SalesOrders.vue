@@ -1,12 +1,12 @@
 <script setup>
-import { Search } from '@element-plus/icons-vue'
-import { ref } from 'vue'
+import { Plus, Refresh, Search, Star, StarFilled } from '@element-plus/icons-vue'
+import { nextTick, ref, watch } from 'vue'
 import axios from 'axios'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import OrderEditor from '../../components/OrderEditor.vue'
 import OrderWorkspace from '../../components/OrderWorkspace.vue'
 import { useRoute, useRouter } from 'vue-router'
-import PageHeading from '../../components/common/PageHeading.vue'
+import '../../assets/styles/sales-workspace.css'
 import RequestState from '../../components/RequestState.vue'
 import { usePageQuery } from '../../composables/usePageQuery.js'
 import { useRegister } from '../../composables/useRegister.js'
@@ -21,6 +21,19 @@ const { data, loading, error, refresh } = useRegister('/api/orders',
 const editorOpen = ref(false)
 const editing = ref(null)
 const writing = ref(false)
+const detailPanel = ref(null)
+let revealedOrder = ''
+watch([order, () => data.value?.selected], async ([id, selected]) => {
+  if (!id) { revealedOrder = ''; return }
+  if (selected?.order_id !== id || revealedOrder === id) return
+  await nextTick()
+  if (order.value !== id) return
+  detailPanel.value?.scrollIntoView({ block: 'start' })
+  revealedOrder = id
+}, { immediate: true })
+function statusTone(status) {
+  return { '待生产': 'neutral', '生产中': 'info', '待发运': 'warning', '已交付': 'success', '已取消': 'neutral' }[status] || 'neutral'
+}
 function openEditor(row = null) {
   editing.value = row
   editorOpen.value = true
@@ -52,63 +65,75 @@ async function changeOrder(row, remove = false) {
 }
 </script>
 <template>
-  <PageHeading title="销售订单"><el-button @click="refresh()">刷新</el-button></PageHeading>
+  <div class="crm-workspace sales-orders-workspace">
+  <header class="crm-heading">
+    <div><h1>销售订单</h1><p>维护订单资料，掌握履约进展与客户跟进</p></div>
+    <el-button :icon="Refresh" :loading="loading" @click="refresh()">刷新</el-button>
+  </header>
   <OrderEditor v-if="editorOpen" :order="editing" @close="editorOpen = false" @saved="saved" />
-  <div class="register-layout">
-    <section class="panel">
-      <div class="filter-row">
-        <el-input v-model="keyword" :prefix-icon="Search" clearable placeholder="搜索订单、客户或产品" aria-label="搜索订单" />
-        <el-select v-model="category" clearable placeholder="全部状态" aria-label="状态">
+  <div class="crm-layout">
+    <section class="crm-register" aria-label="订单档案">
+      <div class="crm-register-heading"><h2>订单档案</h2><span v-if="data" class="crm-result-count" role="status">{{ keyword || category ? '筛选结果' : '共' }} <b>{{ data.total }}</b> 条订单</span></div>
+      <div class="crm-filters">
+        <div class="crm-search-field"><label for="sales-order-search">搜索订单</label>
+        <el-input id="sales-order-search" v-model="keyword" :prefix-icon="Search" clearable placeholder="订单号、客户或产品" aria-label="搜索订单" /></div>
+        <div class="crm-status-field"><label for="sales-order-status">订单状态</label>
+        <el-select id="sales-order-status" v-model="category" clearable placeholder="全部状态" aria-label="订单状态">
           <el-option v-for="item in data?.categories" :key="item" :value="item" />
-        </el-select>
+        </el-select></div>
         <el-button v-if="keyword || category" text size="small" @click="router.replace({query:{...route.query,keyword:undefined,category:undefined}})">清除筛选</el-button>
-        <small v-if="data" class="result-count">{{ data.total }} 条订单</small>
       </div>
       <RequestState :loading="loading" :error="error" @retry="refresh()">
-        <el-table :data="data?.items" row-key="order_id" highlight-current-row :current-row-key="order"
-          empty-text="无匹配订单" @row-click="row => order = row.order_id">
+        <el-table :data="data?.items" row-key="order_id" :row-class-name="({row}) => row.order_id === order ? 'crm-row-selected' : ''"
+          @row-click="row => order = row.order_id">
           <el-table-column label="重点" width="64" align="center"><template #default="{row}">
-            <button class="order-star" :aria-label="'重点订单 ' + row.order_id" :aria-pressed="row.is_key_order"
+            <button type="button" class="order-star" :aria-label="'重点订单 ' + row.order_id" :aria-pressed="row.is_key_order"
               :disabled="writing" :title="row.is_key_order ? '取消重点订单' : '设为重点订单'"
-              @click.stop="changeOrder(row)">{{ row.is_key_order ? '★' : '☆' }}</button>
+              @click.stop="changeOrder(row)"><el-icon aria-hidden="true"><component :is="row.is_key_order ? StarFilled : Star" /></el-icon></button>
           </template></el-table-column>
-          <el-table-column label="订单号" min-width="120"><template #default="{row}">
-            <el-button link type="primary" @click.stop="order = row.order_id">{{ row.order_id }}</el-button>
+          <el-table-column label="订单号 / 客户" min-width="210"><template #default="{row}">
+            <el-button class="crm-record-link" link type="primary" @click.stop="order = row.order_id">{{ row.order_id }}</el-button>
+            <span class="crm-secondary">{{ row.customer }}</span>
           </template></el-table-column>
-          <el-table-column prop="customer" label="客户" min-width="110" />
-          <el-table-column prop="product" label="产品" min-width="110" />
-          <el-table-column prop="status" label="订单状态" min-width="90" />
-          <el-table-column label="数量"><template #default="{row}">{{ row.quantity }} {{ row.unit }}</template></el-table-column>
-          <el-table-column label="金额（元）" min-width="110"><template #default="{row}">{{ row.amount ?? '未报价' }}</template></el-table-column>
-          <el-table-column prop="due_date" label="计划交付" min-width="110" />
-          <el-table-column prop="owner_name" label="销售负责人" min-width="100" />
-          <el-table-column label="操作" width="108"><template #default="{row}">
+          <el-table-column label="产品 / 规格" min-width="140"><template #default="{row}"><span>{{ row.product }}</span><span class="crm-secondary">{{ row.product_model || '—' }}</span></template></el-table-column>
+          <el-table-column label="订单状态" min-width="110"><template #default="{row}"><span class="crm-status" :data-tone="statusTone(row.status)">{{ row.status }}</span></template></el-table-column>
+          <el-table-column label="数量" min-width="90" align="right"><template #default="{row}">{{ row.quantity }} {{ row.unit }}</template></el-table-column>
+          <el-table-column label="金额（元）" min-width="130" align="right"><template #default="{row}"><span class="sales-amount">{{ row.amount ?? '未报价' }}</span></template></el-table-column>
+          <el-table-column prop="due_date" label="计划交付" min-width="120" />
+          <el-table-column label="销售负责人" min-width="110"><template #default="{row}">{{ row.owner_name || '未分配' }}</template></el-table-column>
+          <el-table-column label="操作" width="124" fixed="right"><template #default="{row}">
             <el-button link type="primary" :disabled="writing" @click.stop="openEditor(row)">编辑</el-button>
             <el-button link type="danger" :disabled="writing" @click.stop="changeOrder(row, true)">删除</el-button>
           </template></el-table-column>
+          <template #empty><div class="crm-empty"><h3>{{ keyword || category ? '没有找到匹配的订单' : '还没有销售订单' }}</h3><p>{{ keyword || category ? '试试其他关键词，或清除筛选条件。' : '从下方新增订单，开始维护订单资料。' }}</p></div></template>
         </el-table>
       </RequestState>
+      <div class="crm-register-footer">
+      <p class="crm-table-hint">左右滑动表格，查看完整资料与操作</p>
       <el-tooltip content="点击新增订单" placement="top" effect="light" :trigger-keys="[]">
-        <button type="button" class="inline-create-order" aria-label="新增订单" @click="openEditor()">
-          <span aria-hidden="true">+</span> 新增订单
+        <button type="button" class="inline-create-record" aria-label="新增订单" @click="openEditor()">
+          <el-icon aria-hidden="true"><Plus /></el-icon> 新增订单
         </button>
       </el-tooltip>
       <el-pagination v-if="data && data.total > data.page_size" layout="prev, pager, next"
         :current-page="data.page" :page-size="data.page_size" :total="data.total" @current-change="refresh" />
+      </div>
     </section>
-    <section v-if="order" class="panel detail-block">
-      <div class="toolbar"><h2>订单详情</h2><el-button text @click="order = ''">收起</el-button></div>
+    <section v-if="order" ref="detailPanel" class="crm-detail sales-detail" aria-label="订单详情">
+      <div class="crm-detail-toolbar"><h2>订单详情</h2><el-button text @click="order = ''">收起</el-button></div>
       <template v-if="data?.selected">
         <OrderWorkspace :key="data.selected.order_id" :order="data.selected" @edit="openEditor" />
       </template>
+      <el-skeleton v-else-if="loading" :rows="3" animated aria-label="正在读取订单详情" />
+      <el-alert v-else-if="error" :title="error" type="error" :closable="false" />
       <el-empty v-else-if="data" description="未找到该订单" />
     </section>
   </div>
+  </div>
 </template>
 <style scoped>
-.order-star { cursor: pointer; background: transparent; border: 0; color: var(--muted); font-size: 22px; }
+.order-star { display: inline-flex; justify-content: center; align-items: center; width: 44px; height: 44px; background: transparent; border: 0; border-radius: 6px; color: var(--muted); font-size: 20px; }
+.order-star:hover { background: var(--soft); }
+.order-star:disabled { opacity: .5; cursor: not-allowed; }
 .order-star[aria-pressed="true"] { color: var(--warning); }
-.inline-create-order { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 44px; box-sizing: border-box; margin-top: 8px; border: 1px dashed var(--edge); border-radius: 4px; background: var(--surface); color: var(--accent); font: inherit; cursor: pointer; }
-.inline-create-order:hover { background: var(--soft); border-color: var(--accent); }
-.inline-create-order:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 </style>

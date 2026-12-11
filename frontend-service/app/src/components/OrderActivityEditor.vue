@@ -1,6 +1,7 @@
 <script setup>
 import { ref } from 'vue'
 import axios from 'axios'
+import '../assets/styles/sales-workspace.css'
 const props = defineProps({ orderId: String, kind: String, record: Object })
 const emit = defineEmits(['close','saved'])
 function newId() {
@@ -45,32 +46,28 @@ async function save() {
 }
 </script>
 <template>
-  <el-dialog :model-value="true" :title="milestone ? '更新履约节点 · '+record.stage_name : record ? '编辑跟进记录' : '新增跟进记录'"
-    width="min(620px,95vw)" :before-close="() => {if(!busy) $emit('close')}">
+  <el-dialog class="crm-editor-dialog activity-editor-dialog" :model-value="true" :title="milestone ? '更新履约节点 · '+record.stage_name : record ? '编辑跟进记录' : '新增跟进记录'"
+    width="min(800px,95vw)" top="6vh" :before-close="() => {if(!busy) $emit('close')}">
     <form class="activity-form" @submit.prevent="save">
+      <p class="crm-form-intro">订单 {{orderId}}<span v-if="!milestone">，带 <span class="required-mark" aria-hidden="true">*</span> 为必填项</span>。</p>
+      <div class="sales-form-scroll"><fieldset :disabled="busy"><legend>{{milestone ? '履约节点' : '客户跟进'}}</legend>
       <template v-if="milestone">
         <label>节点状态<select v-model="form.status" aria-label="节点状态"><option v-for="s in ['未开始','进行中','已完成','不适用']" :key="s">{{s}}</option></select></label>
         <label>计划完成日期<input v-model="form.planned_date" type="date" /></label>
-        <label v-if="form.status==='已完成'">实际完成日期<input v-model="form.actual_date" type="date" required /></label>
-        <label>节点说明<textarea v-model="form.remark" rows="3" /></label>
+        <label v-if="form.status==='已完成'"><span>实际完成日期 <span class="required-mark" aria-hidden="true">*</span></span><input v-model="form.actual_date" type="date" required /></label>
+        <label class="wide">节点说明<textarea v-model="form.remark" rows="3" /></label>
       </template>
       <template v-else>
-        <label>跟进内容 <span class="required">*</span><textarea v-model="form.content" rows="3" maxlength="10000" required aria-label="跟进内容" /></label>
-        <label>当前问题<textarea v-model="form.issue" rows="2" maxlength="10000" /></label>
+        <label class="wide"><span>跟进内容 <span class="required-mark" aria-hidden="true">*</span></span><textarea v-model="form.content" rows="3" maxlength="10000" required aria-label="跟进内容" /></label>
+        <label class="wide">当前问题<textarea v-model="form.issue" rows="2" maxlength="10000" /></label>
         <label>处理负责人<input v-model="form.owner_name" maxlength="100" /></label>
         <label>下一步措施<textarea v-model="form.next_step" rows="2" maxlength="10000" /></label>
         <label>下次跟进时间（北京时间）<input v-model="form.next_followup_at" type="datetime-local" /></label>
         <label>跟进状态<select v-model="form.status" aria-label="跟进状态"><option>待跟进</option><option>已完成</option></select></label>
       </template>
-      <el-alert v-if="error" :title="error" type="error" :closable="false" />
-      <div class="activity-actions"><el-button :disabled="busy" @click="$emit('close')">取消</el-button><el-button type="primary" native-type="submit" :loading="busy">保存记录</el-button></div>
+      </fieldset></div>
+      <el-alert v-if="error" :title="error" type="error" :closable="false" role="alert" />
+      <div class="sales-editor-actions"><el-button :disabled="busy" @click="$emit('close')">取消</el-button><el-button type="primary" native-type="submit" :loading="busy">保存记录</el-button></div>
     </form>
   </el-dialog>
 </template>
-<style scoped>
-.activity-form {display:grid;gap:12px;max-height:70vh;overflow:auto;padding:2px;}
-label {display:flex;flex-wrap:wrap;gap:5px;}
-input,select,textarea {width:100%;box-sizing:border-box;padding:8px;font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--edge);border-radius:4px;}
-.activity-actions {display:flex;justify-content:flex-end;}
-.required {color:var(--danger);}
-</style>

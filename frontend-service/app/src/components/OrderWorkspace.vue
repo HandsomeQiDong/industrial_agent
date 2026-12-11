@@ -41,15 +41,17 @@ const details = {
 }
 </script>
 <template>
+  <div class="sales-order-detail">
+  <div class="sales-detail-identity"><h3>{{order.order_id}}</h3><p class="crm-secondary">{{order.customer}} · {{order.product}}</p></div>
   <OrderActivityEditor v-if="kind" :order-id="order.order_id" :kind="kind" :record="editing" @close="kind=''" @saved="saved" />
   <el-tabs v-model="activeTab">
     <el-tab-pane name="info" label="订单资料">
       <el-button class="edit-order" @click="$emit('edit',order)">编辑订单资料</el-button>
-      <el-descriptions :column="2" border>
-        <el-descriptions-item v-for="(label,key) in details" :key="key" :label="label">{{order[key] ?? '—'}}</el-descriptions-item>
-        <el-descriptions-item label="创建时间">{{time(order.created_at)}}</el-descriptions-item>
-        <el-descriptions-item label="更新时间">{{time(order.updated_at)}}</el-descriptions-item>
-      </el-descriptions>
+      <dl class="sales-info-grid">
+        <div v-for="(label,key) in details" :key="key"><dt>{{label}}</dt><dd>{{order[key] === '' || order[key] == null ? '—' : order[key]}}</dd></div>
+        <div><dt>创建时间</dt><dd>{{time(order.created_at)}}</dd></div>
+        <div><dt>更新时间</dt><dd>{{time(order.updated_at)}}</dd></div>
+      </dl>
     </el-tab-pane>
     <el-tab-pane name="progress" label="履约进展">
       <el-button text :disabled="loading" @click="refresh()">刷新履约进展</el-button>
@@ -97,14 +99,14 @@ const details = {
               <el-button text @click="editActivity('followups',record)">编辑记录</el-button>
             </div></div>
             <p class="record-text">{{record.content}}</p>
-            <el-descriptions :column="2">
-              <el-descriptions-item label="当前问题">{{record.issue || '—'}}</el-descriptions-item>
-              <el-descriptions-item label="处理负责人">{{record.owner_name || '—'}}</el-descriptions-item>
-              <el-descriptions-item label="下一步措施">{{record.next_step || '—'}}</el-descriptions-item>
-              <el-descriptions-item label="下次跟进">{{time(record.next_followup_at)}}</el-descriptions-item>
-              <el-descriptions-item v-if="record.completed_at" label="完成时间">{{time(record.completed_at)}}</el-descriptions-item>
-              <el-descriptions-item label="最近更新">{{record.updated_by}} · {{time(record.updated_at)}}</el-descriptions-item>
-            </el-descriptions>
+            <dl class="sales-info-grid">
+              <div><dt>当前问题</dt><dd>{{record.issue || '—'}}</dd></div>
+              <div><dt>处理负责人</dt><dd>{{record.owner_name || '—'}}</dd></div>
+              <div><dt>下一步措施</dt><dd>{{record.next_step || '—'}}</dd></div>
+              <div><dt>下次跟进</dt><dd>{{time(record.next_followup_at)}}</dd></div>
+              <div v-if="record.completed_at"><dt>完成时间</dt><dd>{{time(record.completed_at)}}</dd></div>
+              <div><dt>最近更新</dt><dd>{{record.updated_by}} · {{time(record.updated_at)}}</dd></div>
+            </dl>
           </article>
           <el-empty v-if="!data.followups.length" description="暂无跟进记录" />
           <el-pagination v-if="data.followup_counts.total>data.page_size" :total="data.followup_counts.total" :page-size="data.page_size" :current-page="data.page" layout="prev,pager,next" @current-change="refresh" />
@@ -112,6 +114,7 @@ const details = {
       </RequestState>
     </el-tab-pane>
   </el-tabs>
+  </div>
 </template>
 <style scoped>
 .edit-order {margin-bottom:12px;}

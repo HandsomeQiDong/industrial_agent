@@ -1,11 +1,12 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import axios from 'axios'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRegister } from '../../composables/useRegister.js'
 import { usePageQuery } from '../../composables/usePageQuery.js'
 import { useRoute, useRouter } from 'vue-router'
-import PageHeading from '../../components/common/PageHeading.vue'
+import '../../assets/styles/sales-workspace.css'
 import RequestState from '../../components/RequestState.vue'
 import QuotationEditor from '../../components/QuotationEditor.vue'
 import { printQuotation } from '../../utils/quotation.js'
@@ -25,6 +26,19 @@ const detail = computed(() => data.value?.selected)
 const editorOpen = ref(false)
 const editing = ref(null)
 const busy = ref(false)
+const detailPanel = ref(null)
+let revealedQuote = ''
+watch([selectedId, () => data.value?.selected], async ([id, selected]) => {
+  if (!id) { revealedQuote = ''; return }
+  if (selected?.quotation_id !== id || revealedQuote === id) return
+  await nextTick()
+  if (selectedId.value !== id) return
+  detailPanel.value?.scrollIntoView({ block: 'start' })
+  revealedQuote = id
+}, { immediate: true })
+function statusTone(status) {
+  return { '草稿': 'neutral', '已报价': 'info', '已接受': 'success', '已拒绝': 'warning', '已作废': 'neutral', '已修订': 'neutral' }[status] || 'neutral'
+}
 const customers = ref([])
 let searchId = 0
 async function searchCustomers(keyword = '') {
@@ -95,44 +109,49 @@ function showHistory() {
 }
 </script>
 <template>
-  <PageHeading title="产品报价"><el-button @click="refresh()">刷新</el-button></PageHeading>
+  <div class="crm-workspace quotations-workspace">
+  <header class="crm-heading"><div><h1>产品报价</h1><p>维护产品报价，跟进版本、客户反馈与转单</p></div><el-button :icon="Refresh" :loading="loading" @click="refresh()">刷新</el-button></header>
   <QuotationEditor v-if="editorOpen" :quote="editing" @close="editorOpen=false" @saved="saved" />
-  <section class="panel">
-    <div class="filter-row">
-      <el-input v-model="keyword" clearable placeholder="搜索单号、客户或主题" aria-label="搜索报价" />
-      <el-select v-model="category" clearable placeholder="全部状态" aria-label="报价状态"><el-option v-for="s in statuses" :key="s" :value="s" /></el-select>
-      <el-select v-model="customer" clearable filterable remote :remote-method="searchCustomers" placeholder="全部客户" aria-label="筛选报价客户">
+  <div class="crm-layout">
+  <section class="crm-register" aria-label="报价档案">
+    <div class="crm-register-heading"><h2>报价档案</h2><span v-if="data" class="crm-result-count" role="status">{{ keyword||category||customer||owner||dateFrom||dateTo ? '筛选结果' : '共' }} <b>{{data.total}}</b> 条报价版本</span></div>
+    <div class="crm-filters quote-filters">
+      <div class="crm-search-field"><label for="quote-search">搜索报价</label><el-input id="quote-search" v-model="keyword" :prefix-icon="Search" clearable placeholder="单号、客户或主题" aria-label="搜索报价" /></div>
+      <div class="crm-status-field"><label for="quote-status">报价状态</label><el-select id="quote-status" v-model="category" clearable placeholder="全部状态" aria-label="报价状态"><el-option v-for="s in statuses" :key="s" :value="s" /></el-select></div>
+      <div class="quote-customer-field"><label for="quote-customer">报价客户</label><el-select id="quote-customer" v-model="customer" clearable filterable remote :remote-method="searchCustomers" placeholder="全部客户" aria-label="筛选报价客户">
         <el-option v-for="c in customers" :key="c.customer_id" :value="c.customer_id" :label="c.customer_name" />
-      </el-select>
-      <el-input v-model="owner" clearable placeholder="销售负责人" aria-label="筛选负责人" />
-      <label>报价起日<input v-model="dateFrom" type="date" /></label><label>报价止日<input v-model="dateTo" type="date" /></label>
+      </el-select></div>
+      <div class="quote-owner-field"><label for="quote-owner">销售负责人</label><el-input id="quote-owner" v-model="owner" clearable placeholder="全部负责人" aria-label="筛选负责人" /></div>
+      <div class="quote-date-field"><label for="quote-date-from">报价起日</label><input id="quote-date-from" v-model="dateFrom" type="date" /></div>
+      <div class="quote-date-field"><label for="quote-date-to">报价止日</label><input id="quote-date-to" v-model="dateTo" type="date" /></div>
       <el-button v-if="keyword||category||customer||owner||dateFrom||dateTo" text @click="clearFilters">清除筛选</el-button>
-      <small v-if="data" class="result-count">{{data.total}} 条报价版本</small>
     </div>
     <RequestState :loading="loading" :error="error" @retry="refresh()">
-      <el-table :data="data?.items" row-key="quotation_id" empty-text="暂无匹配报价" @row-click="q=>selectedId=q.quotation_id">
-        <el-table-column label="报价单号 / 版本" min-width="210"><template #default="{row}">
-          <el-button link type="primary" @click.stop="selectedId=row.quotation_id">{{row.quotation_number}} / V{{row.revision}}</el-button>
+      <el-table :data="data?.items" row-key="quotation_id" :row-class-name="({row}) => row.quotation_id === selectedId ? 'crm-row-selected' : ''" @row-click="q=>selectedId=q.quotation_id">
+        <el-table-column label="报价单 / 主题" min-width="240"><template #default="{row}">
+          <el-button class="crm-record-link" link type="primary" @click.stop="selectedId=row.quotation_id">{{row.quotation_number}} / V{{row.revision}}</el-button>
+          <span class="crm-secondary">{{row.title}}</span>
         </template></el-table-column>
-        <el-table-column prop="title" label="报价主题" min-width="150" />
-        <el-table-column label="客户" min-width="120"><template #default="{row}">{{row.customer_snapshot.customer_name}}</template></el-table-column>
-        <el-table-column label="状态" min-width="110"><template #default="{row}">{{row.status}} <small v-if="row.expired && ['草稿','已报价'].includes(row.status)">· 已过期</small></template></el-table-column>
-        <el-table-column prop="item_count" label="产品项数" width="85" />
-        <el-table-column prop="grand_total" label="含税总额（元）" min-width="130" />
-        <el-table-column prop="quote_date" label="报价日期" min-width="110" />
-        <el-table-column prop="valid_until" label="有效期至" min-width="110" />
-        <el-table-column prop="owner_name" label="负责人" />
+        <el-table-column label="客户 / 负责人" min-width="190"><template #default="{row}"><span>{{row.customer_snapshot.customer_name}}</span><span class="crm-secondary">{{row.owner_name || '未分配'}}</span></template></el-table-column>
+        <el-table-column label="状态" min-width="120"><template #default="{row}"><span class="crm-status" :data-tone="statusTone(row.status)">{{row.status}}</span><span v-if="row.expired && ['草稿','已报价'].includes(row.status)" class="crm-secondary sales-warning">已过期</span></template></el-table-column>
+        <el-table-column prop="item_count" label="产品项数" min-width="100" align="right" />
+        <el-table-column label="含税总额（元）" min-width="160" align="right"><template #default="{row}"><span class="sales-amount">{{row.grand_total}}</span></template></el-table-column>
+        <el-table-column prop="quote_date" label="报价日期" min-width="120" />
+        <el-table-column prop="valid_until" label="有效期至" min-width="120" />
+        <template #empty><div class="crm-empty"><h3>{{ keyword||category||customer||owner||dateFrom||dateTo ? '没有找到匹配的报价' : '还没有产品报价' }}</h3><p>{{ keyword||category||customer||owner||dateFrom||dateTo ? '试试其他关键词，或清除筛选条件。' : '从下方新建报价，开始维护报价与产品明细。' }}</p></div></template>
       </el-table>
     </RequestState>
+    <div class="crm-register-footer"><p class="crm-table-hint">左右滑动表格，查看完整报价资料</p>
     <el-tooltip content="点击新建报价" placement="top" effect="light" :trigger-keys="[]">
-      <button type="button" class="inline-create-quotation" aria-label="新建报价" @click="edit()">
-        <span aria-hidden="true">+</span> 新建报价
+      <button type="button" class="inline-create-record" aria-label="新建报价" @click="edit()">
+        <el-icon aria-hidden="true"><Plus /></el-icon> 新建报价
       </button>
     </el-tooltip>
     <el-pagination v-if="data && data.total>data.page_size" layout="prev,pager,next" :current-page="data.page" :page-size="data.page_size" :total="data.total" @current-change="refresh" />
+    </div>
   </section>
-  <section v-if="selectedId" class="panel quotation-detail">
-    <div class="toolbar"><h2>报价详情</h2><el-button text @click="selectedId=''">收起</el-button></div>
+  <section v-if="selectedId" ref="detailPanel" class="crm-detail sales-detail quotation-detail" aria-label="报价详情">
+    <div class="crm-detail-toolbar"><h2>报价详情</h2><el-button text @click="selectedId=''">收起</el-button></div>
     <template v-if="detail">
       <div class="quote-actions">
         <el-button v-if="detail.status==='草稿'" :disabled="busy" @click="edit(detail)">编辑草稿</el-button>
@@ -141,22 +160,22 @@ function showHistory() {
         <el-button v-if="detail.status==='草稿'" type="danger" text :disabled="busy" @click="removeDraft">删除草稿</el-button>
         <el-button text @click="showHistory">查看历史版本</el-button>
       </div>
-      <el-descriptions :column="2" border>
-        <el-descriptions-item label="报价单">{{detail.quotation_number}} / V{{detail.revision}}</el-descriptions-item>
-        <el-descriptions-item label="报价企业">{{detail.seller_name}}</el-descriptions-item>
-        <el-descriptions-item label="客户">{{detail.customer_snapshot.customer_name}}</el-descriptions-item>
-        <el-descriptions-item label="联系人">{{detail.customer_snapshot.contact_name || '—'}} / {{detail.customer_snapshot.phone || '—'}}</el-descriptions-item>
-        <el-descriptions-item label="报价主题">{{detail.title}}</el-descriptions-item>
-        <el-descriptions-item label="状态">{{detail.status}}{{detail.converted_at ? ' · 已转单' : ''}}</el-descriptions-item>
-        <el-descriptions-item label="报价日期">{{detail.quote_date}}</el-descriptions-item>
-        <el-descriptions-item label="有效期至">{{detail.valid_until}}</el-descriptions-item>
-        <el-descriptions-item label="计划交付">{{detail.delivery_date}}</el-descriptions-item>
-        <el-descriptions-item label="销售负责人">{{detail.owner_name}}</el-descriptions-item>
-        <el-descriptions-item label="付款条件">{{detail.payment_terms || '—'}}</el-descriptions-item>
-        <el-descriptions-item label="交货地点">{{detail.delivery_address || '—'}}</el-descriptions-item>
-        <el-descriptions-item label="修订原因">{{detail.revision_reason || '—'}}</el-descriptions-item>
-        <el-descriptions-item label="客户反馈">{{detail.feedback || '—'}}</el-descriptions-item>
-      </el-descriptions>
+      <dl class="sales-info-grid">
+        <div><dt>报价单</dt><dd>{{detail.quotation_number}} / V{{detail.revision}}</dd></div>
+        <div><dt>报价企业</dt><dd>{{detail.seller_name}}</dd></div>
+        <div><dt>客户</dt><dd>{{detail.customer_snapshot.customer_name}}</dd></div>
+        <div><dt>联系人</dt><dd>{{detail.customer_snapshot.contact_name || '—'}} / {{detail.customer_snapshot.phone || '—'}}</dd></div>
+        <div><dt>报价主题</dt><dd>{{detail.title}}</dd></div>
+        <div><dt>状态</dt><dd>{{detail.status}}{{detail.converted_at ? ' · 已转单' : ''}}</dd></div>
+        <div><dt>报价日期</dt><dd>{{detail.quote_date}}</dd></div>
+        <div><dt>有效期至</dt><dd>{{detail.valid_until}}</dd></div>
+        <div><dt>计划交付</dt><dd>{{detail.delivery_date}}</dd></div>
+        <div><dt>销售负责人</dt><dd>{{detail.owner_name}}</dd></div>
+        <div><dt>付款条件</dt><dd>{{detail.payment_terms || '—'}}</dd></div>
+        <div><dt>交货地点</dt><dd>{{detail.delivery_address || '—'}}</dd></div>
+        <div><dt>修订原因</dt><dd>{{detail.revision_reason || '—'}}</dd></div>
+        <div><dt>客户反馈</dt><dd>{{detail.feedback || '—'}}</dd></div>
+      </dl>
       <el-table :data="detail.items">
         <el-table-column type="expand"><template #default="{row}"><p class="technical-details">{{[row.dn,row.pressure,row.material,row.connection,row.actuator].filter(Boolean).join(' / ') || '无技术规格'}}<br>{{row.technical_requirements}}</p></template></el-table-column>
         <el-table-column prop="product" label="产品" min-width="100" /><el-table-column prop="product_model" label="型号" />
@@ -170,21 +189,18 @@ function showHistory() {
           <router-link v-if="row.generated_order_id" :to="{name:'sales.orders',query:{order:row.generated_order_id}}">{{row.generated_order_id}}</router-link><span v-else>—</span>
         </template></el-table-column>
       </el-table>
-      <p class="quote-summary">未税金额 {{detail.net_total}}　税额 {{detail.tax_total}}　运费（含税）{{detail.shipping_fee}}　<b>含税总额 {{detail.grand_total}} CNY</b></p>
-      <p>{{detail.remark}}</p>
+      <dl class="sales-totals"><div><dt>未税金额</dt><dd>{{detail.net_total}}</dd></div><div><dt>税额</dt><dd>{{detail.tax_total}}</dd></div><div><dt>运费（含税）</dt><dd>{{detail.shipping_fee}}</dd></div><div class="sales-total-final"><dt>含税总额（CNY）</dt><dd>{{detail.grand_total}}</dd></div></dl>
+      <p class="sales-remark">{{detail.remark}}</p>
     </template>
+    <el-skeleton v-else-if="loading" :rows="3" animated aria-label="正在读取报价详情" />
+    <el-alert v-else-if="error" :title="error" type="error" :closable="false" />
     <el-empty v-else-if="data" description="未找到该报价" />
   </section>
+  </div>
+  </div>
 </template>
 <style scoped>
-.inline-create-quotation { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 44px; box-sizing: border-box; margin-top: 8px; border: 1px dashed var(--edge); border-radius: 4px; background: var(--surface); color: var(--accent); font: inherit; cursor: pointer; }
-.inline-create-quotation:hover { background: var(--soft); border-color: var(--accent); }
-.inline-create-quotation:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.filter-row {flex-wrap:wrap;}
-.filter-row label {display:flex;align-items:center;gap:8px;font-size:12px;}
-.filter-row input {font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--edge);padding:6px;border-radius:4px;}
 .quote-actions {display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;}
 .quote-actions .el-button {margin-left:0;}
-.quote-summary {text-align:right;line-height:2;}
 .technical-details {white-space:pre-wrap;padding:12px 24px;}
 </style>

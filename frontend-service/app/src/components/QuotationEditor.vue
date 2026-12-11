@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import axios from 'axios'
+import '../assets/styles/sales-workspace.css'
 import { brand } from '../config/platform.js'
 import { currentUser } from '../stores/auth.js'
 import { quoteAmounts } from '../utils/quotation.js'
@@ -57,61 +58,51 @@ const headerFields = [
 const technicalFields = [['dn','DN'],['pressure','公称压力'],['material','阀体材质'],['connection','连接方式'],['actuator','驱动方式'],['technical_requirements','技术要求']]
 </script>
 <template>
-  <el-dialog :model-value="true" :title="quote ? '编辑报价草稿' : '新建报价'" width="min(1150px,96vw)" :before-close="() => {if(!busy) $emit('close')}">
+  <el-dialog class="crm-editor-dialog quote-editor-dialog" :model-value="true" :title="quote ? '编辑报价草稿' : '新建报价'" width="min(1150px,96vw)" top="6vh" :before-close="() => {if(!busy) $emit('close')}">
     <form @submit.prevent="save" class="quote-editor">
-      <div class="quote-scroll">
-        <div class="quote-head-fields">
-          <label>客户 <span class="required">*</span>
-            <el-select v-model="form.customer_id" filterable remote :remote-method="searchCustomers" aria-label="报价客户" @change="chooseCustomer">
+      <p class="crm-form-intro">维护客户报价与产品明细，带 <span class="required-mark" aria-hidden="true">*</span> 为必填项。</p>
+      <div class="sales-form-scroll">
+        <fieldset class="quote-head-fields" :disabled="busy"><legend>报价资料</legend>
+          <label><span>客户 <span class="required-mark" aria-hidden="true">*</span></span>
+            <el-select v-model="form.customer_id" :disabled="busy" filterable remote :remote-method="searchCustomers" aria-label="报价客户" @change="chooseCustomer">
               <el-option v-for="c in customers" :key="c.customer_id" :value="c.customer_id" :label="c.customer_name" />
             </el-select>
           </label>
-          <label v-for="[key,label,type] in headerFields" :key="key">{{ label }} <span class="required">*</span>
+          <label v-for="[key,label,type] in headerFields" :key="key"><span>{{ label }} <span class="required-mark" aria-hidden="true">*</span></span>
             <input v-model="form[key]" :aria-label="label" :type="type" required :maxlength="key === 'owner_name' ? 100 : 200" />
           </label>
           <label>币种<input value="CNY 人民币" disabled /></label>
-        </div>
-        <div class="toolbar"><h3>产品明细 · 未税单价</h3><el-button :disabled="items.length >= 100" @click="items.push(newItem())">添加产品</el-button></div>
+        </fieldset>
+        <fieldset class="quote-products" :disabled="busy"><legend>产品明细 · 未税单价</legend>
+        <div class="quote-products-toolbar"><span class="crm-secondary">{{items.length}} 项产品</span><el-button :disabled="busy || items.length >= 100" @click="items.push(newItem())">添加产品</el-button></div>
         <article v-for="(item,index) in items" :key="index" class="quote-item">
           <div class="quote-item-fields">
-            <label>产品 <span class="required">*</span><input v-model="item.product" required maxlength="100" :aria-label="'产品 ' + (index+1)" /></label>
+            <label><span>产品 <span class="required-mark" aria-hidden="true">*</span></span><input v-model="item.product" required maxlength="100" :aria-label="'产品 ' + (index+1)" /></label>
             <label>型号<input v-model="item.product_model" maxlength="100" /></label>
-            <label>数量<input v-model.number="item.quantity" type="number" min="1" max="2147483647" step="1" required :aria-label="'数量 ' + (index+1)" /></label>
-            <label>单位<input v-model="item.unit" required maxlength="20" /></label>
-            <label>未税单价<input v-model="item.unit_price" inputmode="decimal" required :aria-label="'单价 ' + (index+1)" /></label>
-            <label>折扣 %<input v-model="item.discount_percent" inputmode="decimal" required :aria-label="'折扣 ' + (index+1)" /></label>
-            <label>税率 %<input v-model="item.tax_percent" inputmode="decimal" required :aria-label="'税率 ' + (index+1)" /></label>
+            <label><span>数量 <span class="required-mark" aria-hidden="true">*</span></span><input v-model.number="item.quantity" type="number" min="1" max="2147483647" step="1" required :aria-label="'数量 ' + (index+1)" /></label>
+            <label><span>单位 <span class="required-mark" aria-hidden="true">*</span></span><input v-model="item.unit" required maxlength="20" /></label>
+            <label><span>未税单价 <span class="required-mark" aria-hidden="true">*</span></span><input v-model="item.unit_price" inputmode="decimal" required :aria-label="'单价 ' + (index+1)" /></label>
+            <label><span>折扣 % <span class="required-mark" aria-hidden="true">*</span></span><input v-model="item.discount_percent" inputmode="decimal" required :aria-label="'折扣 ' + (index+1)" /></label>
+            <label><span>税率 % <span class="required-mark" aria-hidden="true">*</span></span><input v-model="item.tax_percent" inputmode="decimal" required :aria-label="'税率 ' + (index+1)" /></label>
           </div>
-          <details><summary>技术规格</summary><div class="quote-head-fields">
+          <details><summary>技术规格</summary><div class="quote-technical-fields">
             <label v-for="[key,label] in technicalFields" :key="key">{{ label }}<input v-model="item[key]" /></label>
           </div></details>
-          <div class="toolbar"><small>未税金额 {{ totals?.rows[index]?.net ?? '—' }} 元　税额 {{ totals?.rows[index]?.tax ?? '—' }} 元</small>
-            <el-button type="danger" text :disabled="items.length === 1" @click="items.splice(index,1)">移除产品</el-button></div>
+          <div class="quote-products-toolbar"><small>未税金额 {{ totals?.rows[index]?.net ?? '—' }} 元　税额 {{ totals?.rows[index]?.tax ?? '—' }} 元</small>
+            <el-button type="danger" text :disabled="busy || items.length === 1" @click="items.splice(index,1)">移除产品</el-button></div>
         </article>
-        <div class="quote-head-fields">
-          <label>运费（含税，元）<input v-model="form.shipping_fee" inputmode="decimal" required /></label>
+        </fieldset>
+        <fieldset :disabled="busy"><legend>商务与交付</legend>
+          <label><span>运费（含税，元） <span class="required-mark" aria-hidden="true">*</span></span><input v-model="form.shipping_fee" inputmode="decimal" required /></label>
           <label>付款条件<input v-model="form.payment_terms" /></label>
           <label>交货地点<input v-model="form.delivery_address" /></label>
           <label>备注<textarea v-model="form.remark" rows="2" /></label>
-        </div>
-        <p>未税金额 {{ totals?.net ?? '—' }}　税额 {{ totals?.tax ?? '—' }}　含税总额 <b>{{ totals?.total ?? '—' }} 元</b></p>
+        </fieldset>
+        <dl class="sales-totals"><div><dt>未税金额</dt><dd>{{ totals?.net ?? '—' }}</dd></div><div><dt>税额</dt><dd>{{ totals?.tax ?? '—' }}</dd></div><div class="sales-total-final"><dt>含税总额（元）</dt><dd>{{ totals?.total ?? '—' }}</dd></div></dl>
       </div>
-      <el-alert v-if="error" :title="error" type="error" :closable="false" />
-      <div class="quote-editor-actions"><el-button :disabled="busy" @click="$emit('close')">取消</el-button>
+      <el-alert v-if="error" :title="error" type="error" :closable="false" role="alert" />
+      <div class="sales-editor-actions"><el-button :disabled="busy" @click="$emit('close')">取消</el-button>
         <el-button type="primary" native-type="submit" :loading="busy" :disabled="!totals || !form.customer_id">保存草稿</el-button></div>
     </form>
   </el-dialog>
 </template>
-<style scoped>
-.quote-scroll {max-height:65vh;overflow:auto;padding:2px;}
-.quote-head-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0;}
-.quote-item-fields {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;}
-.quote-item {border:1px solid var(--edge);padding:12px;margin-bottom:12px;border-radius:6px;}
-label {display:flex;flex-wrap:wrap;align-content:flex-start;gap:5px;min-width:0;}
-label :is(input,textarea,.el-select) {width:100%;box-sizing:border-box;min-width:0;}
-input,textarea {padding:8px;border:1px solid var(--edge);border-radius:4px;color:var(--text);background:var(--surface);font:inherit;}
-.required {color:var(--danger);}
-details {margin-top:10px;}
-.quote-editor-actions {display:flex;justify-content:flex-end;margin-top:16px;}
-@media(max-width:700px){.quote-item-fields{grid-template-columns:repeat(2,minmax(0,1fr));}.quote-head-fields{grid-template-columns:1fr;}}
-</style>
