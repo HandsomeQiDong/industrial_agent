@@ -10,6 +10,26 @@ delivery-ai/
 
 `mcp-service/server.py` 是单文件服务入口，向 DSH 提供 MCP 工具，也向应用提供按 schema 和表名调用的 HTTP 接口。工作台业务接口使用用户登录会话。
 
+## 客户管理
+
+客户管理使用独立的 `public.customers` 表。字段参考 [Dynamics 365 企业客户表](https://learn.microsoft.com/power-apps/developer/data-platform/reference/entities/account) 和 [HubSpot 企业资料字段](https://knowledge.hubspot.com/records/enrich-your-contact-and-company-data?project=cloud-farm-listed)，使用企业客户加主要联系人的单表结构。
+
+| 字段范围 | 数据列 |
+| --- | --- |
+| 身份与分类 | customer_id、customer_code、customer_name、short_name、tax_id、status、industry、source、owner_name |
+| 主要联系人 | contact_name、contact_title、phone、email、website |
+| 地址 | country、province、city、address、postal_code、billing_address、shipping_address |
+| 商务与维护 | payment_terms、credit_limit、annual_revenue、employee_count、remark、created_at、updated_at |
+
+客户编号唯一，税号填写后也须唯一。金额字段单位为人民币元。页面支持分页、搜索、客户阶段筛选、新增、编辑、详情和确认删除。首次新增客户时只需填写客户编号与全称。已有订单中的客户名称字段继续按现有方式保存。
+
+在项目根目录执行迁移后重启服务，再刷新前端。新建数据库会通过 Compose 初始化同一张表。
+
+```sh
+sudo docker exec -i delivery-postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < data-service/migrations/005_customers.sql
+sudo docker restart python-dev node-dev
+```
+
 ## 登录与管理员分配账号
 
 在已有 delivery_db 上执行认证表迁移，然后启动更新后的服务。新建数据库的 Compose 初始化流程会创建相同的表。

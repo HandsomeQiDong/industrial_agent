@@ -1,6 +1,6 @@
 FROM python:3.11-slim
 WORKDIR /workspace
 COPY requirements.txt .
-ARG PIP_INDEX_URL=https://pypi.org/simple
+ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
 RUN pip install --no-cache-dir -r requirements.txt
 COPY server.py ./

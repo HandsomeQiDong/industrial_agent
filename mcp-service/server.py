@@ -12,7 +12,7 @@ from functools import partial
 from pathlib import Path
 from typing import Annotated, Any
 from dotenv import load_dotenv
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator
 from pydantic_core import to_jsonable_python
 
 # 加载当前文件所在目录下的环境变量配置文件
@@ -486,6 +486,96 @@ async def sales_orders(request: Request) -> JSONResponse:
         equals={"category": "o.status"}, choices={"categories": "o.status"},
         base_filters=("o.is_key_order",) if featured else (),
     )
+
+
+@mcp.custom_route("/api/customers", methods=["GET"])
+async def customers(request: Request) -> JSONResponse:
+    return await register_response(
+        request, query="c.*, c.xmin::text AS version", source="public.customers c", key="c.customer_id::text",
+        sort="c.updated_at DESC, c.customer_id",
+        search="c.customer_code, c.customer_name, c.short_name, c.tax_id, c.contact_name, c.phone, c.email, c.owner_name",
+        equals={"category": "c.status"}, choices={"categories": "c.status"},
+    )
+
+
+class CustomerForm(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    customer_code: str = Field(min_length=1, max_length=50)
+    customer_name: str = Field(min_length=1, max_length=200)
+    short_name: str | None = Field(default=None, max_length=100)
+    tax_id: str | None = Field(default=None, max_length=50)
+    status: str = Field(default="潜在客户", pattern="^(潜在客户|合作客户|暂停合作|流失客户)$")
+    industry: str | None = Field(default=None, max_length=100)
+    source: str | None = Field(default=None, max_length=100)
+    owner_name: str | None = Field(default=None, max_length=100)
+    contact_name: str | None = Field(default=None, max_length=100)
+    contact_title: str | None = Field(default=None, max_length=100)
+    phone: str | None = Field(default=None, max_length=50)
+    email: str | None = Field(default=None, max_length=254)
+    website: str | None = Field(default=None, max_length=500)
+    country: str | None = Field(default=None, max_length=100)
+    province: str | None = Field(default=None, max_length=100)
+    city: str | None = Field(default=None, max_length=100)
+    address: str | None = None
+    postal_code: str | None = Field(default=None, max_length=20)
+    billing_address: str | None = None
+    shipping_address: str | None = None
+    payment_terms: str | None = Field(default=None, max_length=100)
+    credit_limit: Annotated[Decimal, Field(ge=0, max_digits=18, decimal_places=2)] | None = None
+    annual_revenue: Annotated[Decimal, Field(ge=0, max_digits=18, decimal_places=2)] | None = None
+    employee_count: int | None = Field(default=None, ge=0, le=2147483647)
+    remark: str | None = None
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def empty_to_null(cls, value):
+        return None if isinstance(value, str) and not value.strip() else value
+
+
+class CustomerKey(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    customer_id: str = Field(pattern=r"^[0-9a-fA-F-]{36}$")
+    version: str = Field(pattern=r"^[0-9]+$")
+
+
+class CustomerEdit(CustomerForm, CustomerKey):
+    pass
+
+
+@mcp.custom_route("/api/customers", methods=["POST", "PUT", "DELETE"])
+async def write_customer(request: Request) -> JSONResponse:
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+        return JSONResponse({"error": "请使用 JSON 提交客户资料"}, status_code=415)
+    model = {"POST": CustomerForm, "PUT": CustomerEdit, "DELETE": CustomerKey}[request.method]
+    try:
+        fields = model.model_validate_json(await request.body()).model_dump()
+    except ValidationError as exc:
+        name = ".".join(map(str, exc.errors()[0]["loc"]))
+        return JSONResponse({"error": "客户字段无效：" + (name or "请求内容")}, status_code=422)
+    if request.method == "POST":
+        names = sql.SQL(", ").join(map(sql.Identifier, fields))
+        query = sql.SQL("INSERT INTO public.customers ({}) VALUES ({})").format(
+            names, sql.SQL(", ").join([sql.Placeholder()] * len(fields)))
+        params = list(fields.values())
+    else:
+        customer_id, version = fields.pop("customer_id"), fields.pop("version")
+        query = sql.SQL("DELETE FROM public.customers")
+        if request.method == "PUT":
+            assignments = sql.SQL(", ").join(sql.SQL("{} = %s").format(sql.Identifier(k)) for k in fields)
+            query = sql.SQL("UPDATE public.customers SET {}").format(assignments)
+        query += sql.SQL(" WHERE customer_id::text = %s AND xmin::text = %s")
+        params = [*fields.values(), customer_id, version]
+    try:
+        rows = await run_in_threadpool(execute_sql, query + sql.SQL(" RETURNING customer_id::text"), tuple(params))
+    except psycopg.errors.UniqueViolation:
+        return JSONResponse({"error": "客户编号或税号已存在，请检查重复客户"}, status_code=409)
+    except psycopg.IntegrityError:
+        return JSONResponse({"error": "客户资料违反数据库约束，无法保存或删除"}, status_code=409)
+    except psycopg.Error:
+        return JSONResponse({"error": "客户操作失败，请检查数据库迁移和连接"}, status_code=503)
+    if not rows:
+        return JSONResponse({"error": "客户已被修改或删除，请刷新后重试"}, status_code=409)
+    return JSONResponse(rows[0], status_code=201 if request.method == "POST" else 200)
 
 
 @mcp.custom_route("/api/production-event-files", methods=["GET"])

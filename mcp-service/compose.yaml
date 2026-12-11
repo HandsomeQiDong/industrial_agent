@@ -1,18 +1,20 @@
+# 应用包含的服务
 services:
   python-dev:
     build:
-      context: .
+      context: .    # compose.yaml所在目录，等效于docker build .
       args:
-        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
+
     container_name: python-dev
     restart: unless-stopped
 
-    working_dir: /workspace
+    working_dir: /workspace   # 类似于执行cd /workspace
 
-    command: ["python", "server.py"]
+    command: ["python", "server.py"]    # 指定容器启动时运行：python server.py
 
     env_file:
-      - .env
+      - .env    # 表示读取 .env 文件，将其中定义的变量注入容器运行环境。
 
     volumes:
       - ./:/workspace
@@ -21,11 +23,9 @@ services:
 
     networks:
       - delivery-network
-    
-    environment:
-      # 设置 pip 默认使用清华大学 PyPI 镜像源
-      PIP_INDEX_URL: ${PIP_INDEX_URL}
 
+
+# 要使用的网络资源
 networks:
   delivery-network:
     external: true

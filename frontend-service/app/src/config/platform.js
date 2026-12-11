@@ -15,7 +15,7 @@ export const modules = [
     ['screen', '工业智能大屏', 'screen']
   ]),
   section('sales', '销售管理', 'ShoppingCart', [
-    ['customers', '客户管理'],
+    ['customers', '客户管理', 'customers'],
     ['quotes', '产品报价'],
     ['orders', '销售订单', 'salesOrders'],
     ['tracking', '订单跟踪'],

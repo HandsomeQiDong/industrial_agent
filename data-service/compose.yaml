@@ -21,6 +21,7 @@ services:
       - ./schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
       - ./init.sh:/docker-entrypoint-initdb.d/02-init.sh:ro
       - ./migrations/004_user_auth.sql:/docker-entrypoint-initdb.d/03-user-auth.sql:ro
+      - ./migrations/005_customers.sql:/docker-entrypoint-initdb.d/04-customers.sql:ro
 
     networks:
       - delivery-network
