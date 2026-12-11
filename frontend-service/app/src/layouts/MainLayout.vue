@@ -8,7 +8,13 @@ import { brand } from '../config/platform.js'
 import { useWorkspace } from '../stores/workspace.js'
 const route = useRoute()
 const workspace = useWorkspace()
-const width = ref(392)
+const width = ref(560)
+const viewportWidth = ref(window.innerWidth)
+// Keep the business pane usable while allowing a wider AI workspace on large screens.
+const maxWidth = computed(() => viewportWidth.value <= 1159
+  ? Math.min(840, viewportWidth.value)
+  : Math.max(360, Math.min(840, viewportWidth.value - (workspace.compactNav ? 64 : 216) - 485)))
+const panelWidth = computed(() => Math.min(width.value, maxWidth.value))
 const expanded = ref(false)
 let ownsFullscreen = false
 async function setExpanded(value) {
@@ -30,13 +36,21 @@ function syncFullscreen() {
     expanded.value = false
   }
 }
-onMounted(() => document.addEventListener('fullscreenchange', syncFullscreen))
-onBeforeUnmount(() => { document.removeEventListener('fullscreenchange', syncFullscreen); setExpanded(false) })
+function updateViewport() { viewportWidth.value = window.innerWidth }
+onMounted(() => {
+  document.addEventListener('fullscreenchange', syncFullscreen)
+  window.addEventListener('resize', updateViewport)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('fullscreenchange', syncFullscreen)
+  window.removeEventListener('resize', updateViewport)
+  setExpanded(false)
+})
 watch(() => workspace.agentOpen, open => { if (!open) setExpanded(false) })
 const wall = computed(() => route.name === 'overview.screen')
 const sample = computed(() => ['dashboard','records'].includes(route.meta.view))
 const businessArea = ref(null)
-function resize(next) { width.value = Math.max(360, Math.min(next, 440)) }
+function resize(next) { width.value = Math.max(360, Math.min(next, maxWidth.value)) }
 function drag(event) {
   if (event.currentTarget.hasPointerCapture(event.pointerId)) resize(window.innerWidth - event.clientX)
 }
@@ -46,7 +60,7 @@ watch(() => route.name, () => {
 })
 </script>
 <template>
-  <div class="platform" :class="{wall, 'agent-fullscreen': expanded && !wall}" :style="{'--agent-width':width+'px'}">
+  <div class="platform" :class="{wall, 'agent-fullscreen': expanded && !wall}" :style="{'--agent-width':panelWidth+'px'}">
     <div v-if="!wall" v-show="!expanded"><AppHeader /></div>
     <div class="platform-body">
       <AppSidebar v-if="!wall" v-show="!expanded" />
@@ -55,8 +69,8 @@ watch(() => route.name, () => {
         <router-view v-slot="{ Component }"><component :is="Component" :key="workspace.revision" /></router-view>
       </main>
       <div v-show="workspace.agentOpen && !expanded && !wall" class="agent-divider" role="separator" aria-orientation="vertical" aria-label="调整 AI 工作区宽度"
-        tabindex="0" :aria-valuenow="width" :aria-valuemin="360" :aria-valuemax="440" @pointerdown.prevent="$event.currentTarget.setPointerCapture($event.pointerId)" @pointermove="drag"
-        @keydown.left.prevent="resize(width+20)" @keydown.right.prevent="resize(width-20)"></div>
+        tabindex="0" :aria-valuenow="panelWidth" :aria-valuemin="360" :aria-valuemax="maxWidth" @pointerdown.prevent="$event.currentTarget.setPointerCapture($event.pointerId)" @pointermove="drag"
+        @keydown.left.prevent="resize(panelWidth+20)" @keydown.right.prevent="resize(panelWidth-20)"></div>
       <AgentPanel v-show="workspace.agentOpen && !wall" :expanded="expanded" @update:expanded="setExpanded" />
     </div>
     <footer v-if="!wall && !expanded" class="platform-footer"><span><i></i>界面预览 · 制造业务服务待接入</span><span>{{ brand.platform }} V{{ brand.version }}</span></footer>
