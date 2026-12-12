@@ -30,6 +30,7 @@ services:
       - ./migrations/011_notifications.sql:/docker-entrypoint-initdb.d/10-notifications.sql:ro
       - ./migrations/012_production_plans.sql:/docker-entrypoint-initdb.d/11-production-plans.sql:ro
       - ./migrations/013_production_execution.sql:/docker-entrypoint-initdb.d/12-production-execution.sql:ro
+      - ./migrations/014_user_management.sql:/docker-entrypoint-initdb.d/13-user-management.sql:ro
 
     networks:
       - delivery-network

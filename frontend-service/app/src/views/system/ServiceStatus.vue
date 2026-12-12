@@ -1,4 +1,5 @@
 <script setup>
+import { canUseAI } from '../../stores/auth.js'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import axios from 'axios'
 import { ArrowDown, ArrowRight, ChatDotRound, CircleCheck, Coin, Connection, Cpu, DataLine, Monitor, Refresh, WarningFilled } from '@element-plus/icons-vue'
@@ -130,7 +131,7 @@ onBeforeUnmount(() => request?.abort())
           </button>
           <div v-if="expanded === service.id" :id="'connection-detail-' + service.id" class="service-detail">
             <dl><div v-for="field in service.fields" :key="field.label"><dt>{{field.label}}</dt><dd :class="{'connection-code':field.code}">{{field.value}}</dd></div></dl>
-            <el-button v-if="service.id === 'dsh'" @click="workspace.agentOpen = true">打开 AI 工作区</el-button>
+            <el-button v-if="service.id === 'dsh' && canUseAI" @click="workspace.agentOpen = true">打开 AI 工作区</el-button>
             <router-link v-if="service.id === 'backend'" :to="{name:'sales.orders'}">查看销售订单<el-icon aria-hidden="true"><ArrowRight /></el-icon></router-link>
           </div>
         </li>

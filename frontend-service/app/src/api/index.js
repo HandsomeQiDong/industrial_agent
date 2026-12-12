@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { attachSessionHeaders } from '../stores/auth.js'
 
 export const apiEnabled = import.meta.env.VITE_API_ENABLED === 'true'
 
@@ -6,7 +7,7 @@ const http = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL || '/api'
 // 在传输前统一拦截，避免今后新增的入口在外壳模式误发请求。
 http.interceptors.request.use(config => {
   if (!apiEnabled) throw new Error('数据服务尚未启用')
-  return config
+  return attachSessionHeaders(config)
 })
 http.interceptors.response.use(response => {
   // 代理误指向前端时可能返回 HTTP 200 的 HTML，避免将其当作装置数据渲染。

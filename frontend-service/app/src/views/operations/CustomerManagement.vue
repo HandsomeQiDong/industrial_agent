@@ -1,4 +1,5 @@
 <script setup>
+import { canWrite } from '../../stores/auth.js'
 import { nextTick, ref, watch } from 'vue'
 import { Refresh, Search } from '@element-plus/icons-vue'
 import axios from 'axios'
@@ -99,7 +100,7 @@ function statusTone(status) {
               <span class="crm-secondary">{{ row.phone || '—' }}</span>
             </template></el-table-column>
             <el-table-column label="销售负责人" min-width="110"><template #default="{row}">{{ row.owner_name || '未分配' }}</template></el-table-column>
-            <el-table-column label="操作" width="124" fixed="right"><template #default="{row}">
+            <el-table-column v-if="canWrite" label="操作" width="124" fixed="right"><template #default="{row}">
               <el-button link type="primary" @click.stop="edit(row)">编辑</el-button>
               <el-button link type="danger" :disabled="deleting" @click.stop="remove(row)">删除</el-button>
             </template></el-table-column>
@@ -124,7 +125,7 @@ function statusTone(status) {
         <template v-if="data?.selected">
           <div class="crm-detail-identity">
             <div><h3>{{ data.selected.customer_name }}</h3><span class="crm-secondary">{{ data.selected.customer_code }}</span></div>
-            <el-button @click="edit(data.selected)">编辑客户</el-button>
+            <el-button v-if="canWrite" @click="edit(data.selected)">编辑客户</el-button>
           </div>
           <div class="crm-detail-groups">
             <p><router-link :to="{name:'sales.quotes',query:{customer:data.selected.customer_id}}">关联报价 →</router-link> · <router-link :to="{name:'sales.orders',query:{customer:data.selected.customer_id}}">关联订单 →</router-link></p>

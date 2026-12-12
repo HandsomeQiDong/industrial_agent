@@ -5,5 +5,6 @@
 !notifications.py
 !production_plan.py
 !production_execution.py
+!user_management.py
 !releases/
 !releases/*.json

@@ -1,4 +1,5 @@
 <script setup>
+import { canWrite } from '../../stores/auth.js'
 import { computed, nextTick, ref, watch } from 'vue'
 import { Refresh, Search } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -90,7 +91,7 @@ async function remove(){
         <div class="crm-detail-toolbar"><h2>{{detail ? detail.bom_code + ' / V' + detail.revision : 'BOM详情'}}</h2><StatusLabel v-if="detail" :tone="tone(detail.status)">{{detail.status}}</StatusLabel><el-button text @click="selectedId=''">收起</el-button></div>
         <template v-if="detail">
           <p class="bom-identity">{{detail.product_code}} · {{detail.product_name}} {{detail.product_model}}</p>
-          <div class="bom-actions" role="group" aria-label="BOM操作"><el-button v-if="detail.status==='草稿'" :disabled="busy || loading || Boolean(error)" @click="edit(detail)">编辑草稿</el-button><el-button v-for="[action,label] in actions" :key="action" :type="action==='approve'||action==='activate'?'primary':undefined" :disabled="busy || loading || Boolean(error)" @click="act(action,label)">{{label}}</el-button><el-button :disabled="busy || loading || Boolean(error)" @click="act('copy','复制')">复制为新 BOM</el-button><el-button v-if="detail.status==='草稿'" type="danger" plain :disabled="busy || loading || Boolean(error)" @click="remove">删除草稿</el-button></div>
+          <div v-if="canWrite" class="bom-actions" role="group" aria-label="BOM操作"><el-button v-if="detail.status==='草稿'" :disabled="busy || loading || Boolean(error)" @click="edit(detail)">编辑草稿</el-button><el-button v-for="[action,label] in actions" :key="action" :type="action==='approve'||action==='activate'?'primary':undefined" :disabled="busy || loading || Boolean(error)" @click="act(action,label)">{{label}}</el-button><el-button :disabled="busy || loading || Boolean(error)" @click="act('copy','复制')">复制为新 BOM</el-button><el-button v-if="detail.status==='草稿'" type="danger" plain :disabled="busy || loading || Boolean(error)" @click="remove">删除草稿</el-button></div>
           <BomWorkspace :key="detail.bom_id" :bom="detail" />
         </template>
         <el-skeleton v-else-if="loading" :rows="4" animated />

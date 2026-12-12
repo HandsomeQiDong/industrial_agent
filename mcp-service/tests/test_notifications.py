@@ -16,7 +16,7 @@ def test_account_isolation_reads_and_counts(client):
     mine=send(recipient=me['username'])
     global_id=send()
     with service.get_connection() as conn:
-        other=conn.execute('INSERT INTO auth.users(username,password_hash) VALUES(%s,%s) RETURNING user_id',
+        other=conn.execute('INSERT INTO auth.users(username,password_hash,must_change_password) VALUES(%s,%s,FALSE) RETURNING user_id',
             ('other-'+uuid4().hex,service.password_hash('test-only'))).fetchone()
         secret=conn.execute("INSERT INTO auth.notifications(notice_key,category,title,body,recipient_id) VALUES(%s,'business','私密业务','私密内容',%s) RETURNING notification_id",
             (uuid4().hex,other['user_id'])).fetchone()['notification_id']

@@ -1,4 +1,5 @@
 <script setup>
+import { canWrite } from '../../stores/auth.js'
 import { Refresh, Search, Star, StarFilled } from '@element-plus/icons-vue'
 import { nextTick, ref, watch } from 'vue'
 import axios from 'axios'
@@ -92,7 +93,7 @@ async function changeOrder(row, remove = false) {
           @row-click="row => order = row.order_id">
           <el-table-column label="重点" width="64" align="center"><template #default="{row}">
             <button type="button" class="order-star" :aria-label="'重点订单 ' + row.order_id" :aria-pressed="row.is_key_order"
-              :disabled="writing" :title="row.is_key_order ? '取消重点订单' : '设为重点订单'"
+              :disabled="writing||!canWrite" :title="row.is_key_order ? '取消重点订单' : '设为重点订单'"
               @click.stop="changeOrder(row)"><el-icon aria-hidden="true"><component :is="row.is_key_order ? StarFilled : Star" /></el-icon></button>
           </template></el-table-column>
           <el-table-column label="订单号 / 客户" min-width="210"><template #default="{row}">
@@ -105,7 +106,7 @@ async function changeOrder(row, remove = false) {
           <el-table-column label="金额（元）" min-width="130" align="right"><template #default="{row}"><span class="sales-amount">{{ row.amount ?? '未报价' }}</span></template></el-table-column>
           <el-table-column prop="due_date" label="计划交付" min-width="120" />
           <el-table-column label="销售负责人" min-width="110"><template #default="{row}">{{ row.owner_name || '未分配' }}</template></el-table-column>
-          <el-table-column label="操作" width="124" fixed="right"><template #default="{row}">
+          <el-table-column v-if="canWrite" label="操作" width="124" fixed="right"><template #default="{row}">
             <el-button link type="primary" :disabled="writing" @click.stop="openEditor(row)">编辑</el-button>
             <el-button link type="danger" :disabled="writing" @click.stop="changeOrder(row, true)">删除</el-button>
           </template></el-table-column>

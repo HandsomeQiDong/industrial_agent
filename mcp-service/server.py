@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import getpass
 import argparse
+import re
 from datetime import date, datetime, timezone, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from functools import partial
@@ -32,6 +33,7 @@ from product_bom import BomForm, register_bom_routes
 from notifications import register_notification_routes
 from production_plan import PlanForm, register_plan_routes
 from production_execution import WorkOrderForm, ReportForm, register_execution_routes
+from user_management import register_user_routes, audit_context, guard as user_guard
 
 # 加载当前文件所在目录下的环境变量配置文件
 load_dotenv(Path(__file__).resolve().parent / ".env")
@@ -299,6 +301,14 @@ def token_hash(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+def password_matches(password, stored):
+    try:
+        salt=stored.split('$')[1]
+        return hmac.compare_digest(password_hash(password,salt),stored)
+    except (ValueError,IndexError):
+        return False
+
+
 DUMMY_PASSWORD_HASH = password_hash("unknown-user", "0" * 32)
 
 
@@ -306,7 +316,7 @@ def session_user(token):
     if not token:
         return None
     with get_connection() as conn:
-        return conn.execute("""SELECT u.user_id::text, u.username, s.csrf_token FROM auth.sessions s
+        return conn.execute("""SELECT u.user_id::text, u.username,u.display_name,u.role,u.must_change_password,s.csrf_token FROM auth.sessions s
             JOIN auth.users u ON u.user_id = s.user_id
             WHERE s.token_hash = %s AND s.expires_at > NOW() AND u.is_active""", (token_hash(token),)).fetchone()
 
@@ -322,9 +332,16 @@ class SessionAuth(BaseHTTPMiddleware):
             return JSONResponse({"error": "认证服务暂时不可用，请联系管理员检查数据库迁移"}, status_code=503)
         if not user:
             return JSONResponse({"error": "请先登录"}, status_code=401)
+        if user['must_change_password'] and path not in ('/api/auth/me','/api/auth/logout','/api/auth/password'):
+            return JSONResponse({'error':'请先修改初始或重置后的密码','code':'PASSWORD_CHANGE_REQUIRED'},status_code=403)
+        if (path=='/api/users' or path.startswith('/api/users/')) and user['role']!='admin':
+            return JSONResponse({'error':'仅系统管理员可以管理用户'},status_code=403)
         if request.method not in ("GET", "HEAD", "OPTIONS") and not secrets.compare_digest(
                 request.headers.get("x-csrf-token", "").encode(), user["csrf_token"].encode()):
             return JSONResponse({"error": "登录校验已失效，请刷新页面"}, status_code=403)
+        if user['role']=='viewer' and request.method not in ('GET','HEAD','OPTIONS') and path not in (
+                '/api/auth/logout','/api/auth/password','/api/notifications/read'):
+            return JSONResponse({'error':'只读账号不能提交业务变更'},status_code=403)
         request.state.user = user
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
@@ -341,8 +358,7 @@ def authenticate(username, password):
         user = conn.execute("SELECT *, locked_until > NOW() AS locked FROM auth.users WHERE username = %s FOR UPDATE",
                             (username,)).fetchone()
         stored = user["password_hash"] if user else DUMMY_PASSWORD_HASH
-        salt = stored.split("$")[1]
-        valid = hmac.compare_digest(password_hash(password, salt), stored)
+        valid = password_matches(password,stored)
         if not user or not user["is_active"] or user["locked"]:
             return None
         if not valid:
@@ -350,12 +366,13 @@ def authenticate(username, password):
                 locked_until = CASE WHEN failed_attempts >= 4 THEN NOW() + INTERVAL '15 minutes' END
                 WHERE user_id = %s""", (user["user_id"],))
             return None
-        conn.execute("UPDATE auth.users SET failed_attempts = 0, locked_until = NULL WHERE user_id = %s", (user["user_id"],))
         conn.execute("DELETE FROM auth.sessions WHERE expires_at <= NOW()")
         token, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        conn.execute('UPDATE auth.users SET last_login_at=clock_timestamp(),failed_attempts=0,locked_until=NULL WHERE user_id=%s',(user['user_id'],))
         conn.execute("""INSERT INTO auth.sessions(token_hash, user_id, csrf_token, expires_at)
             VALUES (%s, %s, %s, NOW() + INTERVAL '8 hours')""", (token_hash(token), user["user_id"], csrf))
-        return {"username": user["username"], "csrf_token": csrf, "token": token}
+        return {"user_id":str(user['user_id']),"username":user["username"],"display_name":user['display_name'],
+                "role":user['role'],"must_change_password":user['must_change_password'],"csrf_token":csrf,"token":token}
 
 
 @mcp.custom_route("/api/auth/login", methods=["POST"])
@@ -402,19 +419,27 @@ def manage_user(action, username):
     hashed = None
     if action in ("create", "reset-password"):
         password = getpass.getpass("密码（至少 10 位）: ")
-        if len(password) < 10 or len(password) > 1024 or password != getpass.getpass("再次输入密码: "):
+        if len(password) < 10 or len(password) > 128 or password != getpass.getpass("再次输入密码: "):
             raise ValueError("密码长度不符合要求或两次输入不一致")
         hashed = password_hash(password)
     with get_connection() as conn:
+        user_guard(conn)
+        audit_context(conn,{'username':'运维命令','user_id':None},
+                      {'create':'创建账号','reset-password':'重置密码','disable':'停用账号','enable':'启用账号','grant-admin':'授予管理员角色'}[action],
+                      '服务器管理命令显式执行')
         if action == "create":
-            conn.execute("INSERT INTO auth.users(username,password_hash) VALUES (%s,%s)", (username, hashed))
+            if not re.fullmatch(r'[A-Za-z0-9_.-]{3,50}',username):raise ValueError('新账号格式无效')
+            conn.execute("INSERT INTO auth.users(username,password_hash,must_change_password) VALUES (%s,%s,TRUE)", (username, hashed))
         else:
-            user = conn.execute("SELECT user_id FROM auth.users WHERE username=%s FOR UPDATE", (username,)).fetchone()
+            user = conn.execute("SELECT user_id,is_active FROM auth.users WHERE username=%s FOR UPDATE", (username,)).fetchone()
             if not user:
                 raise ValueError("账号不存在")
             if action == "reset-password":
-                conn.execute("UPDATE auth.users SET password_hash=%s, failed_attempts=0, locked_until=NULL WHERE user_id=%s",
+                conn.execute("UPDATE auth.users SET password_hash=%s,must_change_password=TRUE,failed_attempts=0,locked_until=NULL WHERE user_id=%s",
                              (hashed, user["user_id"]))
+            elif action=='grant-admin':
+                if not user['is_active']:raise ValueError('账号已停用，请先启用后再授权')
+                conn.execute("UPDATE auth.users SET role='admin' WHERE user_id=%s",(user['user_id'],))
             else:
                 conn.execute("UPDATE auth.users SET is_active=%s WHERE user_id=%s", (action == "enable", user["user_id"]))
             conn.execute("DELETE FROM auth.sessions WHERE user_id=%s", (user["user_id"],))
@@ -1227,6 +1252,7 @@ register_bom_routes(mcp, get_connection, register_response)
 register_notification_routes(mcp, get_connection)
 register_plan_routes(mcp, get_connection, register_response)
 register_execution_routes(mcp, get_connection, register_response)
+register_user_routes(mcp,get_connection,password_hash,password_matches)
 
 
 def create_app():
@@ -1237,7 +1263,7 @@ def create_app():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="数据库服务与管理员账号维护")
-    parser.add_argument("--manage-user", choices=["create", "reset-password", "disable", "enable"])
+    parser.add_argument("--manage-user", choices=["create", "reset-password", "disable", "enable", "grant-admin"])
     parser.add_argument("--username")
     args = parser.parse_args()
     if args.manage_user:
@@ -1245,7 +1271,11 @@ if __name__ == "__main__":
             parser.error("请提供 --username")
         try:
             manage_user(args.manage_user, args.username)
-        except (ValueError, psycopg.Error) as exc:
+        except ValueError as exc:
+            parser.exit(1, '账号操作失败：'+str(exc)+'\n')
+        except psycopg.errors.CheckViolation as exc:
+            parser.exit(1, '账号操作失败：'+exc.diag.message_primary+'\n')
+        except psycopg.Error:
             parser.exit(1, "账号操作失败，请检查账号、数据库迁移和连接配置。\n")
     else:
         uvicorn.run(create_app(), host="0.0.0.0", port=8000)

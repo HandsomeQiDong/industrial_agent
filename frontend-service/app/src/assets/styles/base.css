@@ -26,6 +26,7 @@ time, .object-id { font: 12px/1.5 var(--font-mono); font-variant-numeric: tabula
 .filter-row > .el-select { width: min(176px, 100%); }
 .filter-row .result-count { margin-left: auto; }
 .details-link { display: inline-block; margin-top: var(--s4); }
+.readonly-notice { color:var(--muted); font-size:12px; margin-bottom:var(--s3); }
 .detail-block { border-top: 1px solid var(--edge); }
 .empty-state { display: grid; justify-items: center; align-content: center; gap: var(--s3); min-height: 200px; text-align: center; color: var(--muted); }
 .empty-state .el-icon { font-size: 24px; }

@@ -1,4 +1,5 @@
 <script setup>
+import { canWrite } from '../../stores/auth.js'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { Refresh, Search } from '@element-plus/icons-vue'
 import axios from 'axios'
@@ -61,6 +62,7 @@ async function saved(id) {
 }
 const statuses = ['草稿','已报价','已接受','已拒绝','已作废','已修订']
 const permittedActions = computed(() => {
+  if(!canWrite.value)return []
   const q=detail.value
   if(!q) return []
   if(q.status==='草稿') return [['publish','确认已报价'],['cancel','作废']]
@@ -156,10 +158,10 @@ function showHistory() {
     <div class="crm-detail-toolbar"><h2>报价详情</h2><el-button text @click="selectedId=''">收起</el-button></div>
     <template v-if="detail">
       <div class="quote-actions">
-        <el-button v-if="detail.status==='草稿'" :disabled="busy" @click="edit(detail)">编辑草稿</el-button>
+        <el-button v-if="canWrite&&detail.status==='草稿'" :disabled="busy" @click="edit(detail)">编辑草稿</el-button>
         <el-button v-for="[action,label] in permittedActions" :key="action" :disabled="busy" @click="act(action,label)">{{label}}</el-button>
         <el-button @click="print">打印 / 保存 PDF</el-button>
-        <el-button v-if="detail.status==='草稿'" type="danger" text :disabled="busy" @click="removeDraft">删除草稿</el-button>
+        <el-button v-if="canWrite&&detail.status==='草稿'" type="danger" text :disabled="busy" @click="removeDraft">删除草稿</el-button>
         <el-button text @click="showHistory">查看历史版本</el-button>
       </div>
       <dl class="sales-info-grid">

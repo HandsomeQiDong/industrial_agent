@@ -26,7 +26,7 @@ def http(service):
 def client(http, service):
     token,csrf,name=uuid4().hex,uuid4().hex,'user-'+uuid4().hex
     with service.get_connection() as conn:
-        user=conn.execute('INSERT INTO auth.users(username,password_hash) VALUES(%s,%s) RETURNING user_id',
+        user=conn.execute('INSERT INTO auth.users(username,password_hash,must_change_password) VALUES(%s,%s,FALSE) RETURNING user_id',
             (name,service.password_hash('test-password'))).fetchone()
         conn.execute("INSERT INTO auth.sessions(token_hash,user_id,csrf_token,expires_at) VALUES(%s,%s,%s,NOW()+INTERVAL '1 hour')",
             (service.token_hash(token),user['user_id'],csrf))

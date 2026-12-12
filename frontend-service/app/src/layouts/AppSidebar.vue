@@ -4,6 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { Grid, ShoppingCart, Calendar, OfficeBuilding, Van, Box, CircleCheck, Connection, Monitor, Bell, Cpu, ChatDotRound, Setting, Fold, Expand } from '@element-plus/icons-vue'
 import { navigationGroups } from '../config/platform.js'
 import { useWorkspace } from '../stores/workspace.js'
+import { pageAllowed } from '../stores/auth.js'
+const visibleGroups=computed(()=>navigationGroups.map(section=>({...section,items:section.items.map(group=>({...group,pages:group.pages.filter(pageAllowed)})).filter(group=>group.pages.length)})).filter(section=>section.items.length))
 const icons = { Grid, ShoppingCart, Calendar, OfficeBuilding, Van, Box, CircleCheck, Connection, Monitor, Bell, Cpu, ChatDotRound, Setting }
 const route = useRoute()
 const router = useRouter()
@@ -34,7 +36,7 @@ watch(activeGroup, group => { if (!workspace.compactNav && group) menu.value?.op
     <el-button text circle :icon="workspace.compactNav ? Expand : Fold" aria-label="折叠或展开导航" @click="workspace.compactNav = !workspace.compactNav" /></div>
     <el-menu ref="menu" :collapse="workspace.compactNav" :collapse-transition="false" unique-opened :default-active="String(route.name)"
       :default-openeds="initialGroups ?? [activeGroup]" @open="rememberOpen" @close="rememberClose" @select="id => router.push({ name:id })">
-      <template v-for="section in navigationGroups" :key="section.label">
+      <template v-for="section in visibleGroups" :key="section.label">
       <li v-if="!workspace.compactNav" role="presentation" class="nav-section">{{ section.label }}</li>
       <el-sub-menu v-for="group in section.items" :key="group.id" :index="group.id">
         <template #title><el-icon><component :is="icons[group.icon]" /></el-icon><span>{{ group.title }}</span></template>
