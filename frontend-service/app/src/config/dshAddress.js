@@ -18,6 +18,6 @@ export function resolveDshAddress(configured, environment, pageUrl) {
     return {url,source,error:page.protocol === 'https:' && parsed.protocol === 'http:' ? '当前平台使用 HTTPS，请配置 HTTPS 的 DSH 地址，避免浏览器拦截。' : '',
       loopback:!['localhost','127.0.0.1','[::1]'].includes(page.hostname) && ['localhost','127.0.0.1','[::1]'].includes(parsed.hostname)}
   } catch {
-    return {url:'',source,error:'DSH 服务地址无效，请在“系统配置 → 服务接入”修改。',loopback:false}
+    return {url:'',source,error:'DSH 服务地址无效，请在“系统配置 → 服务配置”修改。',loopback:false}
   }
 }
