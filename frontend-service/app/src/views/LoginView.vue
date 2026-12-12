@@ -26,6 +26,7 @@ async function submit() {
 <template>
   <main class="login-page">
     <section class="login-intro">
+      <img v-if="brand.logoUrl && !brand.logoFailed" :src="brand.logoUrl" alt="企业标识" width="40" height="40" style="object-fit:contain;margin-bottom:16px" @error="brand.logoFailed=true" />
       <span class="login-company">{{ brand.company }}</span>
       <h1>{{ brand.platform }}</h1>
       <p>连接订单、生产与交付</p>
@@ -48,8 +49,8 @@ async function submit() {
 <style scoped>
 .login-page { min-height: 100dvh; display: grid; grid-template-columns: 1.1fr 1fr; background: #f1f5f4; color: #182230; }
 .login-intro { display: flex; flex-direction: column; justify-content: center; padding: clamp(32px, 8vw, 130px); background: #123e39; color: #fff; }
-.login-company { color: #a6d3c7; font-size: 15px; }
-.login-intro h1 { font-size: clamp(28px, 3vw, 48px); line-height: 1.35; margin: 24px 0 12px; }
+.login-company { color: #a6d3c7; font-size: 15px; overflow-wrap:anywhere; }
+.login-intro h1 { font-size: clamp(28px, 3vw, 48px); line-height: 1.35; margin: 24px 0 12px; overflow-wrap:anywhere; }
 .login-intro p { color: #c6ded8; font-size: 18px; }
 .login-card { align-self: center; width: min(380px, calc(100% - 48px)); margin: 36px auto; }
 .login-card h2 { font-size: 28px; margin: 0 0 12px; }

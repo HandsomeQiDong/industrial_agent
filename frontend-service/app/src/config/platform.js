@@ -1,4 +1,5 @@
-export const brand = Object.freeze({ company: '华钛阀门集团', platform: '智能制造运营平台', version: '1.0' })
+import { reactive } from 'vue'
+export const brand = reactive({ company: '华钛阀门集团', shortName:'', platform: '智能制造运营平台', version: '1.0', logoUrl:null, logoFailed:false })
 
 // 同一份页面注册表驱动侧栏、搜索、路由与智能体导航白名单。
 function section(id, title, icon, entries) {
@@ -101,7 +102,7 @@ export const modules = [
     ['users', '用户管理', 'users'],
     ['roles', '角色管理'],
     ['permissions', '权限管理'],
-    ['configuration', '系统配置'],
+    ['configuration', '系统配置', 'settings'],
     ['connections', '服务连接状态', 'connections']
   ])
 ]

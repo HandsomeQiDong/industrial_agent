@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue'
 import axios from 'axios'
+import { hydratePreferences, resetPreferences } from './preferences.js'
 
 export const currentUser = ref(null)
 export const roleNames = {admin:'系统管理员',operator:'业务操作员',viewer:'只读用户'}
@@ -8,37 +9,39 @@ export const canWrite = computed(() => ['admin','operator'].includes(currentUser
 export const canUseAI = computed(() => isAdmin.value && !currentUser.value?.must_change_password)
 export function pageAllowed(page) {
   if (!currentUser.value) return false
-  if (page.section === 'system' && page.id !== 'system.connections') return isAdmin.value
+  if (page.section === 'system' && !['system.connections','system.configuration'].includes(page.id)) return isAdmin.value
   if (page.section === 'agent' || page.view === 'special') return canUseAI.value
   return true
 }
 let checked = false
 let csrf = ''
 
-function accept(data) {
+async function accept(data) {
   currentUser.value = {user_id:data.user_id,username:data.username,display_name:data.display_name,role:data.role,must_change_password:Boolean(data.must_change_password)}
   csrf = data.csrf_token
   checked = true
+  await hydratePreferences(currentUser.value)
 }
 export async function checkSession() {
   if (checked) return
   try {
-    accept((await axios.get('/api/auth/me')).data)
+    await accept((await axios.get('/api/auth/me')).data)
   } catch (error) {
     if (error.response?.status !== 401) throw error
     checked = true
   }
 }
 export async function login(username, password) {
-  accept((await axios.post('/api/auth/login', { username, password })).data)
+  await accept((await axios.post('/api/auth/login', { username, password })).data)
 }
 export async function logout() {
   await axios.post('/api/auth/logout')
   currentUser.value = null
   csrf = ''
   checked = true
+  resetPreferences()
 }
-export function clearSession() { currentUser.value=null;csrf='';checked=true }
+export function clearSession() { currentUser.value=null;csrf='';checked=true;resetPreferences() }
 export function attachSessionHeaders(config) {
   const url=config.url||''
   const combined=config.baseURL&&!/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(url)?config.baseURL.replace(/\/$/,'')+'/'+url.replace(/^\//,''):url
@@ -56,6 +59,7 @@ axios.interceptors.response.use(response => response, error => {
     currentUser.value = null
     csrf = ''
     checked = false
+    resetPreferences()
     const path = location.hash.slice(1)
     location.hash = '/login?redirect=' + encodeURIComponent(path.startsWith('/') ? path : '/')
   }

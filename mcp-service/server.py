@@ -34,6 +34,7 @@ from notifications import register_notification_routes
 from production_plan import PlanForm, register_plan_routes
 from production_execution import WorkOrderForm, ReportForm, register_execution_routes
 from user_management import register_user_routes, audit_context, guard as user_guard
+from system_settings import register_settings_routes
 
 # 加载当前文件所在目录下的环境变量配置文件
 load_dotenv(Path(__file__).resolve().parent / ".env")
@@ -324,7 +325,7 @@ def session_user(token):
 class SessionAuth(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):
         path = request.url.path
-        if not path.startswith("/api/") or path.startswith("/api/database/") or path == "/api/auth/login":
+        if not path.startswith("/api/") or path.startswith("/api/database/") or path == "/api/auth/login" or (path in ('/api/branding','/api/branding/logo') and request.method in ('GET','HEAD')):
             return await call_next(request)
         try:
             user = await run_in_threadpool(session_user, request.cookies.get("delivery_session"))
@@ -336,11 +337,13 @@ class SessionAuth(BaseHTTPMiddleware):
             return JSONResponse({'error':'请先修改初始或重置后的密码','code':'PASSWORD_CHANGE_REQUIRED'},status_code=403)
         if (path=='/api/users' or path.startswith('/api/users/')) and user['role']!='admin':
             return JSONResponse({'error':'仅系统管理员可以管理用户'},status_code=403)
+        if (path=='/api/settings' or path=='/api/settings/audit') and user['role']!='admin':
+            return JSONResponse({'error':'仅系统管理员可以管理企业配置'},status_code=403)
         if request.method not in ("GET", "HEAD", "OPTIONS") and not secrets.compare_digest(
                 request.headers.get("x-csrf-token", "").encode(), user["csrf_token"].encode()):
             return JSONResponse({"error": "登录校验已失效，请刷新页面"}, status_code=403)
         if user['role']=='viewer' and request.method not in ('GET','HEAD','OPTIONS') and path not in (
-                '/api/auth/logout','/api/auth/password','/api/notifications/read'):
+                '/api/auth/logout','/api/auth/password','/api/notifications/read','/api/preferences'):
             return JSONResponse({'error':'只读账号不能提交业务变更'},status_code=403)
         request.state.user = user
         response = await call_next(request)
@@ -1253,6 +1256,7 @@ register_notification_routes(mcp, get_connection)
 register_plan_routes(mcp, get_connection, register_response)
 register_execution_routes(mcp, get_connection, register_response)
 register_user_routes(mcp,get_connection,password_hash,password_matches)
+register_settings_routes(mcp,get_connection)
 
 
 def create_app():

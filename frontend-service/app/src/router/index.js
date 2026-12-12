@@ -1,6 +1,7 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { pages, brand } from '../config/platform.js'
 import { checkSession, currentUser, pageAllowed } from '../stores/auth.js'
+import { preferences } from '../stores/preferences.js'
 
 const views = {
   dashboard: () => import('../views/dashboard/DashboardView.vue'),
@@ -17,6 +18,7 @@ const views = {
   agent: () => import('../views/agent/AgentCenter.vue'),
   connections: () => import('../views/system/ServiceStatus.vue'),
   users: () => import('../views/system/UserManagement.vue'),
+  settings: () => import('../views/system/SystemConfiguration.vue'),
   planned: () => import('../views/PlannedView.vue')
 }
 export const router = createRouter({
@@ -24,7 +26,7 @@ export const router = createRouter({
   routes: [
     { path: '/login', name: 'login', component: () => import('../views/LoginView.vue'), meta: { title: '账号登录' } },
     { path: '/account/password', name: 'account.password', component: () => import('../views/PasswordChange.vue'), meta: {title:'修改登录密码'} },
-    { path: '/', redirect: { name: 'overview.cockpit' } },
+    { path: '/', name:'home', component:{render:()=>null} },
     ...pages.map(page => ({ path: page.path, name: page.id, component: views[page.view], meta: page })),
     { path: '/:pathMatch(.*)*', redirect: '/' }
   ]
@@ -34,6 +36,7 @@ router.beforeEach(async to => {
   try { await checkSession() } catch { return { name: 'login', query: { redirect: to.fullPath } } }
   if (!currentUser.value) return { name: 'login', query: { redirect: to.fullPath } }
   if(currentUser.value.must_change_password && to.name!=='account.password')return {name:'account.password'}
+  if(to.name==='home')return {name:pages.some(page=>page.id===preferences.home_page&&pageAllowed(page)&&page.view!=='planned')?preferences.home_page:'overview.cockpit'}
   if(to.meta.id && !pageAllowed(to.meta))return {name:'overview.cockpit'}
 })
 router.afterEach(to => { document.title = to.meta.title + ' · ' + brand.platform })

@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
-import { usePreference } from '../composables/usePreference.js'
+import { computed, ref, watch } from 'vue'
+import { preferences, preferenceOwner } from './preferences.js'
 
 // 业务选择与筛选写入路由查询，使刷新、浏览器后退和智能体读取同一份上下文。
 export function businessContext(route) {
@@ -13,19 +13,16 @@ export function businessContext(route) {
 
 export const useWorkspace = defineStore('workspace', () => {
   const agentOpen = ref(true)
-  const compactNav = usePreference('compactNav', window.innerWidth < 1000)
-  const agentWidth = usePreference('agentWidth', 560, value => Number.isFinite(value) && value >= 360 && value <= 840)
-  const navExpanded = usePreference('navExpanded', null, value => value === null || (Array.isArray(value) && value.every(id => typeof id === 'string')))
+  const narrow = ref(window.innerWidth < 1000)
+  window.addEventListener('resize',()=>{narrow.value=window.innerWidth<1000})
+  const compactNav = computed({get:()=>preferences.compact_nav??narrow.value,set:value=>{preferences.compact_nav=value}})
+  const agentWidth = computed({get:()=>preferences.agent_width,set:value=>{preferences.agent_width=value}})
+  const navExpanded = computed({get:()=>preferences.nav_expanded,set:value=>{preferences.nav_expanded=value}})
+  watch(preferenceOwner,()=>{agentOpen.value=true})
   const revision = ref(0)
   const analysis = ref('')
   const operation = ref('')
-  const dark = ref(false)
-  try { dark.value = localStorage.getItem('valve_rul_theme') === 'dark' } catch { /* 浏览器存储不可用 */ }
-  const theme = value => {
-    dark.value = value
-    document.documentElement.classList.toggle('dark', value)
-    try { localStorage.setItem('valve_rul_theme', value ? 'dark' : 'light') } catch { /* 仅在本页生效 */ }
-  }
-  theme(dark.value)
+  const dark = computed(()=>preferences.theme==='dark')
+  const theme = value => {preferences.theme=value?'dark':'light'}
   return { agentOpen, compactNav, agentWidth, navExpanded, dark, theme, revision, analysis, operation }
 })

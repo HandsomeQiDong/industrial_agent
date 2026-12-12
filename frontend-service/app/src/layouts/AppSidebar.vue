@@ -17,9 +17,10 @@ let restoring = true
 async function restoreGroups(groups) {
   restoring = true
   await nextTick()
-  if (!workspace.compactNav && groups !== null) {
+  if (!workspace.compactNav) {
+    const expandedGroups=groups??[activeGroup.value]
     for (const group of navigationGroups.flatMap(section => section.items)) {
-      if (groups.includes(group.id)) menu.value?.open(group.id)
+      if (expandedGroups.includes(group.id)) menu.value?.open(group.id)
       else menu.value?.close(group.id)
     }
   }
@@ -29,6 +30,7 @@ function rememberOpen(id) { if (!restoring && !workspace.compactNav) workspace.n
 function rememberClose(id) { if (!restoring && !workspace.compactNav) workspace.navExpanded = (workspace.navExpanded || []).filter(item => item !== id) }
 onMounted(() => restoreGroups(initialGroups))
 watch(() => workspace.compactNav, compact => { if (!compact) restoreGroups(workspace.navExpanded) })
+watch(() => workspace.navExpanded, groups => { if(!restoring)restoreGroups(groups) })
 watch(activeGroup, group => { if (!workspace.compactNav && group) menu.value?.open(group) })
 </script>
 <template>
