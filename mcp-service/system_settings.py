@@ -4,6 +4,8 @@ import binascii
 import hashlib
 import struct
 import zlib
+import re
+from urllib.parse import urlsplit, urlunsplit
 from typing import Literal
 
 import psycopg
@@ -69,6 +71,33 @@ class SettingsEdit(BaseModel):
         return self
 
 
+class DshEdit(BaseModel):
+    model_config=ConfigDict(extra='forbid',str_strip_whitespace=True)
+    dsh_web_url:str|None=Field(max_length=2000)
+    version:str=Field(pattern=r'^[0-9]+$')
+    reason:str=Field(min_length=1,max_length=2000)
+
+    @model_validator(mode='after')
+    def valid_address(self):
+        value=self.dsh_web_url
+        if not value:
+            self.dsh_web_url=None
+            return self
+        if re.search(r'[\s\\?#]',value) or any(ord(char)<32 or ord(char)==127 for char in value):
+            raise ValueError('地址不可包含空格、查询参数或片段')
+        try:
+            parsed=urlsplit(value)
+            if parsed.scheme not in ('http','https') or not parsed.hostname or parsed.username is not None or parsed.password is not None or parsed.port==0:
+                raise ValueError()
+            # Validate the browser-visible authority; no server-side connection is made.
+            if not re.fullmatch(r'[A-Za-z0-9.\-:\[\]]+',parsed.netloc):raise ValueError()
+            parsed.port  # Also reject malformed or out-of-range ports.
+            self.dsh_web_url=urlunsplit((parsed.scheme,parsed.netloc.lower(),parsed.path or '/','',''))
+        except ValueError:
+            raise ValueError('请填写完整的http或https服务地址，不包含账号、密码或令牌') from None
+        return self
+
+
 class PreferenceChanges(BaseModel):
     model_config=ConfigDict(extra='forbid')
     theme:Literal['light','dark']|None=None
@@ -113,6 +142,35 @@ def register_settings_routes(mcp,get_connection):
             row=conn.execute('SELECT * FROM auth.platform_settings WHERE id=1').fetchone()
             if not row:raise ValueError('企业配置缺失，请检查初始化状态')
             return row
+
+    def dsh_result(row):
+        return {'dsh_web_url':row['dsh_web_url'],'version':str(row['version']),
+                'updated_at':row['updated_at'],'updated_by':row['updated_by']}
+
+    def save_dsh(body,actor):
+        with get_connection() as conn:
+            guard(conn)
+            if not live_session(conn,actor,admin=True):raise PermissionError('管理员权限或会话已变化，请重新登录')
+            row=conn.execute('SELECT * FROM auth.platform_settings WHERE id=1 FOR UPDATE').fetchone()
+            if not row or str(row['version'])!=body.version:raise SettingsConflict('系统配置已被修改，请重新载入后核对；输入已保留')
+            if row['dsh_web_url']==body.dsh_web_url:return dsh_result(row)
+            audit_context(conn,actor,'修改DSH入口',body.reason)
+            return dsh_result(conn.execute('UPDATE auth.platform_settings SET dsh_web_url=%s WHERE id=1 RETURNING *',(body.dsh_web_url,)).fetchone())
+
+    @mcp.custom_route('/api/settings/dsh',methods=['GET','PUT'])
+    async def dsh_settings(request):
+        try:
+            if request.method=='GET':data=dsh_result(await run_in_threadpool(load_settings))
+            else:
+                if request.headers.get('content-type','').split(';')[0]!='application/json':return JSONResponse({'error':'请使用JSON提交配置'},status_code=415)
+                body=DshEdit.model_validate_json(await request.body())
+                data=await run_in_threadpool(save_dsh,body,request.state.user)
+            return JSONResponse(to_jsonable_python(data))
+        except ValidationError:return JSONResponse({'error':'地址无效：请填写完整http或https地址，不包含账号、密码、查询参数或片段'},status_code=422)
+        except PermissionError as exc:return JSONResponse({'error':str(exc)},status_code=403)
+        except SettingsConflict as exc:return JSONResponse({'error':str(exc)},status_code=409)
+        except (psycopg.errors.SerializationFailure,psycopg.errors.DeadlockDetected):return JSONResponse({'error':'系统配置正在被修改，请重新载入后重试'},status_code=409)
+        except (psycopg.Error,ValueError):return JSONResponse({'error':'DSH地址配置暂不可用，请检查连接及迁移016'},status_code=503)
 
     def save_settings(body,actor):
         logo=png_bytes(body.logo_data) if body.logo_action=='replace' else None

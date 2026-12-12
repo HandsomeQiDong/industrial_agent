@@ -9,6 +9,7 @@ import { agentAdapter } from '../../agent/adapter.js'
 import { applyPageAction } from '../../agent/actions.js'
 import { apiEnabled } from '../../api/index.js'
 import AskPanel from '../AskPanel.vue'
+import { activeDshUrl as dshUrl, activeDshError, desiredDsh, dshConnection, dshAddressPending, applyDshAddress } from '../../stores/dshConnection.js'
 defineProps({ expanded: Boolean })
 const emit = defineEmits(['update:expanded'])
 const route = useRoute()
@@ -18,7 +19,6 @@ const agent = useAgent()
 const context = computed(() => businessContext(route))
 const thread = ref(null)
 const composer = ref(null)
-const dshUrl = import.meta.env.VITE_DSH_WEB_URL || 'http://127.0.0.1:3080/'
 const frameMounted = ref(workspace.agentOpen && !agentAdapter.value)
 const frameRevision = ref(0)
 const frame = ref(null)
@@ -48,6 +48,7 @@ function reloadFrame() {
   frameFailed.value = false
   frameRevision.value++
 }
+function applyAddress(){applyDshAddress();settingsOpen.value=false;frameFailed.value=false}
 const historyOpen = ref(false)
 const diagnostic = ref(false)
 const md = new MarkdownIt({html:false, breaks:true, linkify:false}).disable(['image'])
@@ -73,8 +74,12 @@ function attach(file) {
       <el-popover v-model:visible="settingsOpen" title="工作区设置" trigger="click" placement="left-start" :hide-after="0" :width="260" popper-class="agent-settings">
         <template #reference><button type="button" aria-label="AI 工作区设置" title="AI 工作区设置" :aria-expanded="settingsOpen"><el-icon aria-hidden="true"><Setting /></el-icon></button></template>
         <template v-if="!agentAdapter">
-          <a :href="dshUrl" target="_blank" rel="noopener noreferrer">设备配对 / 在 DSH 中登录</a>
+          <a v-if="dshUrl" :href="dshUrl" target="_blank" rel="noopener noreferrer">设备配对 / 在 DSH 中登录</a>
           <p>认证和会话由 DSH 原生界面管理。</p>
+          <p v-if="dshConnection.error">{{dshConnection.error}}</p>
+          <p v-if="dshAddressPending">服务地址已更新，应用后将重新载入 DSH，可能中断当前操作。</p>
+          <el-button v-if="dshAddressPending" :disabled="Boolean(desiredDsh.error)" size="small" @click="applyAddress">应用新地址</el-button>
+          <p><router-link :to="{name:'system.configuration',query:{tab:'services'}}" @click="settingsOpen=false">设置 DSH 服务地址</router-link></p>
           <el-button size="small" @click="reloadFrame">重新加载 DSH</el-button>
           <div v-if="agent.current.draft" class="agent-settings-draft"><small>业务提问草稿</small><p>{{ agent.current.draft }}</p></div>
         </template>
@@ -117,7 +122,9 @@ function attach(file) {
       </template>
       </div>
       <!-- Keep the browsing context mounted across closing, routing, resizing and fullscreen changes. -->
-      <iframe v-if="frameMounted" v-show="!agentAdapter && !diagnostic && !frameFailed" ref="frame" :key="frameRevision" :src="dshUrl"
+      <p v-if="!dshConnection.ready && !agentAdapter" role="status">正在读取 DSH 入口配置…</p>
+      <section v-if="activeDshError && !agentAdapter" class="dsh-error" role="alert"><p>{{activeDshError}}</p><router-link :to="{name:'system.configuration',query:{tab:'services'}}">设置 DSH 服务地址</router-link></section>
+      <iframe v-if="frameMounted && dshConnection.ready && dshUrl && !activeDshError" v-show="!agentAdapter && !diagnostic && !frameFailed" ref="frame" :key="frameRevision" :src="dshUrl"
         class="dsh-frame" title="DSH 原生 AI 工作区" @load="frameFailed = false" @error="frameFailed = true"></iframe>
       <section v-if="frameFailed && !agentAdapter && !diagnostic" class="dsh-error" role="alert">
         <h2>无法载入 DSH 工作区</h2><p>请检查 DSH 连接，或在原生页面完成设备配对与登录。</p>

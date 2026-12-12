@@ -6,6 +6,7 @@ import { ArrowDown, ArrowRight, ChatDotRound, CircleCheck, Coin, Connection, Cpu
 import { apiEnabled } from '../../api/index.js'
 import { agentAdapter } from '../../agent/adapter.js'
 import { useWorkspace } from '../../stores/workspace.js'
+import { activeDshUrl, desiredDsh } from '../../stores/dshConnection.js'
 
 const workspace = useWorkspace()
 const checking = ref(false)
@@ -16,12 +17,7 @@ const expanded = ref('')
 const endpoint = '/api/orders/pending-summary'
 let request
 
-const dshAddress = computed(() => {
-  try {
-    const url = new URL(import.meta.env.VITE_DSH_WEB_URL || 'http://127.0.0.1:3080/', window.location.href)
-    return ['http:', 'https:'].includes(url.protocol) ? url.origin + url.pathname : '入口地址待检查'
-  } catch { return '入口地址待检查' }
-})
+const dshAddress = computed(() => activeDshUrl.value || desiredDsh.value.url || '入口地址待检查')
 const summary = computed(() => {
   if (checking.value) return { title: '正在检查业务读取链路', description: '通过现有订单统计接口，验证后端响应与数据库业务读取。', tone: 'info', icon: Refresh }
   if (result.value?.ok) return { title: '业务读取链路已验证', description: '后端已返回有效业务数据。DSH 与设备诊断 API 的状态仍以各自的原生响应为准。', tone: 'success', icon: CircleCheck }

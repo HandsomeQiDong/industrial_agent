@@ -337,7 +337,7 @@ class SessionAuth(BaseHTTPMiddleware):
             return JSONResponse({'error':'请先修改初始或重置后的密码','code':'PASSWORD_CHANGE_REQUIRED'},status_code=403)
         if (path=='/api/users' or path.startswith('/api/users/')) and user['role']!='admin':
             return JSONResponse({'error':'仅系统管理员可以管理用户'},status_code=403)
-        if (path=='/api/settings' or path=='/api/settings/audit') and user['role']!='admin':
+        if path in ('/api/settings','/api/settings/audit','/api/settings/dsh') and user['role']!='admin':
             return JSONResponse({'error':'仅系统管理员可以管理企业配置'},status_code=403)
         if request.method not in ("GET", "HEAD", "OPTIONS") and not secrets.compare_digest(
                 request.headers.get("x-csrf-token", "").encode(), user["csrf_token"].encode()):

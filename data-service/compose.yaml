@@ -32,6 +32,7 @@ services:
       - ./migrations/013_production_execution.sql:/docker-entrypoint-initdb.d/12-production-execution.sql:ro
       - ./migrations/014_user_management.sql:/docker-entrypoint-initdb.d/13-user-management.sql:ro
       - ./migrations/015_system_settings.sql:/docker-entrypoint-initdb.d/14-system-settings.sql:ro
+      - ./migrations/016_dsh_connection.sql:/docker-entrypoint-initdb.d/15-dsh-connection.sql:ro
 
     networks:
       - delivery-network

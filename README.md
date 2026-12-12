@@ -6,6 +6,26 @@ delivery-ai/
 ├── storage/              # 企业业务文件
 └── frontend-service/     # Node.js 前端开发
 
+## DSH 服务地址设置（迁移 016）
+
+管理员进入“系统管理 → 系统配置 → 服务接入”，填写浏览器可访问的DSH Web地址和变更说明，点击“保存并应用”。例如本项目ECS入口为 `http://47.102.49.127:3080/`。地址保存在现有企业配置表的 `dsh_web_url` 字段，沿用管理员权限、版本冲突保护和变更审计，不保存账号、密码、查询参数或令牌。此功能不修改DSH认证、MCP连接、信任主机配置或Docker配置，也不从后端请求所填URL。
+
+地址统一由共享配置源提供给iframe、服务接入和服务连接状态。优先级为：系统配置中保存的地址 → `VITE_DSH_WEB_URL` 部署环境值 → 当前浏览器访问主机的3080端口（沿用当前http/https协议）。留空恢复后两项优先级；公网部署不再默认访问每位用户自己的127.0.0.1。显式配置回环地址时会提示其含义，HTTPS平台应用HTTP入口时提示浏览器混合内容限制。
+
+页面显示“当前工作区地址”和保存配置来源，保存失败或旧版本冲突保留输入和原iframe地址。保存时若目标变化，须确认重新载入DSH；切换页面、主题、收起或展开不重建iframe。其他管理员更新地址后，本页面重新读取或窗口再次聚焦（30秒节流）只提示有新地址待应用，当前会话不自动跳转。首次打开先读取服务配置再创建iframe；接口失败会说明当前采用了回退配置，不能将此视为成功读取或服务已连通。真实DSH的登录、配对和请求来源限制仍需按部署环境验收。
+
+在ECS手动同步代码，确认迁移004–015已完成，在项目根目录执行一次：
+
+```sh
+sudo docker stop python-dev node-dev
+sudo docker exec -i delivery-postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < data-service/migrations/016_dsh_connection.sql
+# 确认出现COMMIT后再继续；不要重复执行已成功的迁移。
+sudo docker start python-dev node-dev
+sudo docker exec python-dev python notifications.py releases/2026-12-dsh-connection.json
+```
+
+刷新平台后由管理员设置地址，无需再手工创建 `.env.local` 或每次改地址重启前端。新数据库通过Compose自动初始化到016。此部署不需要重启DSH或删除数据卷。
+
 ## 系统配置一期（迁移 015）
 
 “系统管理 → 系统配置”提供企业信息、我的偏好、只读业务规则、服务接入和企业配置变更记录。企业信息与记录仅管理员可访问；普通内部账号可维护自己的偏好并查看规则。企业全称、平台名称与变更说明必填，标识仅支持64KB以内、长边不超过512像素的PNG，不接受外部图片URL或SVG。

@@ -16,7 +16,7 @@ export default defineConfig(({ mode }) => {
     res.statusCode=status;res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Cache-Control','no-store');res.end(JSON.stringify(body));return req.url
   }
   const proxy = {
-    '^/api/(?:branding(?:/logo)?|settings(?:/(?:audit|rules))?|preferences)(?:\\?|$)': { target: env.API_ORDERS_PROXY_TARGET || 'http://python-dev:8000', changeOrigin: true },
+    '^/api/(?:branding(?:/logo)?|settings(?:/(?:audit|rules|dsh))?|preferences)(?:\\?|$)': { target: env.API_ORDERS_PROXY_TARGET || 'http://python-dev:8000', changeOrigin: true },
     '/api/auth': { target: env.API_ORDERS_PROXY_TARGET || 'http://python-dev:8000', changeOrigin: true },
     '^/api/users(?:/audit)?(?:\\?|$)': { target: env.API_ORDERS_PROXY_TARGET || 'http://python-dev:8000', changeOrigin: true },
     '^/api/work-orders(?:/reports)?(?:\\?|$)': { target: env.API_ORDERS_PROXY_TARGET || 'http://python-dev:8000', changeOrigin: true },
