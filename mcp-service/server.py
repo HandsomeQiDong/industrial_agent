@@ -29,6 +29,7 @@ from starlette.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 import uvicorn
 from product_bom import BomForm, register_bom_routes
+from notifications import register_notification_routes
 
 # 加载当前文件所在目录下的环境变量配置文件
 load_dotenv(Path(__file__).resolve().parent / ".env")
@@ -1221,6 +1222,7 @@ async def latest_production_events(request: Request) -> JSONResponse:
 
 
 register_bom_routes(mcp, get_connection, register_response)
+register_notification_routes(mcp, get_connection)
 
 
 def create_app():

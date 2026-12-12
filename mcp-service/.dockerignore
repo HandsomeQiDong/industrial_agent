@@ -2,3 +2,6 @@
 !requirements.txt
 !server.py
 !product_bom.py
+!notifications.py
+!releases/
+!releases/*.json

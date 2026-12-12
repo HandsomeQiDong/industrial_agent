@@ -6,6 +6,34 @@ delivery-ai/
 ├── storage/              # 企业业务文件
 └── frontend-service/     # Node.js 前端开发
 
+## 消息通知中心（迁移 011）
+
+右上角铃铛提供产品更新、系统通知、业务通知三个分类及各类未读数量。登录后读取未读状态，页面可见时每分钟刷新摘要，返回窗口时也会刷新；点击消息查看完整正文并标记已读，也可将当前分类全部标记为已读。已读状态保存在数据库，按账号隔离，刷新、重新登录或更换浏览器不会重置。没有通知时显示空状态，不生成虚构业务提醒。
+
+`auth.notifications` 保存发布内容，`auth.notification_reads` 保存账号阅读记录；两表不向通用业务 MCP/HTTP CRUD 开放。通知接口沿用登录会话、CSRF 校验和同源代理，只返回公开通知与发送给当前账号的通知。业务通知必须指定接收账号。当前仅实现通知投递和展示，不会自动产生订单预警或推送邮件。
+
+本次仅在本地提供代码及迁移，部署由管理员手动完成。已完成迁移 004–010 的数据库在项目根目录执行一次：
+
+```sh
+sudo docker exec -i delivery-postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < data-service/migrations/011_notifications.sql
+sudo docker restart python-dev node-dev
+sudo docker exec python-dev python notifications.py releases/2026-12-notifications.json
+```
+
+先同步本次代码（含 `notifications.py` 和 `releases` 目录），再执行以上命令。新建数据库由 Compose 初始化迁移 011；发布内容需显式执行发布命令。容器绑定源目录时可直接使用 `releases`；镜像部署也已包含首批发布文件，后续通知文件可同步到容器或另行挂载。首次发布后，每个账号都会收到“消息通知中心上线”的产品更新。
+
+以后每次发布功能更新，在 `mcp-service/releases/` 新增一个 JSON 数组文件，使用新的稳定 `id`，部署时执行 `python notifications.py releases/<文件名>.json`。发布是一个事务，重复发布相同编号及内容不会重复通知；同一编号及接收范围的内容不得覆盖旧通知，更正内容须用新编号。发布命令仅由持有容器运维权限的管理员使用，不提供普通用户网页发布入口。
+
+```json
+[
+  {"id":"release-2026-12-bom","category":"product","title":"产品BOM管理上线","body":"支持母子件明细、审核修订和用料展开。","page_name":"process.bom","record_id":"<真实BOM编号UUID>"},
+  {"id":"maintenance-2026-12","category":"system","title":"计划维护通知","body":"填写真实维护时间、影响范围和恢复安排。"},
+  {"id":"order-followup-001","category":"business","recipient":"zhangsan","title":"请跟进订单","body":"填写该账号负责的真实事项。","page_name":"sales.orders","record_id":"<真实订单号>"}
+]
+```
+
+上方仅为格式示例，不会自动发布。`product`/`system` 默认面向全部账号，也可指定单个 `recipient`；`business` 必须指定现有启用账号。页面跳转只允许销售订单、产品报价、生产事件及产品 BOM，页面和记录编号须同时填写；使用 `page_name` / `record_id` 生成站内地址，不允许任意外部链接。消息正文按纯文本展示。
+
 ## 通用数据库服务
 
 `mcp-service/server.py` 是服务入口，向 DSH 提供 MCP 工具，也向应用提供按 schema 和表名调用的 HTTP 接口；BOM 业务实现在 `product_bom.py`。工作台业务接口使用用户登录会话。

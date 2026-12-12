@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
-import { Search, Bell, Sunny, Moon, User, OfficeBuilding, ChatDotRound } from '@element-plus/icons-vue'
+import { Search, Sunny, Moon, User, OfficeBuilding, ChatDotRound } from '@element-plus/icons-vue'
+import NotificationCenter from '../components/NotificationCenter.vue'
 import { useRouter } from 'vue-router'
 import { pages, brand } from '../config/platform.js'
 import { useWorkspace } from '../stores/workspace.js'
@@ -38,8 +39,7 @@ function go(page) { if (page) { router.push({name:page.id}); searchOpen.value = 
   <header ref="header" class="platform-header"><router-link class="platform-brand" :to="{name:'overview.cockpit'}">
     <el-icon><OfficeBuilding /></el-icon><span><b>{{ brand.company }}</b><small>{{ brand.platform }}</small></span></router-link>
     <nav aria-label="全局工具"><button class="global-search" title="搜索业务模块与页面" aria-label="全局搜索" @click="openSearch"><el-icon><Search /></el-icon><span>搜索工作台</span><kbd>⌘ / Ctrl K</kbd></button>
-      <el-popover title="消息通知" trigger="click" width="220"><template #reference><button title="消息通知" aria-label="消息通知"><el-icon><Bell /></el-icon></button></template>
-        通知服务待接入</el-popover>
+      <NotificationCenter />
       <button title="AI 工作区" aria-label="切换 AI 工作区" aria-controls="agent-panel" :aria-expanded="workspace.agentOpen"
         @click="workspace.agentOpen = !workspace.agentOpen"><el-icon><ChatDotRound /></el-icon><span class="ai-trigger-label">AI 工作区</span></button>
       <button title="切换主题" aria-label="切换主题" @click="workspace.theme(!workspace.dark)"><el-icon><component :is="workspace.dark ? Sunny : Moon" /></el-icon></button>
