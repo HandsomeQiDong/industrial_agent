@@ -43,6 +43,7 @@ const details = {
 <template>
   <div class="sales-order-detail">
   <div class="sales-detail-identity"><h3>{{order.order_id}}</h3><p class="crm-secondary">{{order.customer}} · {{order.product}}</p></div>
+  <p><router-link :to="{name:'planning.plans',query:{order:order.order_id}}">查看 / 编制生产计划 →</router-link></p>
   <p v-if="order.bom_id"><router-link :to="{name:'process.bom',query:{bom:order.bom_id}}">查看关联产品 BOM →</router-link></p>
   <p v-if="order.customer_id"><router-link :to="{name:'sales.customers',query:{customer:order.customer_id}}">查看关联客户档案 →</router-link><small class="crm-secondary">订单客户名称保留成交时的历史快照。</small></p>
   <p v-else class="crm-secondary">历史订单尚未关联客户档案，可在编辑订单时选择客户；原始客户名称已保留。</p>

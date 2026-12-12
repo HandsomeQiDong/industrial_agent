@@ -22,7 +22,7 @@ export const modules = [
     ['deliveries', '交付管理']
   ]),
   section('planning', '计划管理', 'Calendar', [
-    ['plans', '生产计划'],
+    ['plans', '生产计划', 'productionPlans'],
     ['work-orders', '生产工单', 'records'],
     ['capacity', '产能分析'],
     ['materials', '物料需求计划'],

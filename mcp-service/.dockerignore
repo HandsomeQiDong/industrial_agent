@@ -3,5 +3,6 @@
 !server.py
 !product_bom.py
 !notifications.py
+!production_plan.py
 !releases/
 !releases/*.json

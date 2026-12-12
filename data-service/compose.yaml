@@ -28,6 +28,7 @@ services:
       - ./migrations/009_order_numbers.sql:/docker-entrypoint-initdb.d/08-order-numbers.sql:ro
       - ./migrations/010_product_boms.sql:/docker-entrypoint-initdb.d/09-product-boms.sql:ro
       - ./migrations/011_notifications.sql:/docker-entrypoint-initdb.d/10-notifications.sql:ro
+      - ./migrations/012_production_plans.sql:/docker-entrypoint-initdb.d/11-production-plans.sql:ro
 
     networks:
       - delivery-network
