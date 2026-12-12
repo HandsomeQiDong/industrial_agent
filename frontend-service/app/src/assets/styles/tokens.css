@@ -1,24 +1,24 @@
 :root {
   color-scheme: light;
-  --canvas: #f7f8fa;
+  --canvas: #f6f7f8;
   --surface: #fff;
-  --soft: #f0f2f5;
-  --edge: #e1e5eb;
-  --text: #182230;
-  --muted: #606d7e;
-  --accent: #16776e;
-  --nav-selected: #e8f4f1;
+  --soft: #f2f4f6;
+  --edge: #e3e5e8;
+  --text: #20242c;
+  --muted: #697386;
+  --accent: #167d72;
+  --nav-selected: #eaf3f1;
   --success: #197b58;
   --warning: #99600e;
   --danger: #bd4144;
   --info: #366fb3;
   --plot-muted: #8e9caf;
-  --font-ui: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
   --type-small: 12px;
-  --type-body: 14px;
-  --type-title: 24px;
-  --type-data: 32px;
+  --type-body: 13px;
+  --type-title: 20px;
+  --type-data: 26px;
   --s1: 4px;
   --s2: 8px;
   --s3: 12px;
@@ -26,10 +26,15 @@
   --s5: 20px;
   --s6: 24px;
   --s8: 32px;
-  --radius-control: 6px;
-  --radius-panel: 8px;
+  --radius-control: 4px;
+  --radius-panel: 6px;
   --nav-width: 216px;
-  --header-height: 54px;
+  --header-height: 50px;
+  --hover: var(--soft);
+  --control-height: 32px;
+  --table-row-height: 38px;
+  --table-header-height: 34px;
+  --text-weak: #98a2b3;
   --shadow-popover: 0 8px 28px rgb(24 34 48 / 12%);
 }
 html.dark {
@@ -47,5 +52,6 @@ html.dark {
   --danger: #ee9295;
   --info: #8bb5ed;
   --plot-muted: #91a0b4;
+  --text-weak: #919cab;
   --shadow-popover: 0 8px 28px rgb(0 0 0 / 26%);
 }

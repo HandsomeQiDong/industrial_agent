@@ -1,5 +1,5 @@
 <script setup>
-import { Plus, Refresh, Search, Star, StarFilled } from '@element-plus/icons-vue'
+import { Refresh, Search, Star, StarFilled } from '@element-plus/icons-vue'
 import { nextTick, ref, watch } from 'vue'
 import axios from 'axios'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -7,6 +7,7 @@ import OrderEditor from '../../components/OrderEditor.vue'
 import OrderWorkspace from '../../components/OrderWorkspace.vue'
 import { useRoute, useRouter } from 'vue-router'
 import '../../assets/styles/sales-workspace.css'
+import AddRecordRow from '../../components/common/AddRecordRow.vue'
 import RequestState from '../../components/RequestState.vue'
 import { usePageQuery } from '../../composables/usePageQuery.js'
 import { useRegister } from '../../composables/useRegister.js'
@@ -68,13 +69,13 @@ async function changeOrder(row, remove = false) {
 <template>
   <div class="crm-workspace sales-orders-workspace">
   <header class="crm-heading">
-    <div><h1>销售订单</h1><p>维护订单资料，掌握履约进展与客户跟进</p></div>
+    <div><h1>销售订单</h1></div>
     <el-button :icon="Refresh" :loading="loading" @click="refresh()">刷新</el-button>
   </header>
   <OrderEditor v-if="editorOpen" :order="editing" @close="editorOpen = false" @saved="saved" />
   <div class="crm-layout">
     <section class="crm-register" aria-label="订单档案">
-      <div class="crm-register-heading"><h2>订单档案</h2><span v-if="data" class="crm-result-count" role="status">{{ keyword || category ? '筛选结果' : '共' }} <b>{{ data.total }}</b> 条订单</span></div>
+
       <div class="crm-filters">
         <div v-if="customer" class="crm-search-field"><span>正在查看关联客户的订单</span><el-button text size="small" @click="customer = ''">显示全部客户</el-button></div>
         <div class="crm-search-field"><label for="sales-order-search">搜索订单</label>
@@ -84,7 +85,8 @@ async function changeOrder(row, remove = false) {
           <el-option v-for="item in data?.categories" :key="item" :value="item" />
         </el-select></div>
         <el-button v-if="keyword || category" text size="small" @click="router.replace({query:{...route.query,keyword:undefined,category:undefined}})">清除筛选</el-button>
-      </div>
+      <span v-if="data" class="crm-result-count" role="status">{{ keyword || category ? '筛选结果' : '共' }} <b>{{ data.total }}</b> 条订单</span>
+        </div>
       <RequestState :loading="loading" :error="error" :has-data="Boolean(data)" @retry="refresh()">
         <el-table :data="data?.items" row-key="order_id" :row-class-name="({row}) => row.order_id === order ? 'crm-row-selected' : ''"
           @row-click="row => order = row.order_id">
@@ -110,13 +112,10 @@ async function changeOrder(row, remove = false) {
           <template #empty><div class="crm-empty"><h3>{{ keyword || category ? '没有找到匹配的订单' : '还没有销售订单' }}</h3><p>{{ keyword || category ? '试试其他关键词，或清除筛选条件。' : '从下方新增订单，开始维护订单资料。' }}</p></div></template>
         </el-table>
       </RequestState>
-      <div class="crm-register-footer">
+      <AddRecordRow label="新增订单" @create="openEditor()" />
+        <div class="crm-register-footer">
       <p class="crm-table-hint">左右滑动表格，查看完整资料与操作</p>
-      <el-tooltip content="点击新增订单" placement="top" effect="light" :trigger-keys="[]">
-        <button type="button" class="inline-create-record" aria-label="新增订单" @click="openEditor()">
-          <el-icon aria-hidden="true"><Plus /></el-icon> 新增订单
-        </button>
-      </el-tooltip>
+
       <el-pagination v-if="data && data.total > data.page_size" layout="prev, pager, next"
         :current-page="data.page" :page-size="data.page_size" :total="data.total" @current-change="refresh" />
       </div>

@@ -1,4 +1,6 @@
 :root, html.dark {
+  --el-component-size: var(--control-height);
+  --el-color-info: var(--muted);
   --el-font-family: var(--font-ui);
   --el-font-size-base: var(--type-body);
   --el-bg-color: var(--surface);
@@ -31,13 +33,14 @@
 }
 .el-button { font-weight: 550; }
 html.dark .el-button--primary:not(.is-link, .is-text, .is-plain) { --el-button-text-color: #142222; --el-button-hover-text-color: #142222; }
-.el-table { --el-table-header-bg-color: var(--canvas); --el-table-header-text-color: var(--muted); --el-table-row-hover-bg-color: var(--soft); font-size: 13px; }
-.el-table th.el-table__cell { font-size: var(--type-small); font-weight: 550; }
-.el-table .el-table__cell { padding-block: var(--s2); }
+.el-table { --el-table-header-bg-color: var(--canvas); --el-table-current-row-bg-color: var(--nav-selected); --el-table-header-text-color: var(--muted); --el-table-row-hover-bg-color: var(--soft); font-size: 13px; }
+.el-table th.el-table__cell { font-size: var(--type-small); font-weight: 550; height: var(--table-header-height); }
+.el-table .el-table__cell { padding-block: 6px; }
+.el-table td.el-table__cell { height: var(--table-row-height); }
 .el-table .cell { line-height: 21px; }
 .el-dialog, .el-drawer { --el-dialog-border-radius: var(--radius-panel); }
 .el-dialog .el-dialog__title { font-size: 17px; font-weight: 620; }
-.el-tag { --el-tag-border-radius: 5px; }
+.el-tag { --el-tag-border-radius: var(--radius-control); }
 .el-progress-bar__outer { background: var(--soft); }
 .el-progress-bar__inner { background-color: var(--accent); }
 .el-skeleton { --el-skeleton-color: var(--soft); }

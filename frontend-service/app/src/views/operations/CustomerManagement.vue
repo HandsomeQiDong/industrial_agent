@@ -1,10 +1,11 @@
 <script setup>
 import { nextTick, ref, watch } from 'vue'
-import { Plus, Refresh, Search } from '@element-plus/icons-vue'
+import { Refresh, Search } from '@element-plus/icons-vue'
 import axios from 'axios'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import '../../assets/styles/sales-workspace.css'
+import AddRecordRow from '../../components/common/AddRecordRow.vue'
 import RequestState from '../../components/RequestState.vue'
 import CustomerEditor from '../../components/CustomerEditor.vue'
 import { customerGroups, customerStatuses } from '../../config/customers.js'
@@ -61,16 +62,13 @@ function statusTone(status) {
 <template>
   <div class="crm-workspace">
     <header class="crm-heading">
-      <div><h1>客户管理</h1><p>维护客户资料、联系人与商务信息</p></div>
+      <div><h1>客户管理</h1></div>
       <el-button :icon="Refresh" :loading="loading" @click="refresh()">刷新</el-button>
     </header>
     <CustomerEditor v-if="editorOpen" :customer="editing" @close="editorOpen = false" @saved="saved" />
     <div class="crm-layout" :class="{'with-selection': customerId}">
       <section ref="registerPanel" class="crm-register" aria-label="客户档案">
-        <div class="crm-register-heading">
-          <h2>客户档案</h2>
-          <span v-if="data" class="crm-result-count" role="status">{{ keyword || category ? '筛选结果' : '共' }} <b>{{ data.total }}</b> 位客户</span>
-        </div>
+
         <div class="crm-filters">
           <div class="crm-search-field">
             <label for="crm-search">搜索客户</label>
@@ -83,6 +81,7 @@ function statusTone(status) {
             </el-select>
           </div>
           <el-button v-if="keyword || category" text @click="router.replace({query:{...route.query,keyword:undefined,category:undefined}})">清除筛选</el-button>
+        <span v-if="data" class="crm-result-count" role="status">{{ keyword || category ? '筛选结果' : '共' }} <b>{{ data.total }}</b> 位客户</span>
         </div>
         <RequestState :loading="loading" :error="error" :has-data="Boolean(data)" @retry="refresh()">
           <el-table :data="data?.items" row-key="customer_id" :row-class-name="({row}) => row.customer_id === customerId ? 'crm-row-selected' : ''"
@@ -112,13 +111,10 @@ function statusTone(status) {
             </template>
           </el-table>
         </RequestState>
+        <AddRecordRow label="新增客户" @create="edit()" />
         <div class="crm-register-footer">
           <p class="crm-table-hint">左右滑动表格，查看完整资料与操作</p>
-          <el-tooltip content="点击新增客户" placement="top" effect="light" :trigger-keys="[]">
-            <button type="button" class="inline-create-customer" aria-label="新增客户" @click="edit()">
-              <el-icon aria-hidden="true"><Plus /></el-icon> 新增客户
-            </button>
-          </el-tooltip>
+
           <el-pagination v-if="data && data.total > data.page_size" layout="prev, pager, next"
             :current-page="data.page" :page-size="data.page_size" :total="data.total" @current-change="refresh" />
         </div>

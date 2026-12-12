@@ -1,12 +1,13 @@
 <script setup>
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { Plus, Refresh, Search } from '@element-plus/icons-vue'
+import { Refresh, Search } from '@element-plus/icons-vue'
 import axios from 'axios'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRegister } from '../../composables/useRegister.js'
 import { usePageQuery } from '../../composables/usePageQuery.js'
 import { useRoute, useRouter } from 'vue-router'
 import '../../assets/styles/sales-workspace.css'
+import AddRecordRow from '../../components/common/AddRecordRow.vue'
 import RequestState from '../../components/RequestState.vue'
 import QuotationEditor from '../../components/QuotationEditor.vue'
 import { printQuotation } from '../../utils/quotation.js'
@@ -113,11 +114,11 @@ function showHistory() {
 </script>
 <template>
   <div class="crm-workspace quotations-workspace">
-  <header class="crm-heading"><div><h1>产品报价</h1><p>维护产品报价，跟进版本、客户反馈与转单</p></div><el-button :icon="Refresh" :loading="loading" @click="refresh()">刷新</el-button></header>
+  <header class="crm-heading"><div><h1>产品报价</h1></div><el-button :icon="Refresh" :loading="loading" @click="refresh()">刷新</el-button></header>
   <QuotationEditor v-if="editorOpen" :quote="editing" @close="editorOpen=false" @saved="saved" />
   <div class="crm-layout">
   <section class="crm-register" aria-label="报价档案">
-    <div class="crm-register-heading"><h2>报价档案</h2><span v-if="data" class="crm-result-count" role="status">{{ keyword||category||customer||owner||dateFrom||dateTo ? '筛选结果' : '共' }} <b>{{data.total}}</b> 条报价版本</span></div>
+
     <div class="crm-filters quote-filters">
       <div class="crm-search-field"><label for="quote-search">搜索报价</label><el-input id="quote-search" v-model="keyword" :prefix-icon="Search" clearable placeholder="单号、客户或主题" aria-label="搜索报价" /></div>
       <div class="crm-status-field"><label for="quote-status">报价状态</label><el-select id="quote-status" v-model="category" clearable placeholder="全部状态" aria-label="报价状态"><el-option v-for="s in statuses" :key="s" :value="s" /></el-select></div>
@@ -128,7 +129,8 @@ function showHistory() {
       <div class="quote-date-field"><label for="quote-date-from">报价起日</label><input id="quote-date-from" v-model="dateFrom" type="date" /></div>
       <div class="quote-date-field"><label for="quote-date-to">报价止日</label><input id="quote-date-to" v-model="dateTo" type="date" /></div>
       <el-button v-if="keyword||category||customer||owner||dateFrom||dateTo" text @click="clearFilters">清除筛选</el-button>
-    </div>
+    <span v-if="data" class="crm-result-count" role="status">{{ keyword||category||customer||owner||dateFrom||dateTo ? '筛选结果' : '共' }} <b>{{data.total}}</b> 条报价版本</span>
+        </div>
     <RequestState :loading="loading" :error="error" :has-data="Boolean(data)" @retry="refresh()">
       <el-table :data="data?.items" row-key="quotation_id" :row-class-name="({row}) => row.quotation_id === selectedId ? 'crm-row-selected' : ''" @row-click="q=>selectedId=q.quotation_id">
         <el-table-column label="报价单 / 主题" min-width="240"><template #default="{row}">
@@ -144,12 +146,9 @@ function showHistory() {
         <template #empty><div class="crm-empty"><h3>{{ keyword||category||customer||owner||dateFrom||dateTo ? '没有找到匹配的报价' : '还没有产品报价' }}</h3><p>{{ keyword||category||customer||owner||dateFrom||dateTo ? '试试其他关键词，或清除筛选条件。' : '从下方新建报价，开始维护报价与产品明细。' }}</p></div></template>
       </el-table>
     </RequestState>
-    <div class="crm-register-footer"><p class="crm-table-hint">左右滑动表格，查看完整报价资料</p>
-    <el-tooltip content="点击新建报价" placement="top" effect="light" :trigger-keys="[]">
-      <button type="button" class="inline-create-record" aria-label="新建报价" @click="edit()">
-        <el-icon aria-hidden="true"><Plus /></el-icon> 新建报价
-      </button>
-    </el-tooltip>
+    <AddRecordRow label="新建报价" @create="edit()" />
+        <div class="crm-register-footer"><p class="crm-table-hint">左右滑动表格，查看完整报价资料</p>
+
     <el-pagination v-if="data && data.total>data.page_size" layout="prev,pager,next" :current-page="data.page" :page-size="data.page_size" :total="data.total" @current-change="refresh" />
     </div>
   </section>

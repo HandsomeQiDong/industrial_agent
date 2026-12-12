@@ -1,16 +1,16 @@
 * { box-sizing: border-box; }
-html { font: var(--type-body)/1.5 var(--font-ui); color: var(--text); background: var(--canvas); font-variant-numeric: tabular-nums; }
+html { font: var(--type-body)/1.5 var(--font-ui); color: var(--text); background: var(--surface); font-variant-numeric: tabular-nums; }
 body { margin: 0; }
 button { font: inherit; cursor: pointer; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 h1, h2, h3, p { margin: 0 0 var(--s3); }
-h1 { font-size: var(--type-title); letter-spacing: -.035em; font-weight: 650; }
+h1 { font-size: var(--type-title); letter-spacing: -.01em; font-weight: 650; }
 h2 { font-size: 16px; font-weight: 620; }
 h3 { font-size: 14px; font-weight: 600; }
 p, li { line-height: 1.65; }
 small, .muted { color: var(--muted); font-size: var(--type-small); }
 time, .object-id { font: 12px/1.5 var(--font-mono); font-variant-numeric: tabular-nums; }
-.panel { background: var(--surface); border: 1px solid var(--edge); border-radius: var(--radius-panel); padding: var(--s5); margin-bottom: var(--s4); min-width: 0; }
+.panel { background: var(--surface); border: 0; border-top: 1px solid var(--edge); border-radius: 0; padding: var(--s4) 0; margin-bottom: var(--s4); min-width: 0; }
 .actions, .toolbar, .view-heading, .filter-row, .ask-form { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
 .toolbar, .view-heading { justify-content: space-between; margin-bottom: var(--s4); }
 .toolbar :is(h1,h2,h3), .view-heading h1 { margin: 0; }
@@ -26,9 +26,17 @@ time, .object-id { font: 12px/1.5 var(--font-mono); font-variant-numeric: tabula
 .filter-row > .el-select { width: min(176px, 100%); }
 .filter-row .result-count { margin-left: auto; }
 .details-link { display: inline-block; margin-top: var(--s4); }
-.detail-block { border-top: 2px solid var(--accent); }
+.detail-block { border-top: 1px solid var(--edge); }
 .empty-state { display: grid; justify-items: center; align-content: center; gap: var(--s3); min-height: 200px; text-align: center; color: var(--muted); }
 .empty-state .el-icon { font-size: 24px; }
 @media (prefers-reduced-motion: reduce) {
   .platform *, .el-overlay * { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
+}
+
+::selection { color:var(--text); background:var(--nav-selected); }
+input, textarea { caret-color:var(--accent); }
+* { scrollbar-color:var(--edge) transparent; }
+.request-loading { padding:var(--s4) 0; }
+@media (pointer:coarse) {
+  :root { --control-height:40px; --table-row-height:44px; }
 }

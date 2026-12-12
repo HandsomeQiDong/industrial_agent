@@ -4,6 +4,7 @@ import axios from 'axios'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Download } from '@element-plus/icons-vue'
 import { useResource } from '../composables/useResource.js'
+import { quantityText as number } from '../utils/display.js'
 import RequestState from './RequestState.vue'
 import BomOrderLink from './BomOrderLink.vue'
 const props=defineProps({bom:Object})
@@ -22,7 +23,6 @@ const tree=computed(()=>{
   for(const row of map.values()){const parent=map.get(row.parent_line_id);if(parent)parent.children.push(row);else roots.push(row)}
   return roots
 })
-const number=value=>String(value ?? '').replace(/(\.\d*?[1-9])0+$|\.0+$/,'$1')
 const time=value=>value?new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}):'—'
 function csv(){
   const summary=tab.value==='summary'
@@ -108,7 +108,7 @@ async function linked(){linking.value=false;await refresh(1);ElMessage.success('
             <el-table-column label="订单号" min-width="170"><template #default="{row}"><router-link :to="{name:'sales.orders',query:{order:row.order_id}}">{{row.order_id}}</router-link></template></el-table-column>
             <el-table-column prop="customer" label="客户" min-width="160" />
             <el-table-column label="产品 / 规格" min-width="160"><template #default="{row}">{{row.product}} {{row.product_model}}</template></el-table-column>
-            <el-table-column label="数量" min-width="100"><template #default="{row}">{{row.quantity}} {{row.unit}}</template></el-table-column>
+            <el-table-column label="数量" min-width="100" align="right"><template #default="{row}">{{number(row.quantity)}} {{row.unit}}</template></el-table-column>
             <el-table-column prop="status" label="状态" width="100" />
             <el-table-column label="操作" width="110"><template #default="{row}"><el-button v-if="!['已交付','已取消'].includes(row.status)" link :disabled="busy" @click="unlink(row)">解除关联</el-button><span v-else class="bom-note">关联已锁定</span></template></el-table-column>
           </el-table>
@@ -120,8 +120,8 @@ async function linked(){linking.value=false;await refresh(1);ElMessage.success('
   </div>
 </template>
 <style scoped>
-.bom-facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px;margin:0 0 20px}.bom-facts dt{color:var(--muted);font-size:12px;margin-bottom:7px}.bom-facts dd{margin:0;overflow-wrap:anywhere}.bom-facts small{display:block;color:var(--muted);margin-top:4px}.bom-remark{white-space:pre-wrap;color:var(--muted)}
-.bom-calculation{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0 16px}.bom-calculation input{width:150px;min-width:0;min-height:40px;border:1px solid var(--edge);background:var(--surface);color:var(--text);border-radius:6px;padding:0 10px;font:inherit}.bom-note{font-size:13px;line-height:1.7;color:var(--muted);margin:12px 0}.bom-orders-toolbar{display:flex;gap:16px;align-items:center;justify-content:space-between;margin-bottom:12px}.bom-orders-toolbar .bom-note{margin:0}.el-pagination{margin-top:16px}
+.bom-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:12px 20px;margin:0 0 12px}.bom-facts dt{color:var(--muted);font-size:12px;margin-bottom:4px}.bom-facts dd{margin:0;overflow-wrap:anywhere}.bom-facts small{display:block;color:var(--muted);margin-top:4px}.bom-remark{white-space:pre-wrap;color:var(--muted)}
+.bom-calculation{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0 12px}.bom-calculation input{width:150px;min-width:0;min-height:var(--control-height);border:1px solid var(--edge);background:var(--surface);color:var(--text);border-radius:var(--radius-control);padding:0 10px;font:inherit}.bom-note{font-size:12px;line-height:1.6;color:var(--muted);margin:12px 0}.bom-orders-toolbar{display:flex;gap:16px;align-items:center;justify-content:space-between;margin-bottom:12px}.bom-orders-toolbar .bom-note{margin:0}.el-pagination{margin-top:16px}
 @media(max-width:900px){.bom-facts{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:540px){.bom-facts{grid-template-columns:1fr}.bom-orders-toolbar{align-items:flex-start;flex-direction:column}.bom-calculation input{width:120px}}
 </style>
 

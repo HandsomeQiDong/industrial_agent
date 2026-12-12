@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
-import { Plus, Refresh, Search } from '@element-plus/icons-vue'
+import { Refresh, Search } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import axios from 'axios'
 import { useRouter } from 'vue-router'
@@ -8,6 +8,11 @@ import '../../assets/styles/sales-workspace.css'
 import { useRegister } from '../../composables/useRegister.js'
 import { usePageQuery } from '../../composables/usePageQuery.js'
 import RequestState from '../../components/RequestState.vue'
+import PageHeading from '../../components/common/PageHeading.vue'
+import AddRecordRow from '../../components/common/AddRecordRow.vue'
+import SplitPane from '../../components/common/SplitPane.vue'
+import StatusLabel from '../../components/common/StatusLabel.vue'
+import { quantityText } from '../../utils/display.js'
 import BomEditor from '../../components/BomEditor.vue'
 import BomWorkspace from '../../components/BomWorkspace.vue'
 const router=useRouter()
@@ -16,10 +21,10 @@ const {data,loading,error,refresh}=useRegister('/api/boms',()=>({keyword:keyword
 const detail=computed(()=>data.value?.selected)
 const editorOpen=ref(false),editing=ref(null),busy=ref(false),detailPanel=ref(null)
 let revealed=''
-watch([selectedId,detail],async([id,bom])=>{if(!id){revealed='';return}if(bom?.bom_id!==id||revealed===id)return;await nextTick();if(selectedId.value===id){detailPanel.value?.scrollIntoView({block:'start'});revealed=id}},{immediate:true})
+watch([selectedId,detail],async([id,bom])=>{if(!id){revealed='';return}if(bom?.bom_id!==id||revealed===id)return;await nextTick();if(selectedId.value===id){detailPanel.value?.scrollIntoView({block:'nearest',inline:'nearest'});revealed=id}},{immediate:true})
 function edit(bom=null){editing.value=bom;editorOpen.value=true}
 async function saved(id){editorOpen.value=false;if(selectedId.value===id)await refresh();else selectedId.value=id;ElMessage.success('BOM草稿已保存')}
-function tone(status){return {'草稿':'info','已审核':'warning','已启用':'success','已停用':'info'}[status] || 'info'}
+function tone(status){return {'草稿':'neutral','已审核':'warning','已启用':'success','已停用':'neutral'}[status] || 'info'}
 const actions=computed(()=>{
   if(!detail.value)return []
   const state=detail.value.status
@@ -55,15 +60,17 @@ async function remove(){
 </script>
 <template>
   <div class="crm-workspace product-bom-workspace">
-    <header class="crm-heading"><div><h1>产品 BOM</h1><p>维护产品物料组成，按版本审核启用并展开用料需求</p></div><el-button :icon="Refresh" :loading="loading" @click="refresh()">刷新</el-button></header>
+    <PageHeading title="产品 BOM" />
     <BomEditor v-if="editorOpen" :bom="editing" @close="editorOpen=false" @saved="saved" />
-    <div class="bom-register-layout">
+    <SplitPane :active="Boolean(selectedId)">
       <section class="crm-register" aria-label="BOM档案">
-        <div class="crm-register-heading"><h2>BOM档案</h2><span v-if="data" class="crm-result-count" role="status">共 <b>{{data.total}}</b> 个版本</span></div>
-        <div class="crm-filters">
-          <div class="crm-search-field"><label for="bom-search">搜索 BOM</label><el-input id="bom-search" v-model="keyword" :prefix-icon="Search" clearable placeholder="BOM编号、物料编码、名称或规格" aria-label="搜索BOM" /></div>
+
+        <div class="crm-filters bom-toolbar">
+          <div class="crm-search-field"><label for="bom-search">搜索 BOM</label><el-input id="bom-search" v-model="keyword" :prefix-icon="Search" clearable placeholder="编号、物料编码、名称或规格" aria-label="搜索BOM" /></div>
           <div class="crm-status-field"><label for="bom-status">单据状态</label><el-select id="bom-status" v-model="category" clearable placeholder="全部状态" aria-label="BOM状态"><el-option v-for="state in ['草稿','已审核','已启用','已停用']" :key="state" :value="state" /></el-select></div>
           <el-button v-if="keyword||category||customer" text @click="router.replace({query:{bom:selectedId || undefined}})">清除筛选</el-button>
+          <span v-if="data" class="crm-result-count" role="status">{{data.total}} 个版本</span>
+          <el-button :icon="Refresh" :loading="loading" aria-label="刷新 BOM" @click="refresh()">刷新</el-button>
         </div>
         <RequestState :loading="loading" :error="error" :has-data="Boolean(data)" @retry="refresh()">
           <el-table :data="data?.items" row-key="bom_id" :row-class-name="({row})=>row.bom_id===selectedId?'crm-row-selected':''" @row-click="row=>selectedId=row.bom_id">
@@ -71,39 +78,43 @@ async function remove(){
             <el-table-column label="BOM编号 / 版本" min-width="155"><template #default="{row}"><el-button link type="primary" class="crm-record-link" @click.stop="selectedId=row.bom_id">{{row.bom_code}}</el-button><span class="crm-secondary">V{{row.revision}}</span></template></el-table-column>
             <el-table-column label="母件 / 物料编码" min-width="175"><template #default="{row}"><span>{{row.product_name}}</span><span class="crm-secondary">{{row.product_code}}</span></template></el-table-column>
             <el-table-column prop="product_model" label="规格型号" min-width="120" />
-            <el-table-column label="状态" min-width="110"><template #default="{row}"><el-tag :type="tone(row.status)">{{row.status}}</el-tag><span v-if="!row.in_effect" class="crm-secondary">有效期外</span></template></el-table-column>
-            <el-table-column label="基准产量" min-width="110"><template #default="{row}">{{row.base_quantity}} {{row.unit}}</template></el-table-column>
-            <el-table-column prop="line_count" label="子项行数" width="95" />
+            <el-table-column label="状态" min-width="110"><template #default="{row}"><StatusLabel :tone="tone(row.status)">{{row.status}}</StatusLabel><span v-if="!row.in_effect" class="crm-secondary">有效期外</span></template></el-table-column>
+            <el-table-column label="基准产量" min-width="110" align="right"><template #default="{row}">{{quantityText(row.base_quantity)}} {{row.unit}}</template></el-table-column>
+            <el-table-column prop="line_count" label="子项行数" width="95" align="right" />
             <el-table-column label="适用客户" min-width="140"><template #default="{row}">{{row.customer_name || '通用'}}</template></el-table-column>
           </el-table>
         </RequestState>
-        <div class="crm-register-footer"><el-tooltip content="点击新增产品BOM"><button type="button" class="inline-create-record" aria-label="新增产品BOM" @click="edit()"><el-icon><Plus /></el-icon> 新增 BOM</button></el-tooltip><el-pagination v-if="data?.total>data?.page_size" :total="data.total" :page-size="data.page_size" :current-page="data.page" layout="prev,pager,next" @current-change="refresh" /></div>
+        <AddRecordRow label="新增 BOM" @create="edit()" /><div class="crm-register-footer"><el-pagination v-if="data?.total>data?.page_size" :total="data.total" :page-size="data.page_size" :current-page="data.page" layout="prev,pager,next" @current-change="refresh" /></div>
       </section>
-      <section v-if="selectedId" ref="detailPanel" class="crm-detail bom-detail" aria-label="BOM详情">
-        <div class="crm-detail-toolbar"><h2>BOM详情</h2><el-button text @click="selectedId=''">收起</el-button></div>
+      <template #detail><section v-if="selectedId" ref="detailPanel" class="crm-detail bom-detail" aria-label="BOM详情">
+        <div class="crm-detail-toolbar"><h2>{{detail ? detail.bom_code + ' / V' + detail.revision : 'BOM详情'}}</h2><StatusLabel v-if="detail" :tone="tone(detail.status)">{{detail.status}}</StatusLabel><el-button text @click="selectedId=''">收起</el-button></div>
         <template v-if="detail">
-          <div class="bom-identity"><div><h3>{{detail.bom_code}} / V{{detail.revision}}</h3><p>{{detail.product_code}} · {{detail.product_name}} {{detail.product_model}}</p></div><el-tag :type="tone(detail.status)">{{detail.status}}</el-tag></div>
-          <div class="bom-actions"><el-button v-if="detail.status==='草稿'" :disabled="busy || loading || Boolean(error)" @click="edit(detail)">编辑草稿</el-button><el-button v-for="[action,label] in actions" :key="action" :type="action==='approve'||action==='activate'?'primary':undefined" :disabled="busy || loading || Boolean(error)" @click="act(action,label)">{{label}}</el-button><el-button :disabled="busy || loading || Boolean(error)" @click="act('copy','复制')">复制为新 BOM</el-button><el-button v-if="detail.status==='草稿'" type="danger" plain :disabled="busy || loading || Boolean(error)" @click="remove">删除草稿</el-button></div>
+          <p class="bom-identity">{{detail.product_code}} · {{detail.product_name}} {{detail.product_model}}</p>
+          <div class="bom-actions" role="group" aria-label="BOM操作"><el-button v-if="detail.status==='草稿'" :disabled="busy || loading || Boolean(error)" @click="edit(detail)">编辑草稿</el-button><el-button v-for="[action,label] in actions" :key="action" :type="action==='approve'||action==='activate'?'primary':undefined" :disabled="busy || loading || Boolean(error)" @click="act(action,label)">{{label}}</el-button><el-button :disabled="busy || loading || Boolean(error)" @click="act('copy','复制')">复制为新 BOM</el-button><el-button v-if="detail.status==='草稿'" type="danger" plain :disabled="busy || loading || Boolean(error)" @click="remove">删除草稿</el-button></div>
           <BomWorkspace :key="detail.bom_id" :bom="detail" />
         </template>
         <el-skeleton v-else-if="loading" :rows="4" animated />
         <el-alert v-else-if="error" :title="error" type="error" :closable="false" />
         <el-empty v-else description="未找到该BOM" />
-      </section>
-    </div>
+      </section></template>
+    </SplitPane>
   </div>
 </template>
 <style scoped>
-.bom-register-layout { display:grid; gap:24px; min-width:0; }
-.bom-detail { min-width:0; }
-.bom-identity { display:flex; justify-content:space-between; align-items:start; gap:12px; margin:20px 0 12px; }
-.bom-identity h3 { font-size:18px; margin:0 0 8px; }
-.bom-identity p { margin:0; color:var(--muted); }
-.bom-actions { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:20px; }
+.bom-detail { min-width:0; padding:0; border:0; }
+.bom-detail .crm-detail-toolbar { justify-content:flex-start; flex-wrap:wrap; gap:var(--s2); min-height:var(--control-height); margin-bottom:var(--s2); }
+.crm-detail-toolbar h2 { overflow-wrap:anywhere; }
+.crm-detail-toolbar .el-button { margin-left:auto; }
+.bom-toolbar { align-items:center; gap:var(--s2); border-bottom:1px solid var(--edge); }
+.bom-toolbar label { margin:0; white-space:nowrap; }
+.bom-toolbar .crm-search-field { flex:1 1 220px; width:auto; }
+.bom-toolbar .crm-status-field { flex:0 1 150px; }
+.bom-toolbar :is(.crm-search-field,.crm-status-field) { display:flex; align-items:center; gap:var(--s2); }
+.bom-toolbar .el-select { min-width:105px; }
+.bom-identity { margin:0 0 var(--s3); color:var(--muted); overflow-wrap:anywhere; }
+.bom-actions { display:flex; flex-wrap:wrap; gap:var(--s2); padding-bottom:var(--s3); border-bottom:1px solid var(--edge); margin-bottom:var(--s3); }
 .bom-actions :deep(.el-button+.el-button) { margin-left:0; }
-.bom-empty { padding:32px 20px; text-align:center; color:var(--muted); }
-.bom-empty strong { color:var(--text); font-size:15px; }
-.inline-create-record { display:flex; align-items:center; justify-content:center; gap:8px; width:100%; min-height:44px; border:1px dashed var(--edge); border-radius:6px; background:var(--surface); color:var(--accent); font:inherit; font-weight:600; cursor:pointer; }
-.inline-create-record:hover { background:var(--soft); }
+.bom-empty { padding:24px 16px; text-align:center; color:var(--muted); }
+.bom-empty strong { color:var(--text); font-size:14px; }
+.bom-empty p { margin:var(--s2) 0 0; }
 </style>
-
