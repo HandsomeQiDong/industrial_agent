@@ -23,16 +23,16 @@ export const modules = [
   ]),
   section('planning', '计划管理', 'Calendar', [
     ['plans', '生产计划', 'productionPlans'],
-    ['work-orders', '生产工单', 'records'],
+    ['work-orders', '生产工单', 'workOrders'],
     ['capacity', '产能分析'],
     ['materials', '物料需求计划'],
     ['scheduling', '智能排程']
   ]),
   section('production', '生产管理', 'OfficeBuilding', [
-    ['tasks', '生产任务', 'records'],
-    ['progress', '生产进度', 'records'],
+    ['tasks', '生产任务', 'workOrders'],
+    ['progress', '生产进度', 'productionPlans'],
     ['transfers', '工序流转'],
-    ['reporting', '生产报工'],
+    ['reporting', '生产报工', 'workOrders'],
     ['workshops', '车间管理'],
     ['trace', '生产记录及照片追溯']
   ]),

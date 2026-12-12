@@ -31,6 +31,7 @@ import uvicorn
 from product_bom import BomForm, register_bom_routes
 from notifications import register_notification_routes
 from production_plan import PlanForm, register_plan_routes
+from production_execution import WorkOrderForm, ReportForm, register_execution_routes
 
 # 加载当前文件所在目录下的环境变量配置文件
 load_dotenv(Path(__file__).resolve().parent / ".env")
@@ -985,9 +986,9 @@ def validate_table_values(schema, table, values, current=None):
     validated, not blindly copied over stored data. All public aliases resolve to the
     same PostgreSQL table triggers, including direct SQL clients.
     """
-    if schema != 'public' or table not in ('orders', 'customers', 'quotations', 'quotation_items', 'product_boms', 'production_plans'):
+    if schema != 'public' or table not in ('orders', 'customers', 'quotations', 'quotation_items', 'product_boms', 'production_plans', 'production_work_orders', 'production_reports'):
         return values
-    models = {'orders': OrderForm if current is not None else CreateOrder, 'customers': CustomerForm, 'quotation_items': QuoteItem, 'quotations': QuoteHeader, 'product_boms': BomForm, 'production_plans': PlanForm}
+    models = {'orders': OrderForm if current is not None else CreateOrder, 'customers': CustomerForm, 'quotation_items': QuoteItem, 'quotations': QuoteHeader, 'product_boms': BomForm, 'production_plans': PlanForm, 'production_work_orders':WorkOrderForm, 'production_reports':ReportForm}
     model = models[table]
     combined = {**(current or {}), **values}
     fields = {key: value for key, value in combined.items() if key in model.model_fields}
@@ -1225,6 +1226,7 @@ async def latest_production_events(request: Request) -> JSONResponse:
 register_bom_routes(mcp, get_connection, register_response)
 register_notification_routes(mcp, get_connection)
 register_plan_routes(mcp, get_connection, register_response)
+register_execution_routes(mcp, get_connection, register_response)
 
 
 def create_app():

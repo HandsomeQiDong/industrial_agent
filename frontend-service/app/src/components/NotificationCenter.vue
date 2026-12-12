@@ -42,7 +42,7 @@ async function readAll(){
   try{await axios.post('/api/notifications/read',{category:category.value});await refresh()}
   catch(cause){writeError.value=cause.response?.data?.error || '已读状态保存失败，请重试'}finally{busy.value=false}
 }
-const targets={'sales.orders':'order','sales.quotes':'quote','events.feed':'event','process.bom':'bom'}
+const targets={'sales.orders':'order','sales.quotes':'quote','events.feed':'event','process.bom':'bom','planning.plans':'plan','planning.work-orders':'workOrder'}
 async function go(){
   const row=selected.value
   if(!targets[row?.page_name]||!row.record_id)return

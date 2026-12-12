@@ -91,6 +91,7 @@ function selectEvent(id) {
         <el-descriptions-item label="接收时间">{{ time(detail.received_at) }}</el-descriptions-item>
         <el-descriptions-item label="事件数据"><pre class="event-payload">{{ JSON.stringify(detail.payload, null, 2) }}</pre></el-descriptions-item>
         <el-descriptions-item label="关联订单"><router-link v-if="detail.order_id" :to="{name:'sales.orders',query:{order:detail.order_id}}">{{ detail.order_id }}</router-link><span v-else>—</span></el-descriptions-item>
+        <el-descriptions-item v-if="detail.source==='production-execution'&&detail.work_order_id" label="关联工单"><router-link :to="{name:'planning.work-orders',query:{workOrder:detail.work_order_id}}">打开生产工单</router-link></el-descriptions-item>
       </el-descriptions>
       <h3>关联附件（{{ detail.files.length }}）</h3>
       <p v-if="!detail.files.length">暂无附件</p>

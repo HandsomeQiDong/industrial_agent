@@ -3,5 +3,5 @@ WORKDIR /workspace
 COPY requirements.txt .
 ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
 RUN pip install --no-cache-dir -r requirements.txt
-COPY server.py product_bom.py notifications.py production_plan.py ./
+COPY server.py product_bom.py notifications.py production_plan.py production_execution.py ./
 COPY releases/ ./releases/

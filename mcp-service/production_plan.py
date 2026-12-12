@@ -40,7 +40,7 @@ class PlanKey(BaseModel):
     version:str=Field(pattern=r'^[0-9]+$')
 class PlanEdit(PlanForm,PlanKey):pass
 class PlanAction(PlanKey):
-    action:Literal['confirm','revoke','cancel','close']
+    action:Literal['confirm','revoke','cancel','close','reopen']
     reason:str=Field(default='',max_length=2000)
 
 RESERVED="(SELECT COALESCE(sum(q.quantity),0) FROM public.production_plans q WHERE q.order_id=o.order_id AND q.status IN ('已确认','已关闭'))"
@@ -51,7 +51,8 @@ COLUMNS="""p.plan_id,p.plan_number,p.order_id,p.bom_id,p.owner_id,p.owner_name,p
  (p.finish_date>o.due_date) AS delivery_risk,
  (p.status='已确认' AND p.finish_date<(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date) AS overdue"""
 COLUMNS+=','+RESERVED+' AS reserved_quantity'
-SOURCE='public.production_plans p JOIN public.orders o ON o.order_id=p.order_id LEFT JOIN public.product_boms b ON b.bom_id=p.bom_id'
+COLUMNS+=',ex.good_quantity,ex.scrap_quantity,ex.minutes,ex.pending_quantity,ex.work_order_count,ex.open_count,ex.completion_percent,ex.execution_status'
+SOURCE='public.production_plans p JOIN public.orders o ON o.order_id=p.order_id LEFT JOIN public.product_boms b ON b.bom_id=p.bom_id JOIN public.plan_execution ex ON ex.plan_id=p.plan_id'
 
 def register_plan_routes(mcp,get_connection,register_response):
     @mcp.custom_route('/api/production-plans',methods=['GET'])
@@ -102,7 +103,8 @@ def register_plan_routes(mcp,get_connection,register_response):
                     assignments=sql.SQL(',').join(sql.SQL('{}=%s').format(sql.Identifier(k)) for k in values)
                     conn.execute(sql.SQL('UPDATE public.production_plans SET {} WHERE plan_id=%s').format(assignments),[*values.values(),body.plan_id])
                 else:
-                    status={'confirm':'已确认','revoke':'草稿','cancel':'已取消','close':'已关闭'}[body.action]
+                    status={'confirm':'已确认','revoke':'草稿','cancel':'已取消','close':'已关闭','reopen':'已确认'}[body.action]
+                    if body.action=='reopen' and current['status']!='已关闭':raise ValueError('仅已关闭计划可重新打开')
                     if current['status']==status:raise ValueError('该操作已完成，请刷新')
                     conn.execute('UPDATE public.production_plans SET status=%s,change_reason=%s WHERE plan_id=%s',(status,body.reason,body.plan_id))
             return str(body.plan_id)

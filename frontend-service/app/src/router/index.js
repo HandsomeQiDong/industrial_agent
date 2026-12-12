@@ -11,6 +11,7 @@ const views = {
   quotations: () => import('../views/operations/Quotations.vue'),
   boms: () => import('../views/process/ProductBoms.vue'),
   productionPlans: () => import('../views/planning/ProductionPlans.vue'),
+  workOrders: () => import('../views/production/WorkOrders.vue'),
   events: () => import('../views/events/EventCenter.vue'),
   special: () => import('../views/equipment/EquipmentWorkspace.vue'),
   agent: () => import('../views/agent/AgentCenter.vue'),

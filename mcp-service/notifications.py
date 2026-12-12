@@ -22,7 +22,7 @@ class Publication(BaseModel):
     title: str=Field(min_length=1,max_length=120)
     body: str=Field(min_length=1,max_length=20000)
     recipient: str | None=Field(default=None,min_length=1,max_length=100)
-    page_name: Literal['sales.orders','sales.quotes','events.feed','process.bom'] | None=None
+    page_name: Literal['sales.orders','sales.quotes','events.feed','process.bom','planning.plans','planning.work-orders'] | None=None
     record_id: str | None=Field(default=None,min_length=1,max_length=100)
 
     @model_validator(mode='after')
