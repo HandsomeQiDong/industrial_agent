@@ -9,6 +9,7 @@ const views = {
   salesOrders: () => import('../views/operations/SalesOrders.vue'),
   customers: () => import('../views/operations/CustomerManagement.vue'),
   quotations: () => import('../views/operations/Quotations.vue'),
+  boms: () => import('../views/process/ProductBoms.vue'),
   events: () => import('../views/events/EventCenter.vue'),
   special: () => import('../views/equipment/EquipmentWorkspace.vue'),
   agent: () => import('../views/agent/AgentCenter.vue'),

@@ -26,6 +26,7 @@ services:
       - ./migrations/007_order_workspace.sql:/docker-entrypoint-initdb.d/06-order-workspace.sql:ro
       - ./migrations/008_business_integrity.sql:/docker-entrypoint-initdb.d/07-business-integrity.sql:ro
       - ./migrations/009_order_numbers.sql:/docker-entrypoint-initdb.d/08-order-numbers.sql:ro
+      - ./migrations/010_product_boms.sql:/docker-entrypoint-initdb.d/09-product-boms.sql:ro
 
     networks:
       - delivery-network

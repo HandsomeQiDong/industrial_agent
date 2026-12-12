@@ -8,7 +8,28 @@ delivery-ai/
 
 ## 通用数据库服务
 
-`mcp-service/server.py` 是单文件服务入口，向 DSH 提供 MCP 工具，也向应用提供按 schema 和表名调用的 HTTP 接口。工作台业务接口使用用户登录会话。
+`mcp-service/server.py` 是服务入口，向 DSH 提供 MCP 工具，也向应用提供按 schema 和表名调用的 HTTP 接口；BOM 业务实现在 `product_bom.py`。工作台业务接口使用用户登录会话。
+
+## 产品 BOM（迁移 010）
+
+工艺管理的产品 BOM 使用“母件资料＋子件明细”的单据方式，参考 [Odoo 的 BOM 配置](https://www.odoo.com/documentation/19.0/applications/inventory_and_mrp/manufacturing/basic_setup/bill_configuration.html) 和 [Dynamics 365 的审核、启用与版本规则](https://learn.microsoft.com/en-us/dynamics365/supply-chain/production-control/bill-of-material-bom)。列表支持搜索、状态筛选和分页，表格下方新增；详情提供物料结构、用料汇总、历史版本和关联订单。
+
+仅新增一张 `public.product_boms` 表：一行保存一个 BOM 版本，`components` JSONB 保存该版本的全部子件明细，整单原子保存。`customer_id` 外键关联客户档案，空值表示通用 BOM；`previous_version_id` 关联前版；订单新增 `orders.bom_id` 外键绑定具体版本。相关外键均有索引。现有产品管理仍未接入物料主数据，母件和子件沿用企业物料编码手工登记，不创建虚构产品或示例记录。
+
+使用流程：新增草稿 → 编辑母件及子件 → 审核 → 启用。BOM 编号自动分配；审核后内容冻结，变更须填写原因修订为新草稿，旧版及其订单关联保持不变。复制会生成独立 BOM 编号。只允许删除草稿；停用版本可重新启用。同一母件编码（不区分大小写）、规格和适用客户只允许一个启用版本，须先停用旧版再启用新版；启用及订单新关联均检查北京时间的有效期。当前审核操作沿用平台现有登录权限，不新增岗位审批流。
+
+支持最多 10 层、200 行子件，自制件在审核前须维护下级组成，禁止循环引用。顶层标准用量对应母件基准产量，下级标准用量对应 1 单位上级自制件。生产数量可独立展开：净用量＝上级需求倍数 × 标准用量；含损耗需求＝净用量 ×（1＋损耗率/100）＋固定损耗。固定损耗按每行每批计入，用量逐层向上取整至 6 位小数。汇总只计算末级物料，编码、名称、规格、类型、单位相同时合并，避免自制组件与其下级重复计数。可导出物料结构或汇总 CSV；不包含库存扣减、采购建议、单位换算或成本核算。
+
+关联订单时校验未完成状态、产品名称、规格、单位和适用客户；已交付、已取消订单不可更换或解除 BOM。订单详情可返回关联版本，BOM 可打开销售订单。HTTP 业务接口、通用 MCP CRUD 和直接 SQL 共享数据库生命周期及关联约束；前端编辑保留现有草稿恢复、离开提醒与并发版本校验。
+
+新数据库由 Compose 自动初始化此结构，不插入记录。已有数据库在项目根目录执行一次（须已完成迁移 004–009），随后部署本次代码并重启前后端，保留账号、DSH 配置和现有记录：
+
+```sh
+sudo docker exec -i delivery-postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < data-service/migrations/010_product_boms.sql
+sudo docker restart python-dev node-dev
+```
+
+`product_bom.py` 必须和 `server.py` 一起部署；Dockerfile 已包含该模块，Vite 增加 `/api/boms` 同源代理。迁移文件只执行一次，不应重复执行，也不应为升级删除数据卷。
 
 ## 业务数据一致性与编辑保护（迁移 008）
 

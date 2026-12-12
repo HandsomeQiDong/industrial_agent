@@ -1,13 +1,13 @@
 # 业务规则回归测试
 
-测试覆盖真实 HTTP 会话/CSRF、通用 MCP CRUD、数据库触发器、报价生命周期、转单回滚与防重复、客户历史快照、明细并发版本和明细数量限制。
+测试覆盖真实 HTTP 会话/CSRF、通用 MCP CRUD、数据库触发器、报价生命周期、转单回滚与防重复、客户历史快照、明细并发版本和明细数量限制。BOM 测试另覆盖多层结构、损耗与向上取整、末级汇总、审核冻结、修订复制、启用唯一性、有效期及订单绑定规则。
 
-在独立 PostgreSQL 测试实例创建名称以 `_test` 结尾的数据库，依序执行 `data-service/schema.sql`、角色授权初始化及迁移 004–009。不要复用业务数据库，也不要仅修改业务数据库连接字符串中的名称。测试会写入记录，拒绝连接非 localhost 或不以 `_test` 结尾的地址；不自动删除已有数据。
+在独立 PostgreSQL 测试实例创建名称以 `_test` 结尾的数据库，依序执行 `data-service/schema.sql`、角色授权初始化及迁移 004–010。不要复用业务数据库，也不要仅修改业务数据库连接字符串中的名称。测试会写入记录，拒绝连接非 localhost 或不以 `_test` 结尾的地址；不自动删除已有数据。
 
 ```powershell
 python -m pip install -r mcp-service/requirements.txt pytest httpx
 $env:TEST_DATABASE_URL='postgresql://mcp_writer:<测试密码>@127.0.0.1:<测试端口>/industrial_test'
-python -m pytest mcp-service/tests/test_business_integrity.py -q -p no:cacheprovider
+python -m pytest mcp-service/tests -q -p no:cacheprovider
 ```
 
 旧数据迁移测试另外使用内存 PostgreSQL（PGlite），检查唯一客户匹配、重名与未建档保留、报价旧快照优先回填，以及历史异常的保留和修正。不修改任何已有 PostgreSQL 实例。

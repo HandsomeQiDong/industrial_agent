@@ -5,6 +5,7 @@ TEST_DATABASE_URL must point to localhost; never load production credentials her
 import importlib.util
 import os
 import re
+import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -12,7 +13,6 @@ from uuid import uuid4
 import psycopg
 import pytest
 from psycopg.rows import dict_row
-from starlette.testclient import TestClient
 
 DSN = os.environ.get('TEST_DATABASE_URL')
 if not DSN:
@@ -21,6 +21,7 @@ config = psycopg.conninfo.conninfo_to_dict(DSN)
 if config.get('host') not in ('localhost', '127.0.0.1') or not config.get('dbname', '').endswith('_test'):
     raise RuntimeError('Refusing to run write tests outside a localhost *_test database')
 os.environ.setdefault('DB_PASSWORD', 'test-only')
+sys.path.insert(0, str(Path(__file__).parents[1]))
 spec = importlib.util.spec_from_file_location('business_server', Path(__file__).parents[1] / 'server.py')
 service = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(service)
@@ -31,31 +32,6 @@ TODAY = datetime.now(service.BUSINESS_TZ).date()
 def read(query, params=()):
     with service.get_connection() as conn:
         return conn.execute(query, params).fetchall()
-
-
-@pytest.fixture
-def customer():
-    return service.insert_table_row('customers', {'customer_code': 'C-' + uuid4().hex,
-        'customer_name': '原始客户-' + uuid4().hex[:8]})
-
-
-@pytest.fixture(scope='session')
-def http():
-    with TestClient(service.create_app()) as client:
-        yield client
-
-
-@pytest.fixture
-def client(http):
-    token, csrf, name = uuid4().hex, uuid4().hex, 'user-' + uuid4().hex
-    with service.get_connection() as conn:
-        user = conn.execute('INSERT INTO auth.users(username,password_hash) VALUES(%s,%s) RETURNING user_id',
-                            (name, service.password_hash('test-password'))).fetchone()
-        conn.execute("INSERT INTO auth.sessions(token_hash,user_id,csrf_token,expires_at) VALUES(%s,%s,%s,NOW()+INTERVAL '1 hour')",
-                     (service.token_hash(token), user['user_id'], csrf))
-    http.cookies.set('delivery_session', token)
-    http.headers['X-CSRF-Token'] = csrf
-    return http
 
 
 def order_form(customer, **changes):

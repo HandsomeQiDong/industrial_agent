@@ -60,7 +60,7 @@ export const modules = [
   ]),
   section('process', '工艺管理', 'Connection', [
     ['products', '产品管理'],
-    ['bom', '产品 BOM'],
+    ['bom', '产品 BOM', 'boms'],
     ['routes', '工艺路线'],
     ['steps', '工序管理'],
     ['drawings', '产品图纸'],

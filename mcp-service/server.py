@@ -28,6 +28,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 import uvicorn
+from product_bom import BomForm, register_bom_routes
 
 # 加载当前文件所在目录下的环境变量配置文件
 load_dotenv(Path(__file__).resolve().parent / ".env")
@@ -982,9 +983,9 @@ def validate_table_values(schema, table, values, current=None):
     validated, not blindly copied over stored data. All public aliases resolve to the
     same PostgreSQL table triggers, including direct SQL clients.
     """
-    if schema != 'public' or table not in ('orders', 'customers', 'quotations', 'quotation_items'):
+    if schema != 'public' or table not in ('orders', 'customers', 'quotations', 'quotation_items', 'product_boms'):
         return values
-    models = {'orders': OrderForm if current is not None else CreateOrder, 'customers': CustomerForm, 'quotation_items': QuoteItem, 'quotations': QuoteHeader}
+    models = {'orders': OrderForm if current is not None else CreateOrder, 'customers': CustomerForm, 'quotation_items': QuoteItem, 'quotations': QuoteHeader, 'product_boms': BomForm}
     model = models[table]
     combined = {**(current or {}), **values}
     fields = {key: value for key, value in combined.items() if key in model.model_fields}
@@ -1217,6 +1218,9 @@ async def latest_production_events(request: Request) -> JSONResponse:
 
 
 # 11. 服务启动与命令行入口
+
+
+register_bom_routes(mcp, get_connection, register_response)
 
 
 def create_app():
