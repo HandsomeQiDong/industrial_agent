@@ -89,7 +89,7 @@ async function act(action,label) {
       body.feedback=value || ''
     } else {
       await ElMessageBox.confirm(action==='convert'
-        ? '将为每条产品明细生成一笔未税商品订单，税额、运费及商务条款保留在报价中。确认生成？'
+        ? '将整份报价生成一张销售订单，每条产品对应一行明细；沿用成交价格、折扣、税率和商务条款，整单运费只计一次。确认生成？'
         : '确认执行「'+label+'」？',label,{confirmButtonText:'确认',cancelButtonText:'取消'})
     }
     const {data:result}=await axios.patch('/api/quotations',body)
@@ -194,7 +194,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
         <el-table-column prop="tax_percent" label="税率 %" />
         <el-table-column prop="tax_amount" label="税额" />
         <el-table-column label="关联订单" min-width="150"><template #default="{row}">
-          <router-link v-if="row.generated_order_id" :to="{name:'sales.orders',query:{order:row.generated_order_id}}">{{row.generated_order_id}}</router-link><span v-else>—</span>
+          <router-link v-if="row.generated_order_id" :to="{name:'sales.orders',query:{order:row.generated_document_id||row.generated_order_id}}">{{row.generated_document_id||row.generated_order_id}}</router-link><span v-else>—</span>
         </template></el-table-column>
       </el-table>
       <p v-if="detail.currency && detail.currency!=='CNY'" class="sales-remark">报价币种：{{detail.currency}}，不自动换汇；销售订单当前仅支持人民币，外币报价暂不可转单。</p>

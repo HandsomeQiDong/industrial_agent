@@ -61,7 +61,7 @@ class ReportCreate(ReportForm):
     report_id:UUID=Field(default_factory=uuid4)
 
 WO_COLUMNS='''w.*,w.xmin::text AS version,t.good_quantity,t.scrap_quantity,t.minutes,p.plan_number,p.status AS plan_status,
- p.quantity AS plan_quantity,p.owner_id AS plan_owner_id,p.finish_date AS plan_finish_date,(w.finish_date>p.finish_date) AS schedule_risk,o.customer,o.status AS order_status,b.bom_code,b.revision AS bom_revision,
+ p.quantity AS plan_quantity,p.owner_id AS plan_owner_id,p.finish_date AS plan_finish_date,(w.finish_date>p.finish_date) AS schedule_risk,o.customer,o.sales_order_id,o.line_number AS order_line_number,o.status AS order_status,b.bom_code,b.revision AS bom_revision,
  (w.status NOT IN ('已完工','已取消') AND w.finish_date<(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date) AS overdue'''
 SOURCE='''public.production_work_orders w JOIN public.work_order_totals t USING(work_order_id)
  JOIN public.production_plans p USING(plan_id) JOIN public.orders o ON o.order_id=w.order_id

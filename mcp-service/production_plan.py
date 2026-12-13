@@ -46,7 +46,7 @@ class PlanAction(PlanKey):
 RESERVED="(SELECT COALESCE(sum(q.quantity),0) FROM public.production_plans q WHERE q.order_id=o.order_id AND q.status IN ('已确认','已关闭'))"
 COLUMNS="""p.plan_id,p.plan_number,p.order_id,p.bom_id,p.owner_id,p.owner_name,p.product,p.product_model,p.unit,
  p.quantity,p.start_date,p.finish_date,p.priority,p.status,p.delay_reason,p.remark,p.order_snapshot,p.created_by,p.updated_by,
- p.created_at,p.updated_at,p.confirmed_at,p.xmin::text AS version,o.customer,o.status AS order_status,o.due_date AS order_due_date,
+ p.created_at,p.updated_at,p.confirmed_at,p.xmin::text AS version,o.customer,o.sales_order_id,o.line_number AS order_line_number,o.status AS order_status,o.due_date AS order_due_date,
  o.quantity AS order_quantity,b.bom_code,b.revision AS bom_revision,
  (p.finish_date>o.due_date) AS delivery_risk,
  (p.status='已确认' AND p.finish_date<(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date) AS overdue"""
@@ -60,7 +60,7 @@ def register_plan_routes(mcp,get_connection,register_response):
         if request.query_params.get('start_from') and request.query_params.get('start_to') and request.query_params['start_from']>request.query_params['start_to']:
             return JSONResponse({'error':'开工起日不得晚于止日'},status_code=422)
         return await register_response(request,query=COLUMNS,detail_query=COLUMNS+',p.history,p.change_reason',source=SOURCE,key='p.plan_id::text',sort='p.start_date DESC,p.created_at DESC,p.plan_id',
-            search='p.plan_number,p.order_id,p.product,p.product_model,o.customer,p.owner_name',equals={'category':'p.status','order':'p.order_id','owner':'p.owner_id::text'},choices={},
+            search='p.plan_number,p.order_id,o.sales_order_id,p.product,p.product_model,o.customer,p.owner_name',equals={'category':'p.status','order':'p.order_id','owner':'p.owner_id::text'},choices={},
             date_ranges={'start_from':('p.start_date','>='),'start_to':('p.start_date','<=')})
 
     def options(order_id,bom_id,owner_id):

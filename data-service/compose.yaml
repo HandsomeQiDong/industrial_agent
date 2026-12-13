@@ -39,6 +39,7 @@ services:
       - ./migrations/020_inventory.sql:/docker-entrypoint-initdb.d/19-inventory.sql:ro
       - ./migrations/021_product_master.sql:/docker-entrypoint-initdb.d/20-product-master.sql:ro
       - ./migrations/022_product_classification.sql:/docker-entrypoint-initdb.d/21-product-classification.sql:ro
+      - ./migrations/023_sales_order_documents.sql:/docker-entrypoint-initdb.d/22-sales-order-documents.sql:ro
 
     networks:
       - delivery-network

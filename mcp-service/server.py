@@ -32,6 +32,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 import uvicorn
+from sales_orders import register_document_routes, legacy_commercial, ITEMS as SALES_ORDER_ITEMS
 from products import ProductForm, register_product_routes
 from inventory import register_inventory_routes, ItemForm, RackForm, BatchForm, DocumentForm
 from product_bom import BomForm, register_bom_routes
@@ -606,7 +607,7 @@ async def sales_orders(request: Request) -> JSONResponse:
     return await register_response(
         request, query="o.*, o.xmin::text AS version", source="public.orders o", key="o.order_id",
         sort="o.due_date, o.order_id" if featured else "o.order_date DESC, o.order_id",
-        search="o.order_id, o.customer, o.product, o.product_model",
+        search="o.order_id, o.sales_order_id, o.customer, o.product, o.product_model",
         equals={"category": "o.status", "customer": "o.customer_id::text"}, choices={"categories": "o.status"},
         base_filters=("o.is_key_order",) if featured else (),
     )
@@ -708,7 +709,7 @@ async def pending_order_summary(request: Request) -> JSONResponse:
                                 AND due_date < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date) AS overdue,
                trim_scale((CASE WHEN COUNT(*) = 0 THEN 0 ELSE SUM(amount) END) * 0.0001)::text AS sales_amount_wan,
                COUNT(*) FILTER (WHERE amount IS NULL) AS unpriced
-        FROM public.orders
+        FROM public.sales_order_register
         WHERE status <> '已取消'
         GROUP BY GROUPING SETS ((), (status))
         ORDER BY GROUPING(status) DESC, value DESC, status
@@ -746,7 +747,8 @@ def read_order_workspace(order_id, page):
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         order = conn.execute("""SELECT *,
             due_date - (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date AS days_until_due
-            FROM public.orders WHERE order_id=%s""", (order_id,)).fetchone()
+            FROM public.sales_order_register WHERE order_id=public.resolve_sales_order(%s)""", (order_id,)).fetchone()
+        if order: order_id=order['order_id']
         if not order:
             raise ValueError("订单不存在")
         if order["status"] == "已取消":
@@ -772,7 +774,7 @@ def read_order_workspace(order_id, page):
                 milestone["updated_at"] = order["updated_at"]
         events = conn.execute("""SELECT event_id, event_type, occurred_at, source,
             COALESCE(NULLIF(btrim(remark),''), NULLIF(payload->>'title',''),source_event_id) AS title
-            FROM public.production_events WHERE order_id=%s ORDER BY occurred_at DESC,event_id LIMIT 20""",
+            FROM public.production_events WHERE order_id IN (SELECT order_id FROM public.orders WHERE sales_order_id=%s) ORDER BY occurred_at DESC,event_id LIMIT 20""",
             (order_id,)).fetchall()
         counts = conn.execute("""SELECT count(*) AS total,
             count(*) FILTER (WHERE status='待跟进') AS open,
@@ -783,12 +785,21 @@ def read_order_workspace(order_id, page):
             (status='待跟进' AND next_followup_at <= NOW()) AS is_due FROM public.order_followups
             WHERE order_id=%s ORDER BY created_at DESC,followup_id LIMIT 20 OFFSET %s""",
             (order_id, (page-1)*20)).fetchall()
-        quote = conn.execute("""SELECT q.quotation_id, q.quotation_number, q.revision
-            FROM public.quotation_items i JOIN public.quotations q ON q.quotation_id=i.quotation_id
-            WHERE i.generated_order_id=%s""", (order_id,)).fetchone()
+        quote = conn.execute("""SELECT quotation_id,quotation_number,revision,currency,shipping_fee,payment_terms,delivery_address,title
+            FROM public.quotations WHERE quotation_id=%s""",(order['source_quotation_id'],)).fetchone()
+        items=conn.execute('SELECT '+SALES_ORDER_ITEMS+' FROM public.sales_order_register d WHERE d.order_id=%s',(order_id,)).fetchone()['items']
+        for item in items:item['legacy_commercial']=legacy_commercial(item.get('remark')) if order['pricing_mode']=='legacy' else None
+        plans=conn.execute("""SELECT p.plan_id,p.plan_number,p.order_id,p.product,p.product_model,p.quantity,p.unit,p.status,p.start_date,p.finish_date,
+            x.good_quantity,x.scrap_quantity,x.work_order_count FROM public.production_plans p JOIN public.plan_execution x USING(plan_id)
+            WHERE p.order_id IN (SELECT order_id FROM public.orders WHERE sales_order_id=%s) ORDER BY p.created_at DESC LIMIT 100""",(order_id,)).fetchall()
+        work_orders=conn.execute("""SELECT w.work_order_id,w.work_order_number,w.order_id,w.product,w.product_model,w.quantity,w.unit,w.status,w.finish_date,t.good_quantity,t.scrap_quantity
+            FROM public.production_work_orders w JOIN public.work_order_totals t USING(work_order_id)
+            WHERE w.order_id IN (SELECT order_id FROM public.orders WHERE sales_order_id=%s) ORDER BY w.created_at DESC LIMIT 100""",(order_id,)).fetchall()
+        related_counts=conn.execute("""SELECT (SELECT count(*) FROM production_plans WHERE order_id IN(SELECT order_id FROM orders WHERE sales_order_id=%s)) AS plans,
+            (SELECT count(*) FROM production_work_orders WHERE order_id IN(SELECT order_id FROM orders WHERE sales_order_id=%s)) AS work_orders""",(order_id,order_id)).fetchone()
         return dict(delivery_state=state, days_until_due=order["days_until_due"],
                     estimated_delivery_date=order["estimated_delivery_date"], milestones=milestones,
-                    events=events, followups=followups, followup_counts=counts, page=page, page_size=20, quote=quote)
+                    items=items, plans=plans, work_orders=work_orders, related_counts=related_counts, events=events, followups=followups, followup_counts=counts, page=page, page_size=20, quote=quote)
 
 
 @mcp.custom_route("/api/orders/workspace", methods=["GET"])
@@ -837,7 +848,7 @@ class FollowupEdit(FollowupForm):
 
 def save_order_activity(method, kind, body, username):
     with get_connection() as conn:
-        if not conn.execute("SELECT 1 FROM public.orders WHERE order_id=%s FOR UPDATE", (body.order_id,)).fetchone():
+        if not conn.execute("SELECT 1 FROM public.sales_order_headers WHERE order_id=%s FOR UPDATE", (body.order_id,)).fetchone():
             raise ValueError("订单不存在")
         if kind == "milestones" and method == "POST":
             for position, (code, name) in enumerate(ORDER_STAGES):
@@ -1178,7 +1189,8 @@ QUOTE_COLUMNS = """q.*, q.xmin::text AS version, totals.item_count,
     (q.valid_until < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date) AS expired"""
 QUOTE_DETAILS = QUOTE_COLUMNS + """, (SELECT jsonb_agg(to_jsonb(i) || jsonb_build_object(
     'unit_price',i.unit_price::text,'net_amount',i.net_amount::text,'tax_amount',i.tax_amount::text,
-    'discount_percent',i.discount_percent::text,'tax_percent',i.tax_percent::text)
+    'discount_percent',i.discount_percent::text,'tax_percent',i.tax_percent::text,
+    'generated_document_id',public.resolve_sales_order(i.generated_order_id))
     ORDER BY line_number) FROM public.quotation_items i WHERE i.quotation_id=q.quotation_id) AS items"""
 
 
@@ -1247,8 +1259,10 @@ def insert_quote(conn, fields, items, number=None, revision=1, snapshot=None):
     return str(fields["quotation_id"])
 
 
-def mutate_quote(method, body):
+def mutate_quote(method, body, actor=None):
     with get_connection() as conn:
+        if actor:audit_context(conn,actor,"维护报价","报价维护与转单")
+        if method=="PATCH" and body.action=="convert":conn.execute("SELECT public.inventory_lock_for_write()")
         if method in ("POST", "PUT"):
             if body.valid_until < body.quote_date or body.delivery_date < body.quote_date:
                 raise ValueError("有效期和计划交付日期须不早于报价日期")
@@ -1295,25 +1309,7 @@ def mutate_quote(method, body):
                 raise ValueError("仅已接受且未转单的报价可生成订单")
             if row["currency"] != "CNY":
                 raise ValueError("销售订单当前仅支持人民币，外币报价暂不可转单")
-            items = conn.execute("SELECT * FROM public.quotation_items WHERE quotation_id=%s ORDER BY line_number",
-                                 (body.quotation_id,)).fetchall()
-            if not items:
-                raise ValueError("报价没有产品明细，无法转单")
-            for item in items:
-                price = (item["unit_price"] * (1 - item["discount_percent"]/100)).quantize(Decimal(".0001"), rounding=ROUND_HALF_UP)
-                note = json.dumps({"报价单":row["quotation_number"],"版本":row["revision"],
-                    "税率":str(item["tax_percent"]),"付款条件":row["payment_terms"],"交货地点":row["delivery_address"],
-                    "报价单运费":str(row["shipping_fee"]), "技术要求":item["technical_requirements"],
-                    "DN":item["dn"],"压力":item["pressure"],"材质":item["material"],
-                    "连接":item["connection"],"驱动":item["actuator"]},ensure_ascii=False)
-                created = conn.execute("""INSERT INTO public.orders(customer,customer_id,source_quotation_item_id,product_id,
-                    product,product_model,quantity,unit,unit_price,order_date,due_date,remark,owner_name)
-                    VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING order_id""",
-                    (row["customer_snapshot"]["customer_name"],row['customer_id'],item['item_id'],item['product_id'],
-                     item["product"],item["product_model"],item["quantity"],item["unit"],price,
-                     row['quote_date'],row["delivery_date"],note,row['owner_name'])).fetchone()
-                conn.execute("UPDATE public.quotation_items SET generated_order_id=%s WHERE item_id=%s", (created['order_id'],item["item_id"]))
-            conn.execute("UPDATE public.quotations SET converted_at=NOW(),updated_at=NOW() WHERE quotation_id=%s", (body.quotation_id,))
+            conn.execute('SELECT public.convert_quotation_to_sales_order(%s)',(body.quotation_id,))
         else:
             transitions = {"publish":("草稿","已报价"),"accept":("已报价","已接受"),
                            "reject":("已报价","已拒绝"),"cancel":(row["status"],"已作废")}
@@ -1335,7 +1331,7 @@ async def write_quotation(request):
     try:
         model = {"POST":QuoteForm,"PUT":QuoteEdit,"PATCH":QuoteAction,"DELETE":QuoteKey}[request.method]
         body = model.model_validate_json(await request.body())
-        identifier = await run_in_threadpool(mutate_quote, request.method, body)
+        identifier = await run_in_threadpool(mutate_quote, request.method, body, request.state.user)
         return JSONResponse({"quotation_id":identifier}, status_code=201 if request.method=="POST" else 200)
     except ValidationError as exc:
         if exc.errors()[0]['type'] == 'value_error':
@@ -1405,6 +1401,7 @@ async def latest_production_events(request: Request) -> JSONResponse:
 # 11. 服务启动与命令行入口
 
 
+register_document_routes(mcp,get_connection,register_response,register_filters)
 register_bom_routes(mcp, get_connection, register_response)
 register_product_routes(mcp,get_connection,register_response,register_filters,csv_cell)
 register_inventory_routes(mcp,get_connection,register_response,register_filters,csv_cell)

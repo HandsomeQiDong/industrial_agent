@@ -22,7 +22,7 @@ const order = usePageQuery('order')
 const customer = usePageQuery('customer')
 const route = useRoute()
 const router = useRouter()
-const { data, loading, error, refresh } = useRegister('/api/orders',
+const { data, loading, error, refresh } = useRegister('/api/sales-orders',
   () => ({ keyword: keyword.value, category: category.value, customer: customer.value }), order)
 const editorOpen = ref(false)
 const editing = ref(null)
@@ -31,7 +31,8 @@ const detailPanel = ref(null)
 let revealedOrder = ''
 watch([order, () => data.value?.selected], async ([id, selected]) => {
   if (!id) { revealedOrder = ''; return }
-  if (selected?.order_id !== id || revealedOrder === id) return
+  if (!selected || revealedOrder === id) return
+  if(selected.order_id!==id){router.replace({query:{...route.query,order:selected.order_id,line:id}});return}
   await nextTick()
   if (order.value !== id) return
   detailPanel.value?.scrollIntoView({ block: 'start' })
@@ -40,12 +41,14 @@ watch([order, () => data.value?.selected], async ([id, selected]) => {
 function statusTone(status) {
   return { '待生产': 'neutral', '生产中': 'info', '待发运': 'warning', '已交付': 'success', '已取消': 'neutral' }[status] || 'neutral'
 }
-function openEditor(row = null) {
-  editing.value = row
-  editorOpen.value = true
+async function openEditor(row = null) {
+  if(writing.value)return
+  if(row&&!row.items){writing.value=true;try{row=(await axios.get('/api/sales-orders',{params:{selected:row.order_id},timeout:15000})).data.selected;if(!row)throw Error('订单不存在')}catch{ElMessage.error('订单明细读取失败，请刷新后重试');return}finally{writing.value=false}}
+  editing.value=row;editorOpen.value=true
 }
 function saved(id) {
   editorOpen.value = false
+  if(id)order.value=id
   refresh(editing.value ? data.value?.page : 1)
   ElMessage.success(id ? '订单已保存：' + id : '订单已保存')
 }
@@ -56,11 +59,11 @@ async function changeOrder(row, remove = false) {
     if (remove) {
       await ElMessageBox.confirm('确定删除订单 ' + row.order_id + '？', '删除销售订单',
         { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' })
-      await axios.delete('/api/orders', { data: { order_id: row.order_id, version: row.version } })
+      await axios.delete('/api/sales-orders', { data: { order_id: row.order_id, version: row.version } })
       if (order.value === row.order_id) order.value = ''
       ElMessage.success('订单已删除')
     } else {
-      await axios.patch('/api/orders', { order_id: row.order_id, version: row.version, is_key_order: !row.is_key_order })
+      await axios.patch('/api/sales-orders', { order_id: row.order_id, version: row.version, is_key_order: !row.is_key_order })
     }
     await refresh()
   } catch (cause) {
@@ -105,9 +108,9 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
           </template></el-table-column>
           <el-table-column label="产品 / 规格" min-width="140"><template #default="{row}"><span>{{ row.product }}</span><span class="crm-secondary">{{ row.product_model || '—' }}</span></template></el-table-column>
           <el-table-column label="订单状态" min-width="110"><template #default="{row}"><span class="crm-status" :data-tone="statusTone(row.status)">{{ row.status }}</span></template></el-table-column>
-          <el-table-column label="数量" min-width="90" align="right"><template #default="{row}">{{ row.quantity }} {{ row.unit }}</template></el-table-column>
-          <el-table-column label="金额（元）" min-width="130" align="right"><template #default="{row}"><span class="sales-amount">{{ row.amount ?? '未报价' }}</span></template></el-table-column>
-          <el-table-column prop="due_date" label="计划交付" min-width="120" />
+          <el-table-column label="数量" min-width="90" align="right"><template #default="{row}">{{ row.quantity==null?row.items_count+'项产品':row.quantity+' '+row.unit }}</template></el-table-column>
+          <el-table-column label="货款（元）" min-width="130" align="right"><template #default="{row}"><span class="sales-amount">{{ row.amount ?? '未定价' }}</span></template></el-table-column>
+          <el-table-column prop="due_date" label="承诺交付" min-width="120" />
           <el-table-column label="销售负责人" min-width="110"><template #default="{row}">{{ row.owner_name || '未分配' }}</template></el-table-column>
           <el-table-column v-if="canWrite" label="操作" width="124" fixed="right"><template #default="{row}">
             <el-button link type="primary" :disabled="writing" @click.stop="openEditor(row)">编辑</el-button>
