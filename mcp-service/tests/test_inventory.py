@@ -17,6 +17,11 @@ from test_production_execution import wo,run,report
 from test_user_management import create as create_user,session
 
 def create(client,resource,body):
+    if resource=='items' and not body.get('product_id'):
+        category=next(c for c in client.get('/api/products/options').json()['category_records'] if c.get('system_key')=='raw.steel.1')
+        response=client.post('/api/products',json={'product_name':body['item_name'],'product_model':body.get('model',''),'category_id':category['category_id'],'unit':body['unit'],'can_sell':False,'can_purchase':True,'can_manufacture':body.get('sourcing') in ('自制','外购/自制'),'stock_category':body['category']})
+        assert response.status_code==201,response.text
+        body=body|{'product_id':response.json()['product_id']}
     response=client.post('/api/inventory/'+resource,json=body)
     assert response.status_code==201,response.text
     return response.json()

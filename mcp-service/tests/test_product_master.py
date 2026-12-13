@@ -67,7 +67,7 @@ def test_template_freeze_explicit_upgrade_and_snapshot(administrator,service,cus
     body['attribute_schema']=[*body['attribute_schema'],{'key':'coating','label':'涂层','type':'text','required':True}]
     assert administrator.put('/api/products/categories',json=body|{'reason':'增加涂层'}).status_code==200
     current=administrator.get('/api/products',params={'selected':p['product_id']}).json()['selected']
-    assert current['template_revision']==1 and len(current['attribute_schema'])==3
+    assert current['template_revision']==1 and 'coating' not in {field['key'] for field in current['attribute_schema']}
     service.update_table_row('products',{'product_id':p['product_id']},{'remark':'不强制升级','change_reason':'补充备注'})
     with pytest.raises(ValueError,match='涂层'):service.update_table_row('products',{'product_id':p['product_id']},{'template_revision':2,'change_reason':'应用新模板'})
     service.update_table_row('products',{'product_id':p['product_id']},{'template_revision':2,'attributes':p['attributes']|{'coating':'喷涂'},'change_reason':'应用新模板'})

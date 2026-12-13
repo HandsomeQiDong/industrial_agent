@@ -11,6 +11,7 @@ const views = {
   customers: () => import('../views/operations/CustomerManagement.vue'),
   quotations: () => import('../views/operations/Quotations.vue'),
   products: () => import('../views/process/Products.vue'),
+  classifications: () => import('../views/system/ProductClassifications.vue'),
   inventory: () => import('../views/inventory/InventoryView.vue'),
   boms: () => import('../views/process/ProductBoms.vue'),
   productionPlans: () => import('../views/planning/ProductionPlans.vue'),

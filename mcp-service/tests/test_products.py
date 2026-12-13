@@ -13,7 +13,7 @@ from test_user_management import create as create_user, session
 
 
 def form(**changes):
-    return {'product_name':'产品-'+uuid4().hex[:10],'product_model':'Q641F','category':'球阀','unit':'台','dn':'DN50','pressure':'PN16','material':'WCB',**changes}
+    return {'product_name':'产品-'+uuid4().hex[:10],'product_model':'Q641F','category':'球阀成品','unit':'台','dn':'DN50','pressure':'PN16','material':'WCB',**changes}
 
 @pytest.fixture
 def product(service):return service.insert_table_row('products',form())

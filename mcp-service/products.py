@@ -8,7 +8,7 @@ from datetime import datetime, timezone, timedelta
 import psycopg
 from psycopg import sql
 from psycopg.types.json import Jsonb
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 from pydantic_core import to_jsonable_python
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse, Response
@@ -18,10 +18,16 @@ class ProductForm(BaseModel):
     model_config=ConfigDict(extra='forbid',str_strip_whitespace=True)
     product_name:str=Field(min_length=1,max_length=100)
     product_model:str=Field(default='',max_length=100)
-    category:str=Field(default='其他',max_length=100)
+    category:str=Field(default='',max_length=100)
     category_id:UUID|None=None
     template_revision:int|None=Field(default=None,ge=1)
     attributes:dict=Field(default_factory=dict)
+    retired_attributes:dict=Field(default_factory=dict)
+    template_signature:str=Field(default='legacy',max_length=100)
+    manufacturing_processes:list[str]=Field(default_factory=list,max_length=20)
+    delivery_state:Literal['','毛坯','粗加工','精加工','装配成品']=''
+    supply_mode:Literal['','自制','外购','委外','外购/自制','仅存量']=''
+    lifecycle_status:Literal['开发中','启用','停用']|None=None
     can_sell:StrictBool=True
     can_purchase:StrictBool=False
     can_manufacture:StrictBool=True
@@ -38,10 +44,6 @@ class ProductForm(BaseModel):
     remark:str=Field(default='',max_length=10000)
     is_active:StrictBool=True
     change_reason:str=Field(default='',max_length=2000)
-    @model_validator(mode='after')
-    def standard_model(self):
-        if self.category_id is None and self.category!='未分类物料' and self.product_type=='标准品' and not self.product_model:raise ValueError('标准产品请填写规格型号，非标产品可选择定制品')
-        return self
 class ProductKey(BaseModel):
     model_config=ConfigDict(extra='forbid',str_strip_whitespace=True)
     product_id:UUID
@@ -53,9 +55,9 @@ class ProductAction(ProductKey):
 
 REF_COUNT="((SELECT count(*) FROM public.quotation_items i WHERE i.product_id=p.product_id)+(SELECT count(*) FROM public.orders o WHERE o.product_id=p.product_id)+(SELECT count(*) FROM public.product_boms b WHERE b.product_id=p.product_id)+(SELECT count(*) FROM public.inventory_items m WHERE m.product_id=p.product_id AND public.inventory_item_used(m.item_id)))"
 UNIT_ENABLED="EXISTS(SELECT 1 FROM auth.base_data d WHERE d.category='unit' AND d.code=p.unit AND d.is_active)"
-SOURCE='public.products p JOIN public.product_categories c ON c.category_id=p.category_id'
-COLUMNS="p.*,c.name AS category,p.version::text AS version,(SELECT model_required FROM public.product_category_versions v WHERE v.category_id=p.category_id AND v.revision=p.template_revision) AS model_required,"+REF_COUNT+" AS reference_count,(SELECT count(*) FROM public.product_boms b WHERE b.product_id=p.product_id AND b.status='已启用') AS active_bom_count,"+UNIT_ENABLED+" AS unit_enabled,(SELECT to_jsonb(i)||jsonb_build_object('version',i.version::text,'used',public.inventory_item_used(i.item_id)) FROM inventory_items i WHERE i.product_id=p.product_id) AS inventory"
-EQUALS={'category':'c.name','kind':'p.product_type','active':"CASE WHEN p.is_active THEN '1' ELSE '0' END",**{name:"CASE WHEN p.can_"+name+" THEN '1' ELSE '0' END" for name in ('sell','purchase','manufacture','stock')}}
+SOURCE='public.products p LEFT JOIN public.product_categories c ON c.category_id=p.category_id'
+COLUMNS="p.*,COALESCE(c.name,'未分类') AS category,COALESCE(public.product_category_path(p.category_id),'未分类') AS category_path,p.category_id IS NULL AS classification_pending,p.version::text AS version,(SELECT model_required FROM public.product_category_versions v WHERE v.category_id=p.category_id AND v.revision=p.template_revision) AS model_required,"+REF_COUNT+" AS reference_count,(SELECT count(*) FROM public.product_boms b WHERE b.product_id=p.product_id AND b.status='已启用') AS active_bom_count,"+UNIT_ENABLED+" AS unit_enabled,(SELECT to_jsonb(i)||jsonb_build_object('version',i.version::text,'used',public.inventory_item_used(i.item_id)) FROM inventory_items i WHERE i.product_id=p.product_id) AS inventory"
+EQUALS={'category':'c.name','kind':'p.product_type','delivery_state':'p.delivery_state','material':"p.attributes->>'material'",'lifecycle_status':'p.lifecycle_status','active':"CASE WHEN p.is_active THEN '1' ELSE '0' END",**{name:"CASE WHEN p.can_"+name+" THEN '1' ELSE '0' END" for name in ('sell','purchase','manufacture','stock')}}
 SEARCH="p.product_code,p.product_name,p.product_model,(SELECT string_agg(p.attributes->> (f->>'key'),' ') FROM jsonb_array_elements(p.attribute_schema) f WHERE COALESCE((f->>'searchable')::boolean,FALSE))"
 
 class CategoryForm(BaseModel):
@@ -68,25 +70,102 @@ class CategoryForm(BaseModel):
     model_required:StrictBool=True
     sort_order:int=Field(default=0,ge=0,le=99999)
     attribute_schema:list[dict]=Field(default_factory=list,max_length=40)
+    description:str=Field(default='',max_length=2000)
+    is_selectable:StrictBool|None=None
+    applicable_scopes:list[Literal['product','raw','auxiliary','tool','packaging','spares']]=Field(default_factory=lambda:['product'],min_length=1,max_length=6)
+    template_ids:list[UUID]=Field(default_factory=list,max_length=20)
     reason:str=Field(min_length=1,max_length=2000)
+
+class TemplateForm(BaseModel):
+    model_config=ConfigDict(extra='forbid',str_strip_whitespace=True)
+    template_id:UUID|None=None
+    version:str|None=Field(default=None,pattern=r'^[0-9]+$')
+    name:str=Field(min_length=1,max_length=100)
+    kind:Literal['common','category','process']='category'
+    process_codes:list[str]=Field(default_factory=list,max_length=20)
+    attribute_schema:list[dict]=Field(default_factory=list,max_length=40)
+    is_active:StrictBool=True
+    description:str=Field(default='',max_length=2000)
+    reason:str=Field(min_length=1,max_length=2000)
+
+class Reclassification(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    records:list[ProductKey]=Field(min_length=1,max_length=200)
+    category_id:UUID
+    reason:str=Field(min_length=1,max_length=2000)
+
+def classification_filter(value,column='p.category_id'):
+    if value=='unclassified':return column+' IS NULL',[]
+    try:identifier=UUID(value)
+    except ValueError:raise ValueError('请选择有效的产品分类')
+    return column+' IN (WITH RECURSIVE descendants AS (SELECT category_id FROM public.product_categories WHERE category_id=%s UNION ALL SELECT c.category_id FROM public.product_categories c JOIN descendants d ON c.parent_id=d.category_id) SELECT category_id FROM descendants)',[identifier]
 
 def register_product_routes(mcp,get_connection,register_response,register_filters,csv_cell):
     def product_filters(params):
         filters,values=register_filters(params,SEARCH,EQUALS,())
         if params.get('category_id'):
-            try:identifier=UUID(params['category_id'])
-            except ValueError:raise ValueError('请选择有效的产品分类')
-            filters.append('p.category_id IN (WITH RECURSIVE descendants AS (SELECT category_id FROM public.product_categories WHERE category_id=%s UNION ALL SELECT c.category_id FROM public.product_categories c JOIN descendants d ON c.parent_id=d.category_id) SELECT category_id FROM descendants)')
-            values.append(identifier)
+            expression,bound=classification_filter(params['category_id']);filters.append(expression);values.extend(bound)
+        if params.get('process'):
+            filters.append('%s=ANY(p.manufacturing_processes)');values.append(params['process'])
+        if params.get('scope'):
+            filters.append('%s=ANY(c.applicable_scopes)');values.append(params['scope'])
+        if any(params.get(key)=='1' for key in ('sell','manufacture')):filters.append('p.category_id IS NOT NULL AND public.product_category_available(p.category_id,FALSE)')
         return filters,values
     @mcp.custom_route('/api/products/options',methods=['GET'])
     async def options(request):
         def read():
             with get_connection() as conn:
-                rows=conn.execute('SELECT *,version::text AS version FROM public.product_categories ORDER BY sort_order,name,category_id').fetchall()
-                return {'categories':[r['name'] for r in rows],'types':TYPES,'category_records':rows}
+                rows=conn.execute('''SELECT c.*,c.version::text AS version,public.product_category_path(c.category_id) AS path,
+                 public.product_category_available(c.category_id,TRUE) AS selectable,public.product_category_available(c.category_id,FALSE) AS effective_active,
+                 (SELECT count(*) FROM products p WHERE p.category_id=c.category_id) AS product_count,
+                 (SELECT count(*) FROM products p JOIN inventory_items i USING(product_id) WHERE p.category_id=c.category_id) AS inventory_count
+                 FROM public.product_categories c ORDER BY c.sort_order,c.name,c.category_id''').fetchall()
+                templates=conn.execute('SELECT *,version::text AS version FROM product_attribute_templates ORDER BY kind,name,template_id').fetchall()
+                processes=conn.execute('SELECT * FROM product_manufacturing_processes ORDER BY sort_order,code').fetchall()
+                return {'categories':[r['name'] for r in rows if not r['is_legacy']],'types':TYPES,'category_records':rows,'templates':templates,'processes':processes,'scopes':{'product':'产品及零部件','raw':'原材料','auxiliary':'辅助材料','tool':'工具及工装','packaging':'包装材料','spares':'维修备件'}}
         try:return JSONResponse(to_jsonable_python(await run_in_threadpool(read)),headers={'Cache-Control':'no-store'})
-        except psycopg.Error:return JSONResponse({'error':'分类配置读取失败，请检查迁移021'},status_code=503)
+        except psycopg.Error:return JSONResponse({'error':'分类配置读取失败，请检查迁移022'},status_code=503)
+
+    @mcp.custom_route('/api/products/template-preview',methods=['GET'])
+    async def preview(request):
+        try:
+            identifier=UUID(request.query_params['category_id']) if request.query_params.get('category_id') else None
+            processes=[value for value in request.query_params.get('processes','').split(',') if value]
+            def read():
+                with get_connection() as conn:return conn.execute('SELECT public.compose_product_schema(%s,%s) AS result',(identifier,processes)).fetchone()['result']
+            return JSONResponse(to_jsonable_python(await run_in_threadpool(read)),headers={'Cache-Control':'no-store'})
+        except ValueError:return JSONResponse({'error':'产品分类标识无效'},status_code=422)
+        except psycopg.IntegrityError as exc:return JSONResponse({'error':exc.diag.message_primary},status_code=409)
+        except psycopg.Error:return JSONResponse({'error':'参数模板加载失败，请检查迁移022'},status_code=503)
+
+    @mcp.custom_route('/api/products/templates',methods=['POST','PUT'])
+    async def template_write(request):
+        try:
+            body=TemplateForm.model_validate_json(await request.body())
+            if (request.method=='PUT')!=(body.template_id is not None and body.version is not None):raise ValueError('模板标识或版本无效')
+            def save():
+                actor=request.state.user
+                with get_connection() as conn:return conn.execute('SELECT public.save_product_template(%s,%s,%s,%s,%s,%s) AS template_id',(Jsonb(body.model_dump(mode='json',exclude={'template_id','version','reason'})),body.template_id,int(body.version) if body.version else None,actor['user_id'],actor['csrf_token'],body.reason)).fetchone()
+            return JSONResponse(to_jsonable_python(await run_in_threadpool(save)))
+        except (ValidationError,ValueError):return JSONResponse({'error':'请检查模板名称、类型、参数和修改原因'},status_code=422)
+        except psycopg.errors.InsufficientPrivilege:return JSONResponse({'error':'仅系统管理员可维护参数模板'},status_code=403)
+        except psycopg.IntegrityError as exc:return JSONResponse({'error':exc.diag.message_primary},status_code=409)
+        except psycopg.DataError:return JSONResponse({'error':'模板字段类型或范围无效'},status_code=422)
+        except psycopg.Error:return JSONResponse({'error':'模板保存失败，请检查迁移022'},status_code=503)
+
+    @mcp.custom_route('/api/products/reclassify',methods=['POST'])
+    async def reclassify(request):
+        try:
+            body=Reclassification.model_validate_json(await request.body())
+            if len({r.product_id for r in body.records})!=len(body.records):raise ValueError('产品不可重复选择')
+            def save():
+                actor=request.state.user
+                with get_connection() as conn:return conn.execute('SELECT public.reclassify_products(%s,%s,%s,%s,%s) AS updated',(Jsonb([r.model_dump(mode='json') for r in body.records]),body.category_id,actor['user_id'],actor['csrf_token'],body.reason)).fetchone()
+            return JSONResponse(await run_in_threadpool(save))
+        except (ValidationError,ValueError):return JSONResponse({'error':'请选择有效产品、目标分类并填写原因'},status_code=422)
+        except psycopg.errors.InsufficientPrivilege:return JSONResponse({'error':'仅系统管理员可批量调整产品分类'},status_code=403)
+        except psycopg.IntegrityError as exc:return JSONResponse({'error':exc.diag.message_primary},status_code=409)
+        except psycopg.Error:return JSONResponse({'error':'批量分类失败，未修改任何产品，请重试'},status_code=503)
 
     @mcp.custom_route('/api/products/categories',methods=['POST','PUT'])
     async def category_write(request):
@@ -104,14 +183,15 @@ def register_product_routes(mcp,get_connection,register_response,register_filter
         except psycopg.errors.UniqueViolation:return JSONResponse({'error':'同一父分类下的分类名称不可重复'},status_code=409)
         except psycopg.IntegrityError as exc:return JSONResponse({'error':exc.diag.message_primary},status_code=409)
         except psycopg.DataError:return JSONResponse({'error':'分类属性的字段类型或范围无效'},status_code=422)
-        except psycopg.Error:return JSONResponse({'error':'分类配置保存失败，请检查迁移021'},status_code=503)
+        except psycopg.Error:return JSONResponse({'error':'分类配置保存失败，请检查迁移022'},status_code=503)
 
     @mcp.custom_route('/api/products/category-history',methods=['GET'])
     async def category_history(request):
         try:
-            identifier=UUID(request.query_params.get('category_id',''))
+            template=bool(request.query_params.get('template_id'))
+            identifier=UUID(request.query_params.get('template_id' if template else 'category_id',''))
             def read():
-                with get_connection() as conn:return conn.execute('SELECT * FROM product_category_versions WHERE category_id=%s ORDER BY revision DESC LIMIT 100',(identifier,)).fetchall()
+                with get_connection() as conn:return conn.execute('SELECT * FROM '+('product_attribute_template_versions WHERE template_id' if template else 'product_category_versions WHERE category_id')+'=%s ORDER BY revision DESC LIMIT 100',(identifier,)).fetchall()
             return JSONResponse(to_jsonable_python(await run_in_threadpool(read)))
         except ValueError:return JSONResponse({'error':'分类标识无效'},status_code=422)
         except psycopg.Error:return JSONResponse({'error':'模板历史读取失败'},status_code=503)
@@ -131,7 +211,8 @@ def register_product_routes(mcp,get_connection,register_response,register_filter
                 if not row or str(row['version'])!=body.version:raise ValueError('产品已被修改或删除，请刷新后重试')
             if method in ('POST','PUT'):
                 values=body.model_dump(exclude={'product_id','version'},exclude_unset=method=='PUT')
-                if 'attributes' in values:values['attributes']=Jsonb(values['attributes'])
+                for field in ('attributes','retired_attributes'):
+                    if field in values:values[field]=Jsonb(values[field])
                 if method=='PUT' and not body.change_reason.strip():raise ValueError('请填写产品修改原因')
                 if method=='POST':
                     result=conn.execute(sql.SQL('INSERT INTO public.products ({}) VALUES ({}) RETURNING *').format(sql.SQL(',').join(map(sql.Identifier,values)),sql.SQL(',').join([sql.Placeholder()]*len(values))),list(values.values())).fetchone()
@@ -159,7 +240,7 @@ def register_product_routes(mcp,get_connection,register_response,register_filter
         except psycopg.errors.CheckViolation as exc:return JSONResponse({'error':exc.diag.message_primary if not exc.diag.constraint_name else '请检查产品分类、型号、基本单位和必填资料'},status_code=409)
         except psycopg.IntegrityError:return JSONResponse({'error':'产品仍被业务引用或资料冲突，请刷新后重试'},status_code=409)
         except psycopg.DataError:return JSONResponse({'error':'产品字段类型或长度无效，请核对输入'},status_code=422)
-        except psycopg.Error:return JSONResponse({'error':'产品操作失败，请检查连接及迁移021'},status_code=503)
+        except psycopg.Error:return JSONResponse({'error':'产品操作失败，请检查连接及迁移022'},status_code=503)
 
     def workspace(params):
         identifier=UUID(params.get('product_id',''))
@@ -189,13 +270,16 @@ def register_product_routes(mcp,get_connection,register_response,register_filter
 
     def export(params):
         filters,values=product_filters(params)
-        columns=[('product_code','产品编号'),('product_name','产品名称'),('product_model','规格型号'),('category','分类'),('product_type','产品类型'),('unit','基本单位'),('can_sell','可销售'),('can_purchase','可采购'),('can_manufacture','可制造'),('can_stock','可库存'),('stock_category','库存类别'),('template_revision','模板版本'),('attribute_text','品类属性'),('technical_requirements','标准技术说明'),('is_active','启用状态'),('remark','备注')]
+        columns=[('product_code','产品编号'),('product_name','产品名称'),('product_model','规格型号'),('category_path','产品分类路径'),('legacy_category_name','原始分类'),('product_type','产品类型'),('process_text','制造工艺'),('delivery_state','交付状态'),('supply_mode','供应方式'),('lifecycle_status','生命周期状态'),('unit','基本单位'),('can_sell','可销售'),('can_purchase','可采购'),('can_manufacture','可制造'),('can_stock','可库存'),('stock_category','库存类别'),('template_revision','模板版本'),('attribute_text','品类属性'),('technical_requirements','标准技术说明'),('remark','备注')]
         output=io.StringIO(newline='');writer=csv.writer(output,quoting=csv.QUOTE_ALL);writer.writerow([label for _,label in columns])
         with get_connection() as conn:
             conn.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
+            process_names={r['code']:r['name'] for r in conn.execute('SELECT code,name FROM product_manufacturing_processes').fetchall()}
             with conn.cursor(name='product_export') as cursor:
-                cursor.execute('SELECT p.*,c.name AS category FROM '+SOURCE+(' WHERE '+' AND '.join(filters) if filters else '')+' ORDER BY p.product_code',values)
+                cursor.execute("SELECT p.*,COALESCE(public.product_category_path(p.category_id),'未分类') AS category_path FROM "+SOURCE+(' WHERE '+' AND '.join(filters) if filters else '')+' ORDER BY p.product_code',values)
                 for row in cursor:
+                    row['process_text']='、'.join(process_names.get(code,code) for code in row['manufacturing_processes'])
+                    row['legacy_category_name']=(row.get('legacy_classification') or {}).get('name','')
                     row['attribute_text']='；'.join(f"{f['label']}："+('是' if row['attributes'].get(f['key']) is True else '否' if row['attributes'].get(f['key']) is False else str(row['attributes'].get(f['key'],''))) for f in row['attribute_schema'])
                     for key in ('can_sell','can_purchase','can_manufacture','can_stock'):row[key]='是' if row[key] else '否'
                     row['is_active']='启用' if row['is_active'] else '停用'

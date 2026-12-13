@@ -9,6 +9,7 @@ from typing import Annotated, Literal
 from urllib.parse import quote
 from uuid import UUID, uuid4
 from product_bom import expand_bom
+from products import classification_filter
 
 import psycopg
 from psycopg import sql
@@ -80,7 +81,7 @@ class AttachmentForm(Form):
 MODELS={'items':ItemForm,'racks':RackForm,'batches':BatchForm,'documents':DocumentForm}
 KEYS={'items':'item_id','racks':'rack_id','batches':'batch_id','documents':'document_id'}
 SOURCES={
- 'items':("inventory_items i JOIN products p USING(product_id) LEFT JOIN inventory_racks r ON r.rack_id=i.default_rack_id", "i.*,i.is_active AS stock_is_active,(i.is_active AND p.is_active AND p.can_stock) AS is_active,i.version::text AS version,r.rack_name,public.inventory_item_used(i.item_id) AS used",'i.item_id','i.item_code,i.item_name,i.model',{'category':'i.category','active':"CASE WHEN i.is_active AND p.is_active AND p.can_stock THEN '1' ELSE '0' END",'tracked':"CASE WHEN i.batch_tracked THEN '1' ELSE '0' END"}),
+ 'items':("inventory_items i JOIN products p USING(product_id) LEFT JOIN inventory_racks r ON r.rack_id=i.default_rack_id", "i.*,p.category_id AS product_category_id,COALESCE(public.product_category_path(p.category_id),'未分类') AS product_category_path,i.is_active AS stock_is_active,(i.is_active AND p.is_active AND p.can_stock) AS is_active,i.version::text AS version,r.rack_name,public.inventory_item_used(i.item_id) AS used",'i.item_id','i.item_code,i.item_name,i.model',{'category':'i.category','active':"CASE WHEN i.is_active AND p.is_active AND p.can_stock THEN '1' ELSE '0' END",'tracked':"CASE WHEN i.batch_tracked THEN '1' ELSE '0' END"}),
  'racks':('inventory_racks r','r.*,r.version::text AS version','r.rack_id','r.rack_code,r.rack_name',{'active':"CASE WHEN r.is_active THEN '1' ELSE '0' END"}),
  'batches':('inventory_batches b JOIN inventory_items i USING(item_id)','b.*,b.version::text AS version,i.item_name,i.model,i.unit,EXISTS(SELECT 1 FROM inventory_ledger g WHERE g.batch_id=b.batch_id) AS used','b.batch_id','b.batch_code,i.item_code,i.item_name,i.model,b.supplier_batch,b.furnace_number,b.supplier_name',{'item':'b.item_id::text'}),
  'documents':('inventory_documents d LEFT JOIN production_work_orders w USING(work_order_id)',"d.*,d.version::text AS version,w.work_order_number",'d.document_id','d.document_number,d.remark,d.order_id,w.work_order_number',{'kind':'d.kind','status':'d.status','work_order':'d.work_order_id::text'}),
@@ -124,6 +125,12 @@ def act_inventory(conn,body,actor):
     return conn.execute('UPDATE public.inventory_documents SET status=%s,reason=%s WHERE document_id=%s RETURNING *,version::text AS version',('已过账' if body.action=='post' else '已冲销',body.reason,body.document_id)).fetchone()
 
 def register_inventory_routes(mcp,get_connection,register_response,register_filters,csv_cell):
+    def inventory_filters(name,params):
+        _,_,_,search,equals=SOURCES[name]
+        filters,values=register_filters(params,search,equals,('b.quantity>0',) if name=='balances' and params.get('zeros')!='1' else ())
+        if name=='items' and params.get('product_category_id'):
+            expression,bound=classification_filter(params['product_category_id']);filters.append(expression);values.extend(bound)
+        return filters,values
     def error(exc):
         if isinstance(exc,ValidationError):return JSONResponse({'error':'库存字段无效：'+'.'.join(map(str,exc.errors()[0]['loc']))},status_code=422)
         if isinstance(exc,(ValueError,binascii.Error)):return JSONResponse({'error':str(exc)},status_code=409)
@@ -183,7 +190,7 @@ def register_inventory_routes(mcp,get_connection,register_response,register_filt
                 source,columns,key,search,equals=SOURCES[name]
                 base=("b.quantity>0",) if name=='balances' and request.query_params.get('zeros')!='1' else ()
                 sort={'items':'i.updated_at DESC,i.item_id','racks':'r.rack_name,r.rack_id','batches':'b.created_at DESC,b.batch_id','documents':'d.business_date DESC,d.created_at DESC,d.document_id','balances':'i.item_name,i.model,r.rack_name,t.batch_code,b.balance_id','ledger':'g.created_at DESC,g.ledger_id DESC'}[name]
-                return await register_response(request,query=columns,source='public.'+source,key=key+'::text',sort=sort,search=search,equals=equals,base_filters=base,choices={})
+                return await register_response(request,query=columns,source='public.'+source,key=key+'::text',sort=sort,search=search,equals=equals,base_filters=base,choices={},filter_builder=lambda params:inventory_filters(name,params))
             return listing
         mcp.custom_route('/api/inventory/'+resource,methods=['GET'])(make_list(resource))
     for resource in MODELS:
@@ -206,9 +213,9 @@ def register_inventory_routes(mcp,get_connection,register_response,register_filt
     def export(resource,params):
         if resource not in SOURCES:raise ValueError('导出对象无效')
         source,columns,key,search,equals=SOURCES[resource]
-        filters,values=register_filters(params,search,equals,('b.quantity>0',) if resource=='balances' and params.get('zeros')!='1' else ())
+        filters,values=inventory_filters(resource,params)
         headings={
-         'items':[('item_code','物料编号'),('item_name','物料名称'),('model','型号'),('category','类别'),('unit','单位'),('quantity_precision','数量精度'),('batch_tracked','批次管理'),('is_active','启用'),('remark','备注')],
+         'items':[('item_code','物料编号'),('item_name','物料名称'),('model','型号'),('product_category_path','产品分类'),('category','库存属性'),('unit','单位'),('quantity_precision','数量精度'),('batch_tracked','批次管理'),('is_active','启用'),('remark','备注')],
          'racks':[('rack_code','货架编号'),('rack_name','货架名称'),('is_active','启用'),('remark','备注')],
          'batches':[('batch_code','批次号'),('item_name','物料'),('model','型号'),('supplier_name','来源单位'),('supplier_batch','供应商批号'),('furnace_number','炉号'),('received_date','收货日期'),('remark','备注')],
          'documents':[('document_number','单据编号'),('kind','业务类型'),('business_date','业务日期'),('status','状态'),('work_order_number','工单'),('order_id','订单'),('created_by','制单人'),('posted_at','过账时间'),('reason','冲销原因'),('remark','备注')],
