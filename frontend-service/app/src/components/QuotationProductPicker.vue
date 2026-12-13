@@ -1,6 +1,7 @@
 <script setup>
 import { onBeforeUnmount, ref } from 'vue'
 import axios from 'axios'
+import {productSpecification} from '../stores/productCatalog.js'
 import { Link, Warning } from '@element-plus/icons-vue'
 
 const props = defineProps({ modelValue: String, disabled: Boolean, label: String, linked: Boolean })
@@ -13,7 +14,7 @@ async function suggest(keyword, done) {
   request = current
   error.value = ''
   try {
-    const {data} = await axios.get('/api/products', {params:{keyword,active:'1'}, signal:current.signal, timeout:10000})
+    const {data} = await axios.get('/api/products', {params:{keyword,active:'1',sell:'1'}, signal:current.signal, timeout:10000})
     if (current.signal.aborted) return
     if (!Array.isArray(data.items)) throw Error('Invalid products')
     done(data.items.filter(row=>row.is_active && row.unit_enabled).map(row=>({...row,value:row.product_name})))
@@ -29,7 +30,7 @@ onBeforeUnmount(() => request?.abort())
     :aria-label="label" placeholder="选择或输入产品" :debounce="250" maxlength="100" required
     :title="error || '选择产品档案，或直接录入临时产品；选品带出型号、单位与标准技术参数'" popper-class="quote-product-suggestions"
     @update:model-value="emit('update:modelValue',$event)" @select="emit('select',$event)">
-    <template #default="{item}"><div class="product-suggestion"><span>{{item.product_name}}</span><small>{{[item.product_model,item.dn,item.pressure,item.material].filter(Boolean).join(' / ') || '定制规格'}} · {{item.product_code}} · {{item.unit}}</small></div></template>
+    <template #default="{item}"><div class="product-suggestion"><span>{{item.product_name}}</span><small>{{[item.product_model,productSpecification(item)].filter(Boolean).join(' / ') || '定制规格'}} · {{item.product_code}} · {{item.unit}}</small></div></template>
   </el-autocomplete><el-tooltip v-if="modelValue" :content="linked?'已关联产品档案；点击改为临时产品':'未关联产品档案，按临时产品报价'"><button v-if="linked" type="button" class="product-unlink" :disabled="disabled" :aria-label="label+'：解除产品档案关联'" @click="emit('unlink')"><el-icon aria-hidden="true"><Link/></el-icon></button><el-icon v-else class="product-link-indicator" aria-label="临时产品，未关联档案"><Warning/></el-icon></el-tooltip></div>
 </template>
 

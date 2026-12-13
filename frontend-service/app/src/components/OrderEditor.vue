@@ -55,7 +55,7 @@ async function save() {
         <small v-if="order">历史客户名称：{{ order.customer }}{{ !order.customer_id ? ' · 尚未关联客户档案' : '' }}</small>
         <small v-if="order?.source_quotation_item_id">客户沿用来源报价，历史快照保持不变。</small>
       </label>
-      <label class="wide">产品档案（临时产品可留空）<ProductPicker v-model="form.product_id" :snapshot="order?.product_snapshot" :disabled="busy || Boolean(order?.source_quotation_item_id&&order?.product_id) || ['已交付','已取消'].includes(order?.status)" @select="row=>{if(row){form.product=row.product_name;form.product_model=row.product_model||'';form.unit=row.unit}}"/><small v-if="order?.source_quotation_item_id">{{order.product_id?'已关联产品和历史资料保持不变。':'来源报价为临时产品，可核对同名、同型号、同单位的档案后关联；不修改原报价。'}}</small></label>
+      <label class="wide">产品档案（临时产品可留空）<ProductPicker usage="sell" v-model="form.product_id" :snapshot="order?.product_snapshot" :disabled="busy || Boolean(order?.source_quotation_item_id&&order?.product_id) || ['已交付','已取消'].includes(order?.status)" @select="row=>{if(row){form.product=row.product_name;form.product_model=row.product_model||'';form.unit=row.unit}}"/><small v-if="order?.source_quotation_item_id">{{order.product_id?'已关联产品和历史资料保持不变。':'来源报价为临时产品，可核对同名、同型号、同单位的档案后关联；不修改原报价。'}}</small></label>
       <label><span>产品 <span class="required-mark" aria-hidden="true">*</span></span><input v-model="form.product" :readonly="Boolean(form.product_id)" required maxlength="100" /></label>
       <label>规格型号<input v-model="form.product_model" :readonly="Boolean(form.product_id)" maxlength="100" /></label>
       <label><span>数量 <span class="required-mark" aria-hidden="true">*</span></span><input v-model.number="form.quantity" required type="number" min="1" max="2147483647" step="1" /></label>

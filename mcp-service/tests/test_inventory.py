@@ -64,7 +64,9 @@ def test_inventory_master_numbers_cas_and_product_identity(client,stock,service)
     assert client.put('/api/inventory/racks',json=body).status_code==200
     assert client.put('/api/inventory/racks',json=body).status_code==409
     with pytest.raises(ValueError):service.insert_table_row('inventory_items',{'item_code':'CUSTOM','item_name':'非法手填','category':'原材料','unit':'件'})
-    assert client.post('/api/inventory/items',json={'category':'成品','item_name':'无产品','unit':'台'}).status_code==409
+    # The unified master now creates its product identity atomically for legacy callers.
+    result=client.post('/api/inventory/items',json={'category':'成品','item_name':'自动建立主档','unit':'台'})
+    assert result.status_code==201 and result.json()['product_id']
 
 def test_draft_no_effect_post_once_reversal_and_readonly_ledger(client,stock,service):
     doc=document(client,stock);assert balance(stock)==0

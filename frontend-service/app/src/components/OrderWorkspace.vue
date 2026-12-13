@@ -1,4 +1,5 @@
 <script setup>
+import ProductAttributes from './ProductAttributes.vue'
 import TableToolbar from './common/TableToolbar.vue'
 import { canWrite } from '../stores/auth.js'
 import { computed, ref, watch } from 'vue'
@@ -59,7 +60,7 @@ const details = {
         <div v-if="order.customer_snapshot?.original_customer_name"><dt>原始客户名称</dt><dd>{{order.customer_snapshot.original_customer_name}}</dd></div>
         <div><dt>创建时间</dt><dd>{{time(order.created_at)}}</dd></div>
         <div><dt>更新时间</dt><dd>{{time(order.updated_at)}}</dd></div>
-      </dl>
+      </dl><template v-if="order.product_snapshot?.attribute_schema?.length"><h3>成交时的产品属性</h3><ProductAttributes :schema="order.product_snapshot.attribute_schema" :model-value="order.product_snapshot.attributes" readonly/></template>
     </el-tab-pane>
     <el-tab-pane name="progress" label="履约进展">
       <TableToolbar :loading="loading" :refresh="()=>refresh()" />

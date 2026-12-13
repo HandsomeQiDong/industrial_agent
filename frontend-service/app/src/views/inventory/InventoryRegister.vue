@@ -13,6 +13,7 @@ import TableToolbar from '../../components/common/TableToolbar.vue'
 import ResetFiltersButton from '../../components/common/ResetFiltersButton.vue'
 import AddRecordRow from '../../components/common/AddRecordRow.vue'
 import RequestState from '../../components/RequestState.vue'
+import ProductEditor from '../../components/ProductEditor.vue'
 import InventoryMasterEditor from '../../components/inventory/InventoryMasterEditor.vue'
 import InventoryDocumentEditor from '../../components/inventory/InventoryDocumentEditor.vue'
 import InventoryPicker from '../../components/inventory/InventoryPicker.vue'
@@ -51,7 +52,8 @@ function batchLabel(id){return detail.value?.batches?.find(x=>x.batch_id===id)?.
 onBeforeUnmount(()=>exportRequest?.abort())
 </script>
 <template><div class="crm-workspace inventory-workspace"><header class="crm-heading"><h1>{{page.title}}</h1><span class="inventory-hint">主仓库<span v-if="isStock"> · 现存数量按物料、货架和批次统计</span></span></header>
-<InventoryMasterEditor v-if="editor&&master" :resource="resource" :record="editing" @close="editor=false" @saved="saved"/>
+<ProductEditor v-if="editor&&resource==='items'&&!editing" force-stock initial-stock-category="原材料" @close="editor=false" @saved="saved"/>
+<InventoryMasterEditor v-if="editor&&master&&(resource!=='items'||editing)" :resource="resource" :record="editing" @close="editor=false" @saved="saved"/>
 <InventoryDocumentEditor v-if="editor&&resource==='documents'" :document="editing" :initial-kind="fixedKind||'采购入库'" :catalog="detail||undefined" @close="editor=false" @saved="saved"/>
 <el-tabs v-if="isStock&&!legacyCategory" :model-value="category||'全部'" @update:model-value="v=>category=v==='全部'?'':v"><el-tab-pane v-for="name in ['全部','原材料','半成品','成品']" :key="name" :name="name" :label="name"/></el-tabs>
 <section class="crm-register" :aria-label="page.title"><TableToolbar class="crm-filters inventory-filters" :refresh="refresh" :loading="loading" :disabled="busy||exporting" :export-action="exportData"><label class="crm-filter-field crm-search-field"><span>搜索{{names[resource]||'库存'}}</span><el-input v-model="keyword" clearable :prefix-icon="Search" placeholder="名称、编号、型号或批次" :aria-label="'搜索'+page.title"/></label>

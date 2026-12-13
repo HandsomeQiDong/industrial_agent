@@ -31,7 +31,7 @@ class ItemForm(Form):
     item_name:str=Field(min_length=1,max_length=100)
     model:str=Field(default='',max_length=100)
     category:Literal['原材料','半成品','成品']
-    sourcing:Literal['外购','自制','外购/自制']='外购'
+    sourcing:Literal['外购','自制','外购/自制','仅存量']='外购'
     unit:str=Field(min_length=1,max_length=20)
     quantity_precision:int=Field(default=0,ge=0,le=6,strict=True)
     batch_tracked:StrictBool=True
@@ -80,7 +80,7 @@ class AttachmentForm(Form):
 MODELS={'items':ItemForm,'racks':RackForm,'batches':BatchForm,'documents':DocumentForm}
 KEYS={'items':'item_id','racks':'rack_id','batches':'batch_id','documents':'document_id'}
 SOURCES={
- 'items':("inventory_items i LEFT JOIN inventory_racks r ON r.rack_id=i.default_rack_id", "i.*,i.version::text AS version,r.rack_name,(EXISTS(SELECT 1 FROM inventory_documents d CROSS JOIN LATERAL jsonb_array_elements(d.lines) l WHERE l->>'item_id'=i.item_id::text) OR EXISTS(SELECT 1 FROM product_boms b CROSS JOIN LATERAL jsonb_array_elements(b.components) l WHERE l->>'item_id'=i.item_id::text)) AS used",'i.item_id','i.item_code,i.item_name,i.model',{'category':'i.category','active':"CASE WHEN i.is_active THEN '1' ELSE '0' END",'tracked':"CASE WHEN i.batch_tracked THEN '1' ELSE '0' END"}),
+ 'items':("inventory_items i JOIN products p USING(product_id) LEFT JOIN inventory_racks r ON r.rack_id=i.default_rack_id", "i.*,i.is_active AS stock_is_active,(i.is_active AND p.is_active AND p.can_stock) AS is_active,i.version::text AS version,r.rack_name,public.inventory_item_used(i.item_id) AS used",'i.item_id','i.item_code,i.item_name,i.model',{'category':'i.category','active':"CASE WHEN i.is_active AND p.is_active AND p.can_stock THEN '1' ELSE '0' END",'tracked':"CASE WHEN i.batch_tracked THEN '1' ELSE '0' END"}),
  'racks':('inventory_racks r','r.*,r.version::text AS version','r.rack_id','r.rack_code,r.rack_name',{'active':"CASE WHEN r.is_active THEN '1' ELSE '0' END"}),
  'batches':('inventory_batches b JOIN inventory_items i USING(item_id)','b.*,b.version::text AS version,i.item_name,i.model,i.unit,EXISTS(SELECT 1 FROM inventory_ledger g WHERE g.batch_id=b.batch_id) AS used','b.batch_id','b.batch_code,i.item_code,i.item_name,i.model,b.supplier_batch,b.furnace_number,b.supplier_name',{'item':'b.item_id::text'}),
  'documents':('inventory_documents d LEFT JOIN production_work_orders w USING(work_order_id)',"d.*,d.version::text AS version,w.work_order_number",'d.document_id','d.document_number,d.remark,d.order_id,w.work_order_number',{'kind':'d.kind','status':'d.status','work_order':'d.work_order_id::text'}),
@@ -131,7 +131,7 @@ def register_inventory_routes(mcp,get_connection,register_response,register_filt
         if isinstance(exc,(psycopg.errors.SerializationFailure,psycopg.errors.DeadlockDetected)):return JSONResponse({'error':'库存同时发生变更，请刷新后重试；本次操作未记账'},status_code=409)
         if isinstance(exc,psycopg.IntegrityError):return JSONResponse({'error':'资料重复、来源不存在或已被业务引用，请核对后重试'},status_code=409)
         if isinstance(exc,psycopg.DataError):return JSONResponse({'error':'数量或标识格式无效，请检查数值范围和小数位'},status_code=422)
-        return JSONResponse({'error':'库存操作失败，请检查连接和迁移020'},status_code=503)
+        return JSONResponse({'error':'库存操作失败，请检查连接和迁移021'},status_code=503)
     def mutation(resource,method,payload,actor):
         with get_connection() as conn:return save_inventory(conn,resource,method,payload,actor)
     def action(payload,actor):

@@ -37,6 +37,7 @@ services:
       - ./migrations/018_quotation_base_data.sql:/docker-entrypoint-initdb.d/17-quotation-base-data.sql:ro
       - ./migrations/019_products.sql:/docker-entrypoint-initdb.d/18-products.sql:ro
       - ./migrations/020_inventory.sql:/docker-entrypoint-initdb.d/19-inventory.sql:ro
+      - ./migrations/021_product_master.sql:/docker-entrypoint-initdb.d/20-product-master.sql:ro
 
     networks:
       - delivery-network

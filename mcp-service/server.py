@@ -567,7 +567,7 @@ def register_filters(params, search, equals, base_filters=()):
 
 
 async def register_response(request, *, query, source, key, sort, search, equals, choices, base_filters=(),
-                            detail_query=None, selected_value="%s", date_ranges=None):
+                            detail_query=None, selected_value="%s", date_ranges=None,filter_builder=None):
     params = request.query_params
     try:
         page = int(params.get("page", "1"))
@@ -575,7 +575,10 @@ async def register_response(request, *, query, source, key, sort, search, equals
             raise ValueError
     except ValueError:
         return JSONResponse({"error": "页码必须是正整数"}, status_code=400)
-    filters, values = register_filters(params, search, equals, base_filters)
+    try:
+        filters, values = filter_builder(params) if filter_builder else register_filters(params, search, equals, base_filters)
+    except ValueError as exc:
+        return JSONResponse({'error':str(exc)},status_code=422)
     for param, (field, operator) in (date_ranges or {}).items():
         if value := params.get(param):
             try:
