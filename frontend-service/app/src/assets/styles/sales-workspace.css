@@ -114,16 +114,6 @@
 .crm-editor-dialog .sales-editor-actions .el-button + .el-button { margin: 0; }
 .crm-editor-dialog .el-select { width: 100%; }
 .crm-editor-dialog .el-select__wrapper { min-height: var(--crm-control-height); padding-inline: 12px; border-radius: var(--radius-control); }
-.quote-editor-dialog .quote-head-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.quote-editor-dialog .quote-products { display: block; }
-.quote-editor-dialog .quote-products-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin: 0 0 16px; }
-.quote-editor-dialog .quote-products-toolbar small { line-height: 1.8; }
-.quote-editor-dialog .quote-item { padding-block: 20px; border-bottom: 1px solid var(--edge); }
-.quote-editor-dialog .quote-item:last-child { border-bottom: 0; padding-bottom: 0; }
-.quote-editor-dialog .quote-item-fields { display: grid; grid-template-columns: minmax(140px, 1.6fr) minmax(100px, 1.2fr) repeat(5, minmax(0, 1fr)); gap: 12px; }
-.quote-editor-dialog .quote-technical-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
-.quote-editor-dialog details { margin-block: 16px; }
-.quote-editor-dialog summary { width: fit-content; cursor: pointer; color: var(--accent); font-size: 13px; padding-block: 4px; }
 @container (min-width: 1100px) {
   .crm-layout.with-selection { grid-template-columns: minmax(0, 1fr) 360px; }
   .crm-layout.with-selection .crm-detail { border-top: 0; border-left: 1px solid var(--edge); padding: 0 0 0 var(--s4); }
@@ -150,10 +140,6 @@
   .sales-info-grid > div { grid-template-columns: 100px minmax(0, 1fr); }
   .sales-totals { justify-content: flex-start; }
 }
-@media (max-width: 1000px) {
-  .quote-editor-dialog .quote-head-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .quote-editor-dialog .quote-item-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
 @media (max-width: 540px) {
   .crm-editor-dialog .el-dialog__header { padding: 20px 20px 0; }
   .crm-form-intro { margin: 8px 20px 20px; }
@@ -165,9 +151,6 @@
   .crm-workspace .el-table .is-link { min-height: 44px; }
   .crm-editor-dialog .sales-form-scroll { padding-inline: 20px; max-height: 58vh; }
   .crm-editor-dialog .sales-editor-actions { padding: 16px 20px; }
-  .quote-editor-dialog .quote-head-fields { grid-template-columns: 1fr; }
-  .quote-editor-dialog .quote-item-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .quote-editor-dialog .quote-technical-fields { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
   .crm-workspace *, .crm-editor-dialog * { transition: none !important; }
