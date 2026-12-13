@@ -1,4 +1,5 @@
 <script setup>
+import TableToolbar from './common/TableToolbar.vue'
 import { canWrite } from '../stores/auth.js'
 import { computed, ref, watch } from 'vue'
 import axios from 'axios'
@@ -61,7 +62,7 @@ const details = {
       </dl>
     </el-tab-pane>
     <el-tab-pane name="progress" label="履约进展">
-      <el-button text :disabled="loading" @click="refresh()">刷新履约进展</el-button>
+      <TableToolbar :loading="loading" :refresh="()=>refresh()" />
       <RequestState :loading="loading" :error="error" @retry="refresh()">
         <template v-if="data">
           <div class="delivery-summary">
@@ -94,10 +95,10 @@ const details = {
       </RequestState>
     </el-tab-pane>
     <el-tab-pane name="followups" label="跟进记录">
-      <div class="toolbar">
+      <TableToolbar class="toolbar" :loading="loading" :refresh="()=>refresh()">
         <span v-if="data">待跟进 {{data.followup_counts.open}} 条 · 已到跟进时间 {{data.followup_counts.due}} 条</span>
-        <div><el-button text :disabled="loading" @click="refresh()">刷新记录</el-button><el-button v-if="canWrite" type="primary" @click="editActivity('followups')">新增跟进</el-button></div>
-      </div>
+        <el-button v-if="canWrite" class="followup-add" type="primary" @click="editActivity('followups')">新增跟进</el-button>
+      </TableToolbar>
       <RequestState :loading="loading" :error="error" @retry="refresh()">
         <template v-if="data">
           <article v-for="record in data.followups" :key="record.followup_id" class="followup-record">
@@ -130,3 +131,5 @@ const details = {
 .followup-record {border-top:1px solid var(--edge);padding:16px 0;}
 .record-text {white-space:pre-wrap;overflow-wrap:anywhere;}
 </style>
+
+<style scoped>.followup-add { margin-inline-start: auto; }</style>

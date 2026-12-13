@@ -1,7 +1,8 @@
 <script setup>
+import TableToolbar from '../../components/common/TableToolbar.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import axios from 'axios'
-import { ArrowDown, ChatDotRound, Coin, Cpu, Monitor, Refresh } from '@element-plus/icons-vue'
+import { ArrowDown, ChatDotRound, Coin, Cpu, Monitor } from '@element-plus/icons-vue'
 import PageHeading from '../../components/common/PageHeading.vue'
 import StatusLabel from '../../components/common/StatusLabel.vue'
 import { canUseAI } from '../../stores/auth.js'
@@ -82,14 +83,14 @@ onBeforeUnmount(() => request?.abort())
 
 <template>
   <div class="service-status-page">
-    <PageHeading title="服务连接状态"><el-button :icon="Refresh" :loading="checking" @click="checkConnection">检查业务连接</el-button></PageHeading>
+    <PageHeading title="服务连接状态" />
     <p class="status-intro">查看服务验证结果与依据。服务地址统一在系统配置中维护。</p>
     <section class="connection-overview" aria-label="业务连接检查结果" aria-live="polite" :aria-busy="checking">
       <div class="overview-message"><StatusLabel :tone="businessState.tone">{{businessState.label}}</StatusLabel><h2>{{summary.title}}</h2><p>{{summary.description}}</p></div>
       <dl class="connection-meta"><div><dt>最近检查 · 北京时间</dt><dd><time v-if="checkedAt" :datetime="checkedAt.toISOString()">{{checkedTime}}</time><span v-else>{{checkedTime}}</span></dd></div><div><dt>请求耗时</dt><dd>{{checking?'等待响应…':duration===null?'':duration+' ms'}}</dd></div></dl>
     </section>
     <section class="service-directory" aria-label="服务组件">
-      <header class="directory-heading"><h2>服务组件</h2><span>{{services.length}} 项服务 · 展开查看详情</span></header>
+      <TableToolbar as="header" class="directory-heading" :loading="checking" :refresh="checkConnection"><h2>服务组件</h2><span>{{services.length}} 项服务 · 展开查看详情</span></TableToolbar>
       <ul class="service-list">
         <li v-for="service in services" :key="service.id" :class="{'is-expanded':expanded===service.id}" :data-service="service.id">
           <button type="button" class="service-row" :aria-expanded="expanded===service.id" :aria-controls="'connection-detail-'+service.id" @click="expanded=expanded===service.id?'':service.id">

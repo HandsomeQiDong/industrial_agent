@@ -1,4 +1,5 @@
 <script setup>
+import DataActionButton from '../../components/common/DataActionButton.vue'
 import { computed, onMounted } from 'vue'
 import axios from 'axios'
 import { useRoute, useRouter } from 'vue-router'
@@ -42,8 +43,8 @@ const range = computed({ get: () => route.query.range === 'month' ? 'month' : 'w
   </div>
   <KeyOrders />
   <section class="panel"><div class="toolbar"><h2>最新生产事件</h2><div class="actions">
-    <el-button text size="small" :disabled="eventsLoading" @click="loadEvents()">刷新</el-button>
-    <router-link :to="{name:'events.feed'}">查看事件中心 →</router-link></div></div>
+    <router-link :to="{name:'events.feed'}">查看事件中心 →</router-link>
+    <DataActionButton :loading="eventsLoading" :action="()=>loadEvents()" /></div></div>
     <RequestState :loading="eventsLoading" :error="eventsError" @retry="loadEvents()">
       <router-link v-for="e in events" :key="e.event_id" class="event-line" :to="{name:'events.feed',query:{event:e.event_id}}">
         <time :datetime="e.occurred_at" :title="new Date(e.occurred_at).toLocaleString('zh-CN', {timeZone:'Asia/Shanghai'})">{{ eventClock.format(new Date(e.occurred_at)) }}</time>

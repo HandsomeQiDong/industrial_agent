@@ -1,7 +1,8 @@
 <script setup>
+import DataActionButton from './common/DataActionButton.vue'
 import DataOrigin from './common/DataOrigin.vue'
 defineProps({ summary: Object, error: String, loading: Boolean, panel: Boolean })
-defineEmits(['refresh'])
+const emit = defineEmits(['refresh'])
 const metrics = [
   ['total', '待交付订单'],
   ['in_production', '生产中订单'],
@@ -12,8 +13,8 @@ const metrics = [
   <div v-for="[key, label] in metrics" :key="key" :class="{ panel }">
     <el-statistic :value="summary?.[key]" :formatter="summary ? undefined : () => '—'" :aria-busy="loading"
       :class="{ 'at-risk': key === 'overdue' && summary?.overdue > 0 }">
-      <template #title>{{ label }}{{ key === 'total' ? '' : ' · 数据库' }}
-        <el-button v-if="key === 'total'" link size="small" :disabled="loading" aria-label="刷新订单统计" @click="$emit('refresh')">刷新</el-button>
+      <template #title><div class="metric-title"><span>{{ label }}{{ key === 'total' ? '' : ' · 数据库' }}</span>
+        <DataActionButton v-if="key === 'total'" :loading="loading" :action="()=>emit('refresh')" /></div>
         <DataOrigin v-if="key === 'total'" :updated-at="summary?.as_of" :loading="loading" :error="error" />
       </template>
       <template #suffix>{{ summary ? '笔' : error ? '读取失败' : '读取中' }}</template>
@@ -28,3 +29,5 @@ const metrics = [
     </el-statistic>
   </div>
 </template>
+
+<style scoped>.metric-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; }</style>

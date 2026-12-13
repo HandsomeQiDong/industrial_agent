@@ -1,4 +1,5 @@
 <script setup>
+import TableToolbar from '../../components/common/TableToolbar.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Search } from '@element-plus/icons-vue'
@@ -44,13 +45,13 @@ function selectEvent(id) {
 }
 </script>
 <template>
-  <PageHeading title="生产事件中心"><el-button @click="refresh()">刷新</el-button>
+  <PageHeading title="生产事件中心">
     <el-radio-group :model-value="route.name" size="small" @update:model-value="switchView">
       <el-radio-button value="events.feed">列表</el-radio-button><el-radio-button value="events.timeline">时间轴</el-radio-button>
     </el-radio-group>
   </PageHeading>
   <section class="panel">
-    <div class="filter-row">
+    <TableToolbar class="filter-row" :loading="loading" :refresh="()=>refresh()">
       <el-select v-model="category" clearable placeholder="全部事件分类" aria-label="事件分类">
         <el-option v-for="item in data?.categories" :key="item" :value="item" />
       </el-select>
@@ -60,7 +61,7 @@ function selectEvent(id) {
       <el-input v-model="keyword" :prefix-icon="Search" clearable placeholder="搜索事件或订单" aria-label="搜索事件" />
       <el-button v-if="category || order || keyword" text size="small" @click="clearFilters">清除筛选</el-button>
       <small v-if="data" class="result-count">{{ data.total }} 条事件</small>
-    </div>
+    </TableToolbar>
     <RequestState :loading="loading" :error="error" @retry="refresh()">
       <el-table v-if="route.name === 'events.feed'" :data="data?.items" row-key="event_id"
         empty-text="无匹配事件" @row-click="row => selectEvent(row.event_id)">

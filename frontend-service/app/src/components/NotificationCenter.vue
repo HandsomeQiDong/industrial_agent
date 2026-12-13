@@ -1,6 +1,7 @@
 <script setup>
+import DataActionButton from './common/DataActionButton.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Bell, ArrowLeft, Refresh } from '@element-plus/icons-vue'
+import { Bell, ArrowLeft } from '@element-plus/icons-vue'
 import axios from 'axios'
 import { useRouter } from 'vue-router'
 import { useResource } from '../composables/useResource.js'
@@ -55,7 +56,7 @@ const time=value=>new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shangha
   <el-popover v-model:visible="open" trigger="click" placement="bottom-end" popper-class="notification-popover" :width="420" :z-index="2400">
     <template #reference><button class="notification-trigger" title="消息通知" :aria-label="totalUnread?'消息通知，有未读消息':'消息通知'" :aria-expanded="open"><el-icon><Bell /></el-icon><span v-if="totalUnread" class="notification-dot" aria-hidden="true" /></button></template>
     <section aria-label="消息通知中心" class="notification-center" @keydown.esc="open=false">
-      <div class="notification-heading"><strong>消息通知</strong><span role="status">{{summaryError?'未读状态暂不可用':totalUnread?totalUnread+' 条未读':'暂无未读消息'}}</span><el-button text :icon="Refresh" aria-label="刷新通知" :loading="loading" :disabled="busy" @click="selected=null;refresh()" /></div>
+      <div class="notification-heading"><strong>消息通知</strong><span role="status">{{summaryError?'未读状态暂不可用':totalUnread?totalUnread+' 条未读':'暂无未读消息'}}</span><DataActionButton :loading="loading" :disabled="busy" :action="()=>{selected=null;return refresh()}" /></div>
       <el-tabs v-model="category" class="notification-tabs"><el-tab-pane v-for="(label,key) in types" :key="key" :name="key" :label="label+(unread[key]?' '+unread[key]:'')" :disabled="busy" /></el-tabs>
       <el-alert v-if="writeError" :title="writeError" type="error" :closable="false" role="alert"><el-button v-if="selected" size="small" :disabled="busy" @click="read(selected)">重试标记已读</el-button><el-button v-else size="small" :disabled="busy" @click="readAll">重试</el-button></el-alert>
       <article v-if="selected" class="notification-detail">

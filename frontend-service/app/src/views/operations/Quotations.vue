@@ -1,7 +1,8 @@
 <script setup>
+import TableToolbar from '../../components/common/TableToolbar.vue'
 import { canWrite } from '../../stores/auth.js'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { Refresh, Search } from '@element-plus/icons-vue'
+import { Search } from '@element-plus/icons-vue'
 import axios from 'axios'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRegister } from '../../composables/useRegister.js'
@@ -116,12 +117,12 @@ function showHistory() {
 </script>
 <template>
   <div class="crm-workspace quotations-workspace">
-  <header class="crm-heading"><div><h1>产品报价</h1></div><el-button :icon="Refresh" :loading="loading" @click="refresh()">刷新</el-button></header>
+  <header class="crm-heading"><div><h1>产品报价</h1></div></header>
   <QuotationEditor v-if="editorOpen" :quote="editing" @close="editorOpen=false" @saved="saved" />
   <div class="crm-layout">
   <section class="crm-register" aria-label="报价档案">
 
-    <div class="crm-filters quote-filters">
+    <TableToolbar class="crm-filters quote-filters" :loading="loading" :refresh="()=>refresh()">
       <div class="crm-search-field"><label for="quote-search">搜索报价</label><el-input id="quote-search" v-model="keyword" :prefix-icon="Search" clearable placeholder="单号、客户或主题" aria-label="搜索报价" /></div>
       <div class="crm-status-field"><label for="quote-status">报价状态</label><el-select id="quote-status" v-model="category" clearable placeholder="全部状态" aria-label="报价状态"><el-option v-for="s in statuses" :key="s" :value="s" /></el-select></div>
       <div class="quote-customer-field"><label for="quote-customer">报价客户</label><el-select id="quote-customer" v-model="customer" clearable filterable remote :remote-method="searchCustomers" placeholder="全部客户" aria-label="筛选报价客户">
@@ -132,7 +133,7 @@ function showHistory() {
       <div class="quote-date-field"><label for="quote-date-to">报价止日</label><input id="quote-date-to" v-model="dateTo" type="date" /></div>
       <el-button v-if="keyword||category||customer||owner||dateFrom||dateTo" text @click="clearFilters">清除筛选</el-button>
     <span v-if="data" class="crm-result-count" role="status">{{ keyword||category||customer||owner||dateFrom||dateTo ? '筛选结果' : '共' }} <b>{{data.total}}</b> 条报价版本</span>
-        </div>
+        </TableToolbar>
     <RequestState :loading="loading" :error="error" :has-data="Boolean(data)" @retry="refresh()">
       <el-table :data="data?.items" row-key="quotation_id" :row-class-name="({row}) => row.quotation_id === selectedId ? 'crm-row-selected' : ''" @row-click="q=>selectedId=q.quotation_id">
         <el-table-column label="报价单 / 主题" min-width="240"><template #default="{row}">

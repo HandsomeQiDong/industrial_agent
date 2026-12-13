@@ -1,6 +1,7 @@
 <script setup>
+import TableToolbar from '../../components/common/TableToolbar.vue'
 import { canWrite } from '../../stores/auth.js'
-import { Refresh, Search, Star, StarFilled } from '@element-plus/icons-vue'
+import { Search, Star, StarFilled } from '@element-plus/icons-vue'
 import { nextTick, ref, watch } from 'vue'
 import axios from 'axios'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -71,13 +72,12 @@ async function changeOrder(row, remove = false) {
   <div class="crm-workspace sales-orders-workspace">
   <header class="crm-heading">
     <div><h1>销售订单</h1></div>
-    <el-button :icon="Refresh" :loading="loading" @click="refresh()">刷新</el-button>
   </header>
   <OrderEditor v-if="editorOpen" :order="editing" @close="editorOpen = false" @saved="saved" />
   <div class="crm-layout">
     <section class="crm-register" aria-label="订单档案">
 
-      <div class="crm-filters">
+      <TableToolbar class="crm-filters" :loading="loading" :refresh="()=>refresh()">
         <div v-if="customer" class="crm-search-field"><span>正在查看关联客户的订单</span><el-button text size="small" @click="customer = ''">显示全部客户</el-button></div>
         <div class="crm-search-field"><label for="sales-order-search">搜索订单</label>
         <el-input id="sales-order-search" v-model="keyword" :prefix-icon="Search" clearable placeholder="订单号、客户或产品" aria-label="搜索订单" /></div>
@@ -87,7 +87,7 @@ async function changeOrder(row, remove = false) {
         </el-select></div>
         <el-button v-if="keyword || category" text size="small" @click="router.replace({query:{...route.query,keyword:undefined,category:undefined}})">清除筛选</el-button>
       <span v-if="data" class="crm-result-count" role="status">{{ keyword || category ? '筛选结果' : '共' }} <b>{{ data.total }}</b> 条订单</span>
-        </div>
+        </TableToolbar>
       <RequestState :loading="loading" :error="error" :has-data="Boolean(data)" @retry="refresh()">
         <el-table :data="data?.items" row-key="order_id" :row-class-name="({row}) => row.order_id === order ? 'crm-row-selected' : ''"
           @row-click="row => order = row.order_id">

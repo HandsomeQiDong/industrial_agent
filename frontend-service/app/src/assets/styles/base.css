@@ -22,8 +22,8 @@ time, .object-id { font: 12px/1.5 var(--font-mono); font-variant-numeric: tabula
 .status-label[data-tone="danger"] { color: var(--danger); }
 .status-label[data-tone="info"] { color: var(--info); }
 .filter-row { margin-bottom: var(--s4); }
-.filter-row > .el-input { width: min(260px, 100%); }
-.filter-row > .el-select { width: min(176px, 100%); }
+.filter-row > .el-input, .filter-row > .table-toolbar-fields > .el-input { width: min(260px, 100%); }
+.filter-row > .el-select, .filter-row > .table-toolbar-fields > .el-select { width: min(176px, 100%); }
 .filter-row .result-count { margin-left: auto; }
 .details-link { display: inline-block; margin-top: var(--s4); }
 .readonly-notice { color:var(--muted); font-size:12px; margin-bottom:var(--s3); }

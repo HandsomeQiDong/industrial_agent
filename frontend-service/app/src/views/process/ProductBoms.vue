@@ -1,7 +1,8 @@
 <script setup>
+import TableToolbar from '../../components/common/TableToolbar.vue'
 import { canWrite } from '../../stores/auth.js'
 import { computed, nextTick, ref, watch } from 'vue'
-import { Refresh, Search } from '@element-plus/icons-vue'
+import { Search } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import axios from 'axios'
 import { useRouter } from 'vue-router'
@@ -66,13 +67,13 @@ async function remove(){
     <SplitPane :active="Boolean(selectedId)">
       <section class="crm-register" aria-label="BOM档案">
 
-        <div class="crm-filters bom-toolbar">
+        <TableToolbar class="crm-filters bom-toolbar" :loading="loading" :refresh="()=>refresh()">
           <div class="crm-search-field"><label for="bom-search">搜索 BOM</label><el-input id="bom-search" v-model="keyword" :prefix-icon="Search" clearable placeholder="编号、物料编码、名称或规格" aria-label="搜索BOM" /></div>
           <div class="crm-status-field"><label for="bom-status">单据状态</label><el-select id="bom-status" v-model="category" clearable placeholder="全部状态" aria-label="BOM状态"><el-option v-for="state in ['草稿','已审核','已启用','已停用']" :key="state" :value="state" /></el-select></div>
           <el-button v-if="keyword||category||customer" text @click="router.replace({query:{bom:selectedId || undefined}})">清除筛选</el-button>
           <span v-if="data" class="crm-result-count" role="status">{{data.total}} 个版本</span>
-          <el-button :icon="Refresh" :loading="loading" aria-label="刷新 BOM" @click="refresh()">刷新</el-button>
-        </div>
+
+        </TableToolbar>
         <RequestState :loading="loading" :error="error" :has-data="Boolean(data)" @retry="refresh()">
           <el-table :data="data?.items" row-key="bom_id" :row-class-name="({row})=>row.bom_id===selectedId?'crm-row-selected':''" @row-click="row=>selectedId=row.bom_id">
             <template #empty><div class="bom-empty"><strong>{{keyword||category||customer?'没有匹配的BOM':'还没有产品BOM'}}</strong><p>{{keyword||category||customer?'调整筛选条件，或从下方新增。':'从下方新增母件与子件，保存草稿后审核启用。'}}</p></div></template>

@@ -1,7 +1,8 @@
 <script setup>
+import TableToolbar from '../../components/common/TableToolbar.vue'
 import { canWrite } from '../../stores/auth.js'
 import { nextTick, ref, watch } from 'vue'
-import { Refresh, Search } from '@element-plus/icons-vue'
+import { Search } from '@element-plus/icons-vue'
 import axios from 'axios'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
@@ -64,13 +65,12 @@ function statusTone(status) {
   <div class="crm-workspace">
     <header class="crm-heading">
       <div><h1>客户管理</h1></div>
-      <el-button :icon="Refresh" :loading="loading" @click="refresh()">刷新</el-button>
     </header>
     <CustomerEditor v-if="editorOpen" :customer="editing" @close="editorOpen = false" @saved="saved" />
     <div class="crm-layout" :class="{'with-selection': customerId}">
       <section ref="registerPanel" class="crm-register" aria-label="客户档案">
 
-        <div class="crm-filters">
+        <TableToolbar class="crm-filters" :loading="loading" :refresh="()=>refresh()">
           <div class="crm-search-field">
             <label for="crm-search">搜索客户</label>
             <el-input id="crm-search" v-model="keyword" :prefix-icon="Search" placeholder="客户名称、编号或联系人" clearable />
@@ -83,7 +83,7 @@ function statusTone(status) {
           </div>
           <el-button v-if="keyword || category" text @click="router.replace({query:{...route.query,keyword:undefined,category:undefined}})">清除筛选</el-button>
         <span v-if="data" class="crm-result-count" role="status">{{ keyword || category ? '筛选结果' : '共' }} <b>{{ data.total }}</b> 位客户</span>
-        </div>
+        </TableToolbar>
         <RequestState :loading="loading" :error="error" :has-data="Boolean(data)" @retry="refresh()">
           <el-table :data="data?.items" row-key="customer_id" :row-class-name="({row}) => row.customer_id === customerId ? 'crm-row-selected' : ''"
             @row-click="row => customerId = row.customer_id">

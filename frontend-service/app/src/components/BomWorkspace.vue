@@ -1,8 +1,8 @@
 <script setup>
+import TableToolbar from './common/TableToolbar.vue'
 import { computed, ref, watch } from 'vue'
 import axios from 'axios'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Download } from '@element-plus/icons-vue'
 import { useResource } from '../composables/useResource.js'
 import { quantityText as number } from '../utils/display.js'
 import RequestState from './RequestState.vue'
@@ -58,11 +58,11 @@ async function linked(){linking.value=false;await refresh(1);ElMessage.success('
       <el-tab-pane label="历史版本" name="history" />
       <el-tab-pane :label="'关联订单'+(data?'（'+data.orders_total+'）':'')" name="orders" />
     </el-tabs>
-    <form v-if="['structure','summary'].includes(tab)" class="bom-calculation" @submit.prevent="calculate">
+    <TableToolbar as="form" v-if="['structure','summary'].includes(tab)" class="bom-calculation" :loading="loading" :refresh="()=>refresh()" :export-action="csv" :export-disabled="!data" @submit.prevent="calculate">
       <label for="bom-production-quantity">生产数量</label><input id="bom-production-quantity" v-model="quantity" required inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,6})?" /><span>{{bom.unit}}</span>
       <el-button native-type="submit" :loading="loading">展开计算</el-button>
-      <el-button :icon="Download" :disabled="!data || loading" @click="csv">导出 CSV</el-button>
-    </form>
+
+    </TableToolbar>
     <RequestState :loading="loading" :error="error" @retry="refresh()">
       <template v-if="data">
         <template v-if="['structure','summary'].includes(tab)">
