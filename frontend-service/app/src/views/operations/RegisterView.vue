@@ -1,4 +1,6 @@
 <script setup>
+import ResetFiltersButton from '../../components/common/ResetFiltersButton.vue'
+import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
 import PageHeading from '../../components/common/PageHeading.vue'
 import StatusLabel from '../../components/common/StatusLabel.vue'
 import { Search } from '@element-plus/icons-vue'
@@ -23,6 +25,7 @@ function show(row) {
   router.replace({ query:{ ...route.query, order:row.order, workOrder:row.workOrder, inspection:quality.value ? row.id : undefined } })
 }
 function close() { router.replace({ query:{ ...route.query, order:undefined, workOrder:undefined, inspection:undefined } }) }
+const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category})
 </script>
 <template>
   <PageHeading :title="route.meta.title" />
@@ -30,7 +33,7 @@ function close() { router.replace({ query:{ ...route.query, order:undefined, wor
   <section class="panel"><div class="filter-row">
     <el-input v-model="keyword" :prefix-icon="Search" clearable placeholder="搜索编号或名称" aria-label="搜索编号或名称" />
     <el-select v-model="category" clearable placeholder="全部状态" aria-label="状态"><el-option v-for="c in categories" :key="c" :value="c" /></el-select>
-    <el-button v-if="keyword || category" text size="small" @click="router.replace({query:{...route.query,keyword:undefined,category:undefined}})">清除筛选</el-button>
+    <ResetFiltersButton :active="filtersActive" :action="resetFilters" />
     <small class="result-count">{{ rows.length }} 条记录</small>
   </div>
   <el-table row-key="id" highlight-current-row :current-row-key="selectedId" :data="rows" empty-text="没有匹配的示例记录" @row-click="show">

@@ -1,4 +1,6 @@
 <script setup>
+import ResetFiltersButton from '../../components/common/ResetFiltersButton.vue'
+import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
 import TableToolbar from '../../components/common/TableToolbar.vue'
 import { canWrite } from '../../stores/auth.js'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
@@ -110,10 +112,10 @@ async function removeDraft() {
   } finally {busy.value=false}
 }
 function print() { try{printQuotation(detail.value)}catch(cause){ElMessage.error(cause.message)} }
-function clearFilters() {router.replace({query:{quote:selectedId.value || undefined}})}
 function showHistory() {
   router.replace({query:{quote:selectedId.value,keyword:detail.value.quotation_number}})
 }
+const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,customer,owner,date_from:dateFrom,date_to:dateTo})
 </script>
 <template>
   <div class="crm-workspace quotations-workspace">
@@ -131,7 +133,7 @@ function showHistory() {
       <div class="quote-owner-field"><label for="quote-owner">销售负责人</label><el-input id="quote-owner" v-model="owner" clearable placeholder="全部负责人" aria-label="筛选负责人" /></div>
       <div class="quote-date-field"><label for="quote-date-from">报价起日</label><input id="quote-date-from" v-model="dateFrom" type="date" /></div>
       <div class="quote-date-field"><label for="quote-date-to">报价止日</label><input id="quote-date-to" v-model="dateTo" type="date" /></div>
-      <el-button v-if="keyword||category||customer||owner||dateFrom||dateTo" text @click="clearFilters">清除筛选</el-button>
+      <ResetFiltersButton :active="filtersActive" :action="resetFilters" />
     <span v-if="data" class="crm-result-count" role="status">{{ keyword||category||customer||owner||dateFrom||dateTo ? '筛选结果' : '共' }} <b>{{data.total}}</b> 条报价版本</span>
         </TableToolbar>
     <RequestState :loading="loading" :error="error" :has-data="Boolean(data)" @retry="refresh()">
@@ -146,7 +148,7 @@ function showHistory() {
         <el-table-column label="含税总额（元）" min-width="160" align="right"><template #default="{row}"><span class="sales-amount">{{row.grand_total}}</span></template></el-table-column>
         <el-table-column prop="quote_date" label="报价日期" min-width="120" />
         <el-table-column prop="valid_until" label="有效期至" min-width="120" />
-        <template #empty><div class="crm-empty"><h3>{{ keyword||category||customer||owner||dateFrom||dateTo ? '没有找到匹配的报价' : '还没有产品报价' }}</h3><p>{{ keyword||category||customer||owner||dateFrom||dateTo ? '试试其他关键词，或清除筛选条件。' : '从下方新建报价，开始维护报价与产品明细。' }}</p></div></template>
+        <template #empty><div class="crm-empty"><h3>{{ keyword||category||customer||owner||dateFrom||dateTo ? '没有找到匹配的报价' : '还没有产品报价' }}</h3><p>{{ keyword||category||customer||owner||dateFrom||dateTo ? '试试其他关键词，或重置筛选条件。' : '从下方新建报价，开始维护报价与产品明细。' }}</p></div></template>
       </el-table>
     </RequestState>
     <AddRecordRow label="新建报价" @create="edit()" />

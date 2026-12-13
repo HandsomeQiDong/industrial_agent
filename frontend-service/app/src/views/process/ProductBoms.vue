@@ -1,4 +1,6 @@
 <script setup>
+import ResetFiltersButton from '../../components/common/ResetFiltersButton.vue'
+import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
 import TableToolbar from '../../components/common/TableToolbar.vue'
 import { canWrite } from '../../stores/auth.js'
 import { computed, nextTick, ref, watch } from 'vue'
@@ -59,6 +61,7 @@ async function remove(){
     await axios.delete('/api/boms',{data:{bom_id:bom.bom_id,version:bom.version}});selectedId.value='';await refresh();ElMessage.success('草稿已删除')
   }catch(cause){if(cause!=='cancel'&&cause!=='close')ElMessage.error(cause.response?.data?.error || '删除失败')}finally{busy.value=false}
 }
+const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,customer})
 </script>
 <template>
   <div class="crm-workspace product-bom-workspace">
@@ -70,7 +73,7 @@ async function remove(){
         <TableToolbar class="crm-filters bom-toolbar" :loading="loading" :refresh="()=>refresh()">
           <div class="crm-search-field"><label for="bom-search">搜索 BOM</label><el-input id="bom-search" v-model="keyword" :prefix-icon="Search" clearable placeholder="编号、物料编码、名称或规格" aria-label="搜索BOM" /></div>
           <div class="crm-status-field"><label for="bom-status">单据状态</label><el-select id="bom-status" v-model="category" clearable placeholder="全部状态" aria-label="BOM状态"><el-option v-for="state in ['草稿','已审核','已启用','已停用']" :key="state" :value="state" /></el-select></div>
-          <el-button v-if="keyword||category||customer" text @click="router.replace({query:{bom:selectedId || undefined}})">清除筛选</el-button>
+          <ResetFiltersButton :active="filtersActive" :action="resetFilters" />
           <span v-if="data" class="crm-result-count" role="status">{{data.total}} 个版本</span>
 
         </TableToolbar>

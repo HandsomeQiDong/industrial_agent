@@ -1,4 +1,6 @@
 <script setup>
+import ResetFiltersButton from '../../components/common/ResetFiltersButton.vue'
+import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
 import TableToolbar from '../../components/common/TableToolbar.vue'
 import { canWrite } from '../../stores/auth.js'
 import { Search, Star, StarFilled } from '@element-plus/icons-vue'
@@ -67,6 +69,7 @@ async function changeOrder(row, remove = false) {
     await refresh()
   } finally { writing.value = false }
 }
+const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,customer})
 </script>
 <template>
   <div class="crm-workspace sales-orders-workspace">
@@ -85,7 +88,7 @@ async function changeOrder(row, remove = false) {
         <el-select id="sales-order-status" v-model="category" clearable placeholder="全部状态" aria-label="订单状态">
           <el-option v-for="item in data?.categories" :key="item" :value="item" />
         </el-select></div>
-        <el-button v-if="keyword || category" text size="small" @click="router.replace({query:{...route.query,keyword:undefined,category:undefined}})">清除筛选</el-button>
+        <ResetFiltersButton :active="filtersActive" :action="resetFilters" />
       <span v-if="data" class="crm-result-count" role="status">{{ keyword || category ? '筛选结果' : '共' }} <b>{{ data.total }}</b> 条订单</span>
         </TableToolbar>
       <RequestState :loading="loading" :error="error" :has-data="Boolean(data)" @retry="refresh()">
@@ -110,7 +113,7 @@ async function changeOrder(row, remove = false) {
             <el-button link type="primary" :disabled="writing" @click.stop="openEditor(row)">编辑</el-button>
             <el-button link type="danger" :disabled="writing" @click.stop="changeOrder(row, true)">删除</el-button>
           </template></el-table-column>
-          <template #empty><div class="crm-empty"><h3>{{ keyword || category ? '没有找到匹配的订单' : '还没有销售订单' }}</h3><p>{{ keyword || category ? '试试其他关键词，或清除筛选条件。' : '从下方新增订单，开始维护订单资料。' }}</p></div></template>
+          <template #empty><div class="crm-empty"><h3>{{ keyword || category ? '没有找到匹配的订单' : '还没有销售订单' }}</h3><p>{{ keyword || category ? '试试其他关键词，或重置筛选条件。' : '从下方新增订单，开始维护订单资料。' }}</p></div></template>
         </el-table>
       </RequestState>
       <AddRecordRow label="新增订单" @create="openEditor()" />

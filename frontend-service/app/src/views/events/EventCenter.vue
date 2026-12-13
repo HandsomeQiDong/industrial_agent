@@ -1,4 +1,6 @@
 <script setup>
+import ResetFiltersButton from '../../components/common/ResetFiltersButton.vue'
+import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
 import TableToolbar from '../../components/common/TableToolbar.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -37,12 +39,10 @@ function time(value) {
   return new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })
 }
 function switchView(name) { router.push({ name, query: route.query }) }
-function clearFilters() {
-  router.replace({ query: { ...route.query, category: undefined, order: undefined, keyword: undefined } })
-}
 function selectEvent(id) {
   router.replace({ query: { ...route.query, event: id || undefined, file: undefined } })
 }
+const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,order})
 </script>
 <template>
   <PageHeading title="生产事件中心">
@@ -59,7 +59,7 @@ function selectEvent(id) {
         <el-option v-for="id in data?.orders" :key="id" :value="id" />
       </el-select>
       <el-input v-model="keyword" :prefix-icon="Search" clearable placeholder="搜索事件或订单" aria-label="搜索事件" />
-      <el-button v-if="category || order || keyword" text size="small" @click="clearFilters">清除筛选</el-button>
+      <ResetFiltersButton :active="filtersActive" :action="resetFilters" />
       <small v-if="data" class="result-count">{{ data.total }} 条事件</small>
     </TableToolbar>
     <RequestState :loading="loading" :error="error" @retry="refresh()">

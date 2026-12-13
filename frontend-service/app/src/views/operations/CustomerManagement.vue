@@ -1,4 +1,6 @@
 <script setup>
+import ResetFiltersButton from '../../components/common/ResetFiltersButton.vue'
+import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
 import TableToolbar from '../../components/common/TableToolbar.vue'
 import { canWrite } from '../../stores/auth.js'
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
@@ -95,6 +97,7 @@ function time(value) { return new Date(value).toLocaleString('zh-CN', { timeZone
 function statusTone(status) {
   return { '潜在客户': 'info', '合作客户': 'success', '暂停合作': 'warning', '流失客户': 'neutral' }[status] || 'neutral'
 }
+const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category})
 </script>
 <template>
   <div class="crm-workspace">
@@ -116,7 +119,7 @@ function statusTone(status) {
               <el-option v-for="status in customerStatuses" :key="status" :value="status" />
             </el-select>
           </div>
-          <el-button v-if="keyword || category" text @click="router.replace({query:{...route.query,keyword:undefined,category:undefined}})">清除筛选</el-button>
+          <ResetFiltersButton :active="filtersActive" :action="resetFilters" :disabled="exporting"/>
         <span v-if="data" class="crm-result-count" role="status">{{ keyword || category ? '筛选结果' : '共' }} <b>{{ data.total }}</b> 位客户</span>
         </TableToolbar>
         <RequestState :loading="loading" :error="error" :has-data="Boolean(data)" @retry="refresh()">
@@ -142,7 +145,7 @@ function statusTone(status) {
             <template #empty>
               <div class="crm-empty">
                 <h3>{{ keyword || category ? '没有找到匹配的客户' : '还没有客户档案' }}</h3>
-                <p>{{ keyword || category ? '试试其他关键词，或清除筛选条件。' : '从下方新增客户，开始维护客户资料。' }}</p>
+                <p>{{ keyword || category ? '试试其他关键词，或重置筛选条件。' : '从下方新增客户，开始维护客户资料。' }}</p>
               </div>
             </template>
           </el-table>

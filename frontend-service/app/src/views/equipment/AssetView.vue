@@ -1,4 +1,5 @@
 <script setup>
+import ResetFiltersButton from '../../components/common/ResetFiltersButton.vue'
 import PageHeading from '../../components/common/PageHeading.vue'
 import { Search } from '@element-plus/icons-vue'
 import { computed, reactive, ref, watch } from 'vue'
@@ -45,7 +46,7 @@ function show(asset) {
 </script>
 <template>
   <PageHeading title="设备台账"><el-button type="primary" @click="open = true; error = ''">新增阀门资产</el-button></PageHeading>
-  <div class="panel"><div class="filter-row"><el-input v-model="query" :prefix-icon="Search" clearable aria-label="搜索台账" placeholder="搜索位号、名称或位置" /><small v-if="apiEnabled" class="result-count">{{ filtered.length }} 台设备</small></div>
+  <div class="panel"><div class="filter-row"><el-input v-model="query" :prefix-icon="Search" clearable aria-label="搜索台账" placeholder="搜索位号、名称或位置" /><ResetFiltersButton :active="Boolean(query)" :action="()=>{query=''}" /><small v-if="apiEnabled" class="result-count">{{ filtered.length }} 台设备</small></div>
     <el-table :data="filtered" :empty-text="apiEnabled ? (query ? '无匹配设备' : '尚未登记阀门资产') : '等待资产台账接入'" @row-click="show">
     <el-table-column label="阀门位号" min-width="150"><template #default="{ row }"><el-button link type="primary" @click.stop="show(row)">{{ row.tag_number }}</el-button></template></el-table-column>
     <el-table-column prop="name" label="名称" min-width="130" /><el-table-column prop="location" label="位置" min-width="120" />

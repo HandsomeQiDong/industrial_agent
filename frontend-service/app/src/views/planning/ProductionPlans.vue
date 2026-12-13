@@ -1,4 +1,6 @@
 <script setup>
+import ResetFiltersButton from '../../components/common/ResetFiltersButton.vue'
+import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
 import TableToolbar from '../../components/common/TableToolbar.vue'
 import { canWrite } from '../../stores/auth.js'
 import {computed,ref,watch,nextTick} from 'vue'
@@ -42,6 +44,7 @@ async function act(action,label){if(unavailable.value||!plan.value)return;const 
 const changes=['quantity','bom_id','owner_name','start_date','finish_date','priority','delay_reason','remark']
 const labels={quantity:'数量',bom_id:'BOM',owner_name:'负责人',start_date:'开工',finish_date:'完工',priority:'优先级',delay_reason:'延期原因',remark:'备注'}
 function describe(event){if(!event.before)return '创建草稿';const fields=changes.filter(k=>event.before[k]!==event.after[k]).map(k=>labels[k]+': '+(event.before[k]??'—')+' → '+(event.after[k]??'—'));return [event.before.status!==event.after.status?event.before.status+' → '+event.after.status:'',...fields].filter(Boolean).join('；')||'更新记录'}
+const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,order,owner,start_from:from,start_to:to})
 </script>
 <template>
  <div class="crm-workspace"><PageHeading :title="progressOnly?'生产进度':'生产计划'"/><ProductionPlanEditor v-if="editor" :plan="editing" :order-id="order" @close="editor=false" @saved="saved"/>
@@ -50,8 +53,8 @@ function describe(event){if(!event.before)return '创建草稿';const fields=cha
  <div class="crm-status-field"><label for="plan-status">单据状态</label><el-select id="plan-status" v-model="category" clearable placeholder="全部状态"><el-option v-for="s in ['草稿','已确认','已取消','已关闭']" :key="s" :value="s"/></el-select></div>
  <div class="crm-status-field"><label for="plan-owner">负责人</label><el-select id="plan-owner" v-model="owner" clearable placeholder="全部负责人" aria-label="筛选计划负责人"><el-option v-for="user in ownerOptions||[]" :key="user.user_id" :value="user.user_id" :label="user.username"/></el-select></div>
  <label class="plan-date">开工起日<input v-model="from" type="date" aria-label="开工起日"/></label><label class="plan-date">开工止日<input v-model="to" type="date" aria-label="开工止日"/></label>
- <span v-if="data" class="crm-result-count">{{data.total}} 份计划</span></TableToolbar>
- <p v-if="order||owner||keyword||category||from||to" class="plan-note"><span v-if="order">当前订单：{{order}}。</span><router-link :to="{name:'planning.plans'}">清除筛选 / 查看全部计划</router-link></p>
+ <ResetFiltersButton :active="filtersActive" :action="resetFilters" /><span v-if="data" class="crm-result-count">{{data.total}} 份计划</span></TableToolbar>
+ <p v-if="order" class="plan-note">当前订单：{{order}}。</p>
  <el-alert v-if="ownerError" :title="ownerError" type="error" :closable="false"><el-button @click="loadOwners()">重试负责人筛选</el-button></el-alert>
  <RequestState :loading="loading" :error="error" :has-data="Boolean(data)" @retry="refresh()"><el-table :data="data?.items||[]" row-key="plan_id" @row-click="row=>selected=row.plan_id" :row-class-name="({row})=>row.plan_id===selected?'crm-row-selected':''">
  <template #empty><p>暂无匹配的生产计划，从下方新增。</p></template>
