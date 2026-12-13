@@ -924,8 +924,24 @@ def csv_cell(value):
     return text
 
 
-def customer_export(params):
+def customer_filters(params):
     filters, values = register_filters(params, CUSTOMER_SEARCH, CUSTOMER_FILTERS)
+    for param, fields in {'industry': ('c.industry',), 'contact': ('c.contact_name', 'c.phone'), 'owner': ('c.owner_name',)}.items():
+        empty = params.get(param + '_empty', '')
+        if empty not in ('', '1'):
+            raise ValueError('客户列筛选条件无效')
+        if empty == '1':
+            filters.append(' AND '.join("NULLIF(btrim(COALESCE(" + field + ",'')), '') IS NULL" for field in fields))
+        elif value := params.get(param, '').strip():
+            if len(value) > 200:
+                raise ValueError('列筛选关键词最多200个字符')
+            filters.append("strpos(lower(concat_ws(' ', " + ','.join(fields) + ")), lower(%s)) > 0")
+            values.append(value)
+    return filters, values
+
+
+def customer_export(params):
+    filters, values = customer_filters(params)
     where = ' WHERE ' + ' AND '.join(filters) if filters else ''
     output = io.StringIO(newline='')
     writer = csv.writer(output, quoting=csv.QUOTE_ALL)
@@ -946,6 +962,8 @@ def customer_export(params):
 async def export_customers(request: Request) -> Response:
     try:
         content = await run_in_threadpool(customer_export, request.query_params)
+    except ValueError as exc:
+        return JSONResponse({'error': str(exc)}, status_code=422)
     except psycopg.Error:
         return JSONResponse({'error': '客户导出失败，请检查业务服务连接后重试'}, status_code=503)
     filename = '客户资料-' + datetime.now(BUSINESS_TZ).strftime('%Y%m%d-%H%M%S') + '.csv'
@@ -961,7 +979,7 @@ async def customers(request: Request) -> JSONResponse:
         request, query="c.*, c.xmin::text AS version", source="public.customers c", key="c.customer_id::text",
         sort="c.updated_at DESC, c.customer_id",
         search=CUSTOMER_SEARCH,
-        equals=CUSTOMER_FILTERS, choices={"categories": "c.status"},
+        equals=CUSTOMER_FILTERS, choices={"categories": "c.status"}, filter_builder=customer_filters,
     )
 
 

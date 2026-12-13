@@ -2,6 +2,7 @@
 import ResetFiltersButton from '../../components/common/ResetFiltersButton.vue'
 import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
 import TableToolbar from '../../components/common/TableToolbar.vue'
+import ColumnFilter from '../../components/common/ColumnFilter.vue'
 import { canWrite } from '../../stores/auth.js'
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { Search } from '@element-plus/icons-vue'
@@ -17,11 +18,22 @@ import { useRegister } from '../../composables/useRegister.js'
 import { usePageQuery } from '../../composables/usePageQuery.js'
 const keyword = usePageQuery('keyword')
 const category = usePageQuery('category')
+const industry = usePageQuery('industry'), industryEmpty = usePageQuery('industry_empty')
+const contact = usePageQuery('contact'), contactEmpty = usePageQuery('contact_empty')
+const owner = usePageQuery('owner'), ownerEmpty = usePageQuery('owner_empty')
 const customerId = usePageQuery('customer')
 const route = useRoute()
 const router = useRouter()
-const { data, loading, error, refresh } = useRegister('/api/customers',
-  () => ({ keyword: keyword.value, category: category.value }), customerId)
+const filters=()=>({keyword:keyword.value,category:category.value,industry:industry.value,industry_empty:industryEmpty.value,
+  contact:contact.value,contact_empty:contactEmpty.value,owner:owner.value,owner_empty:ownerEmpty.value})
+// Retain the table headings during requests so column-filter keyboard focus survives.
+const { data, loading, error, refresh } = useRegister('/api/customers',filters,customerId,{retainData:true})
+function applyColumnFilter(key,{value,empty}){
+  const query={...route.query,[key]:value||undefined}
+  if(key!=='category')query[key+'_empty']=empty?'1':undefined
+  delete query.page
+  return router.replace({query})
+}
 const editorOpen = ref(false)
 const editing = ref(null)
 const deleting = ref(false)
@@ -35,7 +47,7 @@ async function exportCustomers() {
   exporting.value = true
   exportRequest = new AbortController()
   // Capture filters at the click; later edits do not change this export's scope.
-  const params = { keyword: keyword.value, category: category.value }
+  const params = filters()
   try {
     const response = await axios.get('/api/customers/export', {
       params, responseType: 'blob', signal: exportRequest.signal, timeout: 120000
@@ -97,7 +109,7 @@ function time(value) { return new Date(value).toLocaleString('zh-CN', { timeZone
 function statusTone(status) {
   return { '潜在客户': 'info', '合作客户': 'success', '暂停合作': 'warning', '流失客户': 'neutral' }[status] || 'neutral'
 }
-const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category})
+const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,industry,industry_empty:industryEmpty,contact,contact_empty:contactEmpty,owner,owner_empty:ownerEmpty})
 </script>
 <template>
   <div class="crm-workspace">
@@ -113,14 +125,8 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category})
             <label for="crm-search">搜索客户</label>
             <el-input id="crm-search" v-model="keyword" :prefix-icon="Search" placeholder="客户名称、编号或联系人" clearable />
           </div>
-          <div class="crm-status-field">
-            <label for="crm-status">客户阶段</label>
-            <el-select id="crm-status" v-model="category" placeholder="全部客户阶段" aria-label="客户阶段" clearable>
-              <el-option v-for="status in customerStatuses" :key="status" :value="status" />
-            </el-select>
-          </div>
           <ResetFiltersButton :active="filtersActive" :action="resetFilters" :disabled="exporting"/>
-        <span v-if="data" class="crm-result-count" role="status">{{ keyword || category ? '筛选结果' : '共' }} <b>{{ data.total }}</b> 位客户</span>
+        <span v-if="data" class="crm-result-count" role="status">{{ filtersActive ? '筛选结果' : '共' }} <b>{{ data.total }}</b> 位客户</span>
         </TableToolbar>
         <RequestState :loading="loading" :error="error" :has-data="Boolean(data)" @retry="refresh()">
           <el-table :data="data?.items" row-key="customer_id" :row-class-name="({row}) => row.customer_id === customerId ? 'crm-row-selected' : ''"
@@ -129,23 +135,23 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category})
               <el-button class="crm-customer-name" link type="primary" @click.stop="customerId = row.customer_id">{{ row.customer_name }}</el-button>
               <span class="crm-secondary crm-customer-code">{{ row.customer_code }}</span>
             </template></el-table-column>
-            <el-table-column label="客户阶段" min-width="120"><template #default="{row}">
+            <el-table-column label="客户阶段" min-width="140"><template #header><ColumnFilter label="客户阶段" :model-value="category" :options="customerStatuses" @apply="value=>applyColumnFilter('category',value)"/></template><template #default="{row}">
               <span class="crm-status" :data-tone="statusTone(row.status)">{{ row.status || '—' }}</span>
             </template></el-table-column>
-            <el-table-column label="行业" min-width="120"><template #default="{row}">{{ row.industry || '—' }}</template></el-table-column>
-            <el-table-column label="主要联系人 / 电话" min-width="170"><template #default="{row}">
+            <el-table-column label="行业" min-width="120"><template #header><ColumnFilter label="行业" :model-value="industry" :empty="industryEmpty==='1'" placeholder="输入行业关键词" @apply="value=>applyColumnFilter('industry',value)"/></template><template #default="{row}">{{ row.industry || '—' }}</template></el-table-column>
+            <el-table-column label="主要联系人 / 电话" min-width="190"><template #header><ColumnFilter label="主要联系人 / 电话" :model-value="contact" :empty="contactEmpty==='1'" placeholder="输入联系人姓名或电话" empty-label="姓名和电话均未填写" @apply="value=>applyColumnFilter('contact',value)"/></template><template #default="{row}">
               <span class="crm-contact-name">{{ row.contact_name || '—' }}</span>
               <span class="crm-secondary">{{ row.phone || '—' }}</span>
             </template></el-table-column>
-            <el-table-column label="销售负责人" min-width="110"><template #default="{row}">{{ row.owner_name || '未分配' }}</template></el-table-column>
+            <el-table-column label="销售负责人" min-width="140"><template #header><ColumnFilter label="销售负责人" :model-value="owner" :empty="ownerEmpty==='1'" placeholder="输入负责人姓名" empty-label="未分配" @apply="value=>applyColumnFilter('owner',value)"/></template><template #default="{row}">{{ row.owner_name || '未分配' }}</template></el-table-column>
             <el-table-column v-if="canWrite" label="操作" width="124" fixed="right"><template #default="{row}">
               <el-button link type="primary" @click.stop="edit(row)">编辑</el-button>
               <el-button link type="danger" :disabled="deleting" @click.stop="remove(row)">删除</el-button>
             </template></el-table-column>
             <template #empty>
               <div class="crm-empty">
-                <h3>{{ keyword || category ? '没有找到匹配的客户' : '还没有客户档案' }}</h3>
-                <p>{{ keyword || category ? '试试其他关键词，或重置筛选条件。' : '从下方新增客户，开始维护客户资料。' }}</p>
+                <h3>{{ filtersActive ? '没有找到匹配的客户' : '还没有客户档案' }}</h3>
+                <p>{{ filtersActive ? '试试其他关键词，或重置筛选条件。' : '从下方新增客户，开始维护客户资料。' }}</p>
               </div>
             </template>
           </el-table>

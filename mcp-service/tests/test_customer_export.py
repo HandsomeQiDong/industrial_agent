@@ -99,3 +99,51 @@ def test_export_db_failure_is_json_not_partial_csv(client, service, monkeypatch)
     assert response.status_code == 503
     assert '导出失败' in response.json()['error']
     assert 'content-disposition' not in response.headers
+
+
+def test_column_filters_combine_across_pages_and_export(client, service):
+    marker = '列筛选-' + uuid4().hex
+    for index in range(52):
+        service.insert_table_row('customers', {'customer_name': marker + str(index), 'status': '合作客户',
+            'industry': '机械制造', 'contact_name': '李经理', 'phone': '13800001111', 'owner_name': 'Sales 张工'})
+    for change in ({'industry': '食品行业'}, {'contact_name': '王经理', 'phone': '13900002222'},
+                   {'owner_name': '其他负责人'}, {'status': '流失客户'}):
+        service.insert_table_row('customers', {'customer_name': marker, 'status': '合作客户',
+            'industry': '机械制造', 'contact_name': '李经理', 'phone': '13800001111', 'owner_name': 'Sales 张工', **change})
+    params = {'keyword': marker, 'category': '合作客户', 'industry': '制造', 'contact': '李经理', 'owner': 'sales'}
+    first = client.get('/api/customers', params=params).json()
+    second = client.get('/api/customers', params={**params, 'page': 2}).json()
+    assert first['total'] == 52 and len(first['items']) == 50 and len(second['items']) == 2
+    exported = rows(client.get('/api/customers/export', params=params))
+    assert [r['客户编号'] for r in exported] == [r['customer_code'] for r in first['items'] + second['items']]
+    assert client.get('/api/customers', params={**params, 'contact': '1111'}).json()['total'] == 52
+
+
+def test_column_empty_filters_and_single_column_clear(client, service):
+    marker = '空列-' + uuid4().hex
+    for value in (None, '  '):
+        service.insert_table_row('customers', {'customer_name': marker, 'industry': value,
+            'contact_name': value, 'phone': value, 'owner_name': value})
+    service.insert_table_row('customers', {'customer_name': marker, 'contact_name': None, 'phone': '123', 'owner_name': '张工'})
+    params = {'keyword': marker, 'industry_empty': '1', 'contact_empty': '1', 'owner_empty': '1'}
+    assert client.get('/api/customers', params=params).json()['total'] == 2
+    assert len(rows(client.get('/api/customers/export', params=params))) == 2
+    assert client.get('/api/customers', params={'keyword': marker, 'industry_empty': '1'}).json()['total'] == 3
+    assert client.get('/api/customers', params={'keyword': marker, 'contact': '123'}).json()['total'] == 1
+
+
+def test_column_keywords_are_literal_and_bad_filters_match_export_errors(client, service):
+    marker = uuid4().hex
+    special = "_%' OR 1=1 --"
+    service.insert_table_row('customers', {'customer_name': marker, 'industry': special,
+        'contact_name': special, 'owner_name': special})
+    service.insert_table_row('customers', {'customer_name': marker, 'industry': '普通行业', 'contact_name': '正常联系人', 'owner_name': '正常负责人'})
+    for field in ('industry', 'contact', 'owner'):
+        params = {'keyword': marker, field: special}
+        assert client.get('/api/customers', params=params).json()['total'] == 1
+        assert len(rows(client.get('/api/customers/export', params=params))) == 1
+    for params in ({'industry_empty': 'bad'}, {'owner': '长' * 201}):
+        result = client.get('/api/customers', params=params)
+        exported = client.get('/api/customers/export', params=params)
+        assert result.status_code == exported.status_code == 422
+        assert result.json()['error'] == exported.json()['error']
