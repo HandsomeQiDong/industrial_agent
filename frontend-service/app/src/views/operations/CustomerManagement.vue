@@ -1,7 +1,7 @@
 <script setup>
 import TableToolbar from '../../components/common/TableToolbar.vue'
 import { canWrite } from '../../stores/auth.js'
-import { nextTick, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { Search } from '@element-plus/icons-vue'
 import axios from 'axios'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -25,6 +25,41 @@ const editing = ref(null)
 const deleting = ref(false)
 const registerPanel = ref(null)
 const detailPanel = ref(null)
+const exporting = ref(false)
+let exportRequest
+onBeforeUnmount(() => exportRequest?.abort())
+async function exportCustomers() {
+  if (exporting.value) return
+  exporting.value = true
+  exportRequest = new AbortController()
+  // Capture filters at the click; later edits do not change this export's scope.
+  const params = { keyword: keyword.value, category: category.value }
+  try {
+    const response = await axios.get('/api/customers/export', {
+      params, responseType: 'blob', signal: exportRequest.signal, timeout: 120000
+    })
+    if (!response.headers['content-type']?.startsWith('text/csv')) throw Error('客户导出响应无效，请确认前后端版本一致')
+    const disposition = response.headers['content-disposition'] || ''
+    const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1]
+    const filename = encoded ? decodeURIComponent(encoded) : '客户资料.csv'
+    const url = URL.createObjectURL(response.data)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = filename.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+    document.body.append(anchor)
+    anchor.click()
+    anchor.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    ElMessage.success('客户资料已导出')
+  } catch (cause) {
+    if (axios.isCancel(cause)) return
+    let message = cause.message || '客户导出失败，请稍后重试'
+    if (cause.response?.data instanceof Blob) {
+      try { message = JSON.parse(await cause.response.data.text()).error || message } catch { /* Use the fallback message. */ }
+    }
+    ElMessage.error(message)
+  } finally { exporting.value = false }
+}
 watch(customerId, async id => {
   if (!id) return
   await nextTick()
@@ -70,7 +105,7 @@ function statusTone(status) {
     <div class="crm-layout" :class="{'with-selection': customerId}">
       <section ref="registerPanel" class="crm-register" aria-label="客户档案">
 
-        <TableToolbar class="crm-filters" :loading="loading" :refresh="()=>refresh()">
+        <TableToolbar class="crm-filters" :loading="loading" :refresh="()=>refresh()" :export-action="exportCustomers" :disabled="exporting" :export-disabled="!data || Boolean(error)">
           <div class="crm-search-field">
             <label for="crm-search">搜索客户</label>
             <el-input id="crm-search" v-model="keyword" :prefix-icon="Search" placeholder="客户名称、编号或联系人" clearable />

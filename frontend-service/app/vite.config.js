@@ -22,7 +22,7 @@ export default defineConfig(({ mode }) => {
     '^/api/work-orders(?:/reports)?(?:\\?|$)': { target: env.API_ORDERS_PROXY_TARGET || 'http://python-dev:8000', changeOrigin: true },
     '^/api/production-plans(?:/(?:options|materials))?(?:\\?|$)': { target: env.API_ORDERS_PROXY_TARGET || 'http://python-dev:8000', changeOrigin: true },
     '^/api/notifications(?:/read)?(?:\\?|$)': { target: env.API_ORDERS_PROXY_TARGET || 'http://python-dev:8000', changeOrigin: true },
-    '^/api/customers(?:\\?|$)': { target: env.API_ORDERS_PROXY_TARGET || 'http://python-dev:8000', changeOrigin: true },
+    '^/api/customers(?:/export)?(?:\\?|$)': { target: env.API_ORDERS_PROXY_TARGET || 'http://python-dev:8000', changeOrigin: true },
     '^/api/quotations(?:\\?|$)': { target: env.API_ORDERS_PROXY_TARGET || 'http://python-dev:8000', changeOrigin: true },
     '^/api/boms(?:/(?:workspace|orders))?(?:\\?|$)': { target: env.API_ORDERS_PROXY_TARGET || 'http://python-dev:8000', changeOrigin: true },
     '^/api/(?:orders(?:/(?:pending-summary|workspace|milestones|followups))?|(?:production-events|production-event-files)(?:/latest)?)(?:\\?|$)': {

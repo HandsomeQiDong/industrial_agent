@@ -1,0 +1,101 @@
+"""Customer CSV export uses the same authorization and filters as the register."""
+import csv
+import io
+from uuid import uuid4
+
+import psycopg
+from test_user_management import create, session
+
+
+def rows(response):
+    assert response.status_code == 200, response.text
+    assert response.content.startswith(b'\xef\xbb\xbf')
+    assert response.headers['content-type'].startswith('text/csv')
+    assert response.headers['cache-control'] == 'no-store'
+    return list(csv.DictReader(io.StringIO(response.content.decode('utf-8-sig'), newline='')))
+
+
+def test_export_all_filtered_rows_not_current_page(client, service):
+    marker = '客户导出-' + uuid4().hex
+    for index in range(55):
+        service.insert_table_row('customers', {'customer_name': marker + str(index), 'status': '合作客户'})
+    excluded = service.insert_table_row('customers', {'customer_name': marker, 'status': '暂停合作'})
+    params = {'keyword': marker, 'category': '合作客户'}
+    first = client.get('/api/customers', params=params).json()
+    second = client.get('/api/customers', params={**params, 'page': 2}).json()
+    assert len(first['items']) == 50 and len(second['items']) == 5
+    response = client.get('/api/customers/export', params={**params, 'page': 2, 'selected': excluded['customer_id']})
+    exported = rows(response)
+    assert len(exported) == 55
+    assert [row['客户编号'] for row in exported] == [row['customer_code'] for row in first['items'] + second['items']]
+    assert all(row['客户阶段'] == '合作客户' for row in exported)
+    assert 'filename*=UTF-8' in response.headers['content-disposition']
+    assert 'customer_id' not in exported[0] and 'version' not in exported[0]
+
+
+def test_empty_export_has_only_headers(client):
+    response = client.get('/api/customers/export', params={'keyword': uuid4().hex})
+    assert rows(response) == []
+    header = next(csv.reader(io.StringIO(response.content.decode('utf-8-sig'))))
+    assert '客户编号' in header and '更新时间（北京时间）' in header
+
+
+def test_csv_unicode_quotes_newlines_decimals_and_formula_safety(client, service):
+    name = '中文,"企业"-' + uuid4().hex
+    service.insert_table_row('customers', {'customer_name': name, 'contact_name': ' =1+1',
+        'remark': '首行,含逗号\r\n次行"引号"', 'phone': '0012345', 'credit_limit': '123.40'})
+    record, = rows(client.get('/api/customers/export', params={'keyword': name}))
+    assert record['客户全称'] == name
+    assert record['联系人姓名'] == "'=1+1"
+    assert service.csv_cell(" =1+1") == "' =1+1"
+    assert record['备注'] == '首行,含逗号\r\n次行"引号"'
+    assert record['联系电话'] == '0012345'
+    assert record['信用额度（元）'] == '123.40'
+    assert record['年营业收入（元）'] == ''
+    for text in ['=1+1', '+SUM(1,1)', '-1+2', '@SUM(1)', '\t=1', '\r=1', '\n=1']:
+        assert service.csv_cell(text) == "'" + text
+
+
+def test_keyword_is_literal_and_filters_cannot_inject_sql(client, service):
+    marker = uuid4().hex
+    name = marker + "_%' OR 1=1 --"
+    service.insert_table_row('customers', {'customer_name': name})
+    service.insert_table_row('customers', {'customer_name': marker + '-other'})
+    assert len(rows(client.get('/api/customers/export', params={'keyword': name}))) == 1
+    assert rows(client.get('/api/customers/export', params={'keyword': marker, 'category': "' OR 1=1 --"})) == []
+
+
+def test_export_uses_one_snapshot(client, service, monkeypatch):
+    marker = '快照-' + uuid4().hex
+    original = service.insert_table_row('customers', {'customer_name': marker, 'owner_name': '导出前负责人'})
+    encode = service.csv_cell
+    changed = False
+    def concurrent_update(value):
+        nonlocal changed
+        if not changed:
+            changed = True
+            service.update_table_row('customers', {'customer_id': original['customer_id']}, {'owner_name': '并发修改负责人'})
+            service.insert_table_row('customers', {'customer_name': marker + '-并发新增'})
+        return encode(value)
+    monkeypatch.setattr(service, 'csv_cell', concurrent_update)
+    record, = rows(client.get('/api/customers/export', params={'keyword': marker}))
+    assert record['销售负责人'] == '导出前负责人'
+
+
+def test_export_requires_login_and_allows_readonly_accounts(http, service):
+    http.cookies.clear()
+    assert http.get('/api/customers/export').status_code == 401
+    viewer = create(service, role='viewer')
+    session(http, service, viewer)
+    rows(http.get('/api/customers/export', params={'keyword': uuid4().hex}))
+    assert http.post('/api/customers', json={'customer_name': '只读账号禁止新增'}).status_code == 403
+
+
+def test_export_db_failure_is_json_not_partial_csv(client, service, monkeypatch):
+    def fail(_):
+        raise psycopg.OperationalError('test-only')
+    monkeypatch.setattr(service, 'customer_export', fail)
+    response = client.get('/api/customers/export')
+    assert response.status_code == 503
+    assert '导出失败' in response.json()['error']
+    assert 'content-disposition' not in response.headers

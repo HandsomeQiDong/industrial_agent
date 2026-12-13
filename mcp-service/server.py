@@ -7,6 +7,9 @@ import hmac
 import getpass
 import argparse
 import re
+import csv
+import io
+from urllib.parse import quote as quote_url
 from datetime import date, datetime, timezone, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from functools import partial
@@ -26,7 +29,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 import uvicorn
 from product_bom import BomForm, register_bom_routes
@@ -546,6 +549,19 @@ def read_register(query, *, source, key, sort, filters, values, choices, page, s
     return dict(items=rows, total=total, page=page, page_size=size, selected=detail, **options)
 
 
+def register_filters(params, search, equals, base_filters=()):
+    """List and export share literal keyword matching and bound equality filters."""
+    filters, values = list(base_filters), []
+    if keyword := params.get("keyword", "").strip():
+        filters.append(f"strpos(lower(concat_ws(' ', {search})), lower(%s)) > 0")
+        values.append(keyword)
+    for param, field in equals.items():
+        if value := params.get(param):
+            filters.append(f"{field} = %s")
+            values.append(value)
+    return filters, values
+
+
 async def register_response(request, *, query, source, key, sort, search, equals, choices, base_filters=(),
                             detail_query=None, selected_value="%s", date_ranges=None):
     params = request.query_params
@@ -555,14 +571,7 @@ async def register_response(request, *, query, source, key, sort, search, equals
             raise ValueError
     except ValueError:
         return JSONResponse({"error": "页码必须是正整数"}, status_code=400)
-    filters, values = list(base_filters), []
-    if keyword := params.get("keyword", "").strip():
-        filters.append(f"strpos(lower(concat_ws(' ', {search})), lower(%s)) > 0")
-        values.append(keyword)
-    for param, field in equals.items():
-        if value := params.get(param):
-            filters.append(f"{field} = %s")
-            values.append(value)
+    filters, values = register_filters(params, search, equals, base_filters)
     for param, (field, operator) in (date_ranges or {}).items():
         if value := params.get(param):
             try:
@@ -880,14 +889,71 @@ async def write_order_activity(request):
 
 # 8. 客户 HTTP 接口
 
+CUSTOMER_SEARCH = "c.customer_code, c.customer_name, c.short_name, c.tax_id, c.contact_name, c.phone, c.email, c.owner_name"
+CUSTOMER_FILTERS = {"category": "c.status"}
+CUSTOMER_EXPORT_FIELDS = (
+    ('customer_code', '客户编号'), ('customer_name', '客户全称'), ('short_name', '客户简称'),
+    ('tax_id', '统一社会信用代码 / 税号'), ('status', '客户阶段'), ('industry', '所属行业'),
+    ('source', '客户来源'), ('owner_name', '销售负责人'), ('contact_name', '联系人姓名'),
+    ('contact_title', '联系人职务'), ('phone', '联系电话'), ('email', '电子邮箱'), ('website', '企业网站'),
+    ('country', '国家 / 地区'), ('province', '省 / 州'), ('city', '城市'), ('postal_code', '邮政编码'),
+    ('address', '详细地址'), ('billing_address', '账单地址'), ('shipping_address', '收货地址'),
+    ('payment_terms', '付款条件'), ('credit_limit', '信用额度（元）'), ('annual_revenue', '年营业收入（元）'),
+    ('employee_count', '员工人数'), ('remark', '备注'),
+    ('created_at', '创建时间（北京时间）'), ('updated_at', '更新时间（北京时间）'),
+)
+
+
+def csv_cell(value):
+    if value is None:
+        return ''
+    if isinstance(value, datetime):
+        return value.astimezone(BUSINESS_TZ).strftime('%Y-%m-%d %H:%M:%S')
+    text = str(value)
+    # Quoting alone does not stop spreadsheet software from executing formulas.
+    if text.startswith(('\t', '\r', '\n')) or text.lstrip().startswith(('=', '+', '-', '@')):
+        return "'" + text
+    return text
+
+
+def customer_export(params):
+    filters, values = register_filters(params, CUSTOMER_SEARCH, CUSTOMER_FILTERS)
+    where = ' WHERE ' + ' AND '.join(filters) if filters else ''
+    output = io.StringIO(newline='')
+    writer = csv.writer(output, quoting=csv.QUOTE_ALL)
+    writer.writerow([label for _, label in CUSTOMER_EXPORT_FIELDS])
+    fields = sql.SQL(', ').join(sql.Identifier('c', key) for key, _ in CUSTOMER_EXPORT_FIELDS)
+    with get_connection() as conn:
+        conn.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
+        # One snapshot, no page limit and no per-page downloads or partial files.
+        with conn.cursor(name='customer_export') as cursor:
+            cursor.execute(sql.SQL('SELECT {} FROM public.customers c' + where
+                                   + ' ORDER BY c.updated_at DESC, c.customer_id').format(fields), values)
+            for row in cursor:
+                writer.writerow([csv_cell(row[key]) for key, _ in CUSTOMER_EXPORT_FIELDS])
+    return ('\ufeff' + output.getvalue()).encode('utf-8')
+
+
+@mcp.custom_route('/api/customers/export', methods=['GET'])
+async def export_customers(request: Request) -> Response:
+    try:
+        content = await run_in_threadpool(customer_export, request.query_params)
+    except psycopg.Error:
+        return JSONResponse({'error': '客户导出失败，请检查业务服务连接后重试'}, status_code=503)
+    filename = '客户资料-' + datetime.now(BUSINESS_TZ).strftime('%Y%m%d-%H%M%S') + '.csv'
+    return Response(content, media_type='text/csv', headers={
+        'Content-Disposition': "attachment; filename=customers.csv; filename*=UTF-8''" + quote_url(filename),
+        'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store',
+    })
+
 
 @mcp.custom_route("/api/customers", methods=["GET"])
 async def customers(request: Request) -> JSONResponse:
     return await register_response(
         request, query="c.*, c.xmin::text AS version", source="public.customers c", key="c.customer_id::text",
         sort="c.updated_at DESC, c.customer_id",
-        search="c.customer_code, c.customer_name, c.short_name, c.tax_id, c.contact_name, c.phone, c.email, c.owner_name",
-        equals={"category": "c.status"}, choices={"categories": "c.status"},
+        search=CUSTOMER_SEARCH,
+        equals=CUSTOMER_FILTERS, choices={"categories": "c.status"},
     )
 
 
