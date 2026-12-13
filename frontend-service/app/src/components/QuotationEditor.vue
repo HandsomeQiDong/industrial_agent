@@ -28,7 +28,7 @@ const today = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Shanghai'}).forma
 const defaults = { title:'', customer_id:'', seller_name:brand.company, owner_name:currentUser.value?.username || '',
   currency:props.quote?.currency || defaultCode('currency'), quote_date:today, valid_until:today, delivery_date:today, delivery_address:'', payment_terms:'', shipping_fee:'0', remark:'' }
 const form = ref(Object.fromEntries(Object.keys(defaults).map(k => [k, props.quote?.[k] ?? defaults[k]])))
-const newItem = () => ({product:'',product_model:'',dn:'',pressure:'',material:'',connection:'',actuator:'',
+const newItem = () => ({product_id:null,product:'',product_model:'',dn:'',pressure:'',material:'',connection:'',actuator:'',
   technical_requirements:'',quantity:1,unit:defaultCode('unit'),unit_price:'0',discount_percent:'0',tax_percent:'0'})
 const items = ref(props.quote ? props.quote.items.map(i => Object.fromEntries(Object.keys(newItem()).map(k => [k,i[k] ?? '']))) : [newItem()])
 const totals = computed(() => quoteAmounts(items.value, form.value.shipping_fee))
@@ -113,9 +113,12 @@ const columns = [
   {key:'net_amount',label:'未税金额',width:120,readonly:true,numeric:true},
 ]
 function selectProduct(item, product) {
+  item.product_id=product.product_id
   item.product = product.product_name
   item.product_model = product.product_model || ''
-  item.unit = baseData.value.some(i=>i.category==='unit' && i.code===product.unit && i.is_active) ? product.unit : defaultCode('unit')
+  item.unit = product.unit
+  for(const key of ['dn','pressure','material','connection','actuator'])item[key]=product[key]||''
+  if(!item.technical_requirements)item.technical_requirements=product.technical_requirements||''
 }
 function technicalStatus(item) {
   const count = technicalFields.filter(([key]) => String(item[key] || '').trim()).length
@@ -140,15 +143,16 @@ const technicalFields = [['dn','DN'],['pressure','公称压力'],['material','�
         <section class="quote-products" aria-labelledby="quote-line-title">
           <div class="quote-section-heading"><h3 id="quote-line-title">产品明细 <small>{{items.length}} 项产品</small></h3><div><span>{{currencyLabel(form.currency)}} · 未税单价</span><el-popover trigger="click" :width="280"><template #reference><button type="button" class="quote-keyboard-help" aria-label="键盘操作帮助"><el-icon aria-hidden="true"><Tickets /></el-icon></button></template><p>Tab / Enter 切换单元格；Shift 反向切换；Alt + ↑↓ 切换产品行。下拉展开时由选项列表处理按键。</p></el-popover></div></div>
           <EditableDocumentTable v-model:rows="items" :columns="columns" :new-row="newItem" :disabled="busy || !catalogReady" :detail-status="technicalStatus" :detail-filled="item=>technicalFields.some(([key])=>String(item[key]||'').trim())">
-            <template #cell-product="{row,index,disabled}"><QuotationProductPicker v-model="row.product" :label="'产品 '+(index+1)" :disabled="disabled" @select="selectProduct(row,$event)" /></template>
-            <template #cell-unit="{row,index,disabled}"><DictionarySelect v-model="row.unit" category="unit" :label="'单位 '+(index+1)" :historical="historicalUnit(row)" :disabled="disabled" required /></template>
+            <template #cell-product="{row,index,disabled}"><QuotationProductPicker :model-value="row.product" :linked="Boolean(row.product_id)" @unlink="row.product_id=null" @update:model-value="value=>{if(value!==row.product)row.product_id=null;row.product=value}" :label="'产品 '+(index+1)" :disabled="disabled" @select="selectProduct(row,$event)" /></template>
+            <template #cell-product_model="{row,index,disabled}"><input v-model="row.product_model" :readonly="Boolean(row.product_id)" :tabindex="row.product_id?-1:0" :disabled="disabled" maxlength="100" :aria-label="'型号 '+(index+1)" :title="row.product_id?'型号沿用产品档案，修改产品名称可解除关联':undefined" /></template>
+            <template #cell-unit="{row,index,disabled}"><DictionarySelect v-model="row.unit" category="unit" :label="'单位 '+(index+1)" :historical="historicalUnit(row)" :disabled="disabled || Boolean(row.product_id)" required /></template>
             <template #cell-net_amount="{index}"><output class="quote-line-amount" :aria-label="'未税金额 '+(index+1)">{{formatAmount(totals?.rows[index]?.net)}}</output></template>
             <template #details="{row,index,disabled}">
-              <div class="quote-technical-heading"><strong>产品 {{index+1}} · 技术规格</strong><span>仅编辑本行产品参数</span></div>
+              <div class="quote-technical-heading"><strong>产品 {{index+1}} · 技术规格</strong><span>{{row.product_id?'关键规格沿用产品档案；客户特殊要求填写在技术要求中':'仅编辑本行临时产品参数'}}</span></div>
               <div class="quote-technical-fields">
                 <FormField v-for="[key,label] in technicalFields" :key="key" :label="label" :class="{'technical-wide':key==='technical_requirements'}">
                   <textarea v-if="key==='technical_requirements'" v-model="row[key]" :disabled="disabled" rows="1" :aria-label="label+' '+(index+1)" />
-                  <input v-else v-model="row[key]" :disabled="disabled" :maxlength="['dn','pressure'].includes(key) ? 50 : 100" :aria-label="label+' '+(index+1)" />
+                  <input v-else v-model="row[key]" :readonly="Boolean(row.product_id)" :class="{'system-number':row.product_id}" :disabled="disabled" :maxlength="['dn','pressure'].includes(key) ? 50 : 100" :aria-label="label+' '+(index+1)" />
                 </FormField>
               </div>
             </template>

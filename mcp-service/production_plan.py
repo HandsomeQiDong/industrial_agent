@@ -70,9 +70,9 @@ def register_plan_routes(mcp,get_connection,register_response):
             boms=[]
             if order:
                 boms=conn.execute('''SELECT bom_id,bom_code,revision,status,product_code,valid_from,valid_to FROM public.product_boms
-                  WHERE product_name=%s AND product_model=%s AND unit=%s AND (customer_id IS NULL OR customer_id=%s)
+                  WHERE ((%s::uuid IS NULL AND product_id IS NULL AND product_name=%s) OR product_id=%s::uuid) AND product_model=%s AND unit=%s AND (customer_id IS NULL OR customer_id=%s)
                   AND (status='已启用' OR bom_id::text=%s) ORDER BY (bom_id::text=%s) DESC,bom_code,revision DESC LIMIT 100''',
-                  (order['product'],order['product_model'] or '',order['unit'],order['customer_id'],bom_id,bom_id)).fetchall()
+                  (order['product_id'],order['product'],order['product_id'],order['product_model'] or '',order['unit'],order['customer_id'],bom_id,bom_id)).fetchall()
             return dict(order=order,owners=owners,boms=boms)
     @mcp.custom_route('/api/production-plans/options',methods=['GET'])
     async def get_options(request):

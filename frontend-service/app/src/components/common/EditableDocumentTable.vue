@@ -14,7 +14,7 @@ const emit = defineEmits(['update:rows'])
 const root = ref(null), addButton = ref(null), expanded = ref(new Set())
 const keys = new WeakMap()
 const tableId = useId()
-const editorSelector='td[data-column-key] input:not([readonly]):not([disabled]):not([type="hidden"]),td[data-column-key] [role="combobox"][tabindex="0"],td[data-column-key] select:not([disabled])'
+const editorSelector='td[data-column-key] input:not([readonly]):not([disabled]):not([type="hidden"]),td[data-column-key] [role="combobox"][tabindex="0"]:not([disabled]),td[data-column-key] select:not([disabled])'
 let serial = 0
 function rowKey(row) { if (!keys.has(row)) keys.set(row, tableId + '-line-' + ++serial); return keys.get(row) }
 function toggle(row) {

@@ -32,6 +32,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 import uvicorn
+from products import ProductForm, register_product_routes
 from product_bom import BomForm, register_bom_routes
 from notifications import register_notification_routes
 from production_plan import PlanForm, register_plan_routes
@@ -128,7 +129,7 @@ def write_versioned_row(table, key, method, fields):
 
 
 BUSINESS_NUMBER_FIELDS = {
-    'customers': 'customer_code', 'orders': 'order_id', 'quotations': 'quotation_number',
+    'products': 'product_code', 'customers': 'customer_code', 'orders': 'order_id', 'quotations': 'quotation_number',
     'product_boms': 'bom_code', 'production_plans': 'plan_number',
     'production_work_orders': 'work_order_number',
 }
@@ -614,6 +615,7 @@ class OrderKey(BaseModel):
 
 
 class OrderForm(OrderKey):
+    product_id: UUID | None = None
     customer: str = Field(default="", max_length=200)
     customer_id: UUID | None = None
     product: str = Field(min_length=1, max_length=100)
@@ -668,7 +670,7 @@ async def write_sales_order(request: Request) -> JSONResponse:
         fields = body.model_dump()
         if method == 'POST' and fields.get('order_id') is None:
             fields.pop('order_id', None)
-        for name in ("owner_name", "estimated_delivery_date", "customer_id"):
+        for name in ("owner_name", "estimated_delivery_date", "customer_id", "product_id"):
             if name not in body.model_fields_set:
                 fields.pop(name, None)
     except ValidationError as exc:
@@ -682,7 +684,7 @@ async def write_sales_order(request: Request) -> JSONResponse:
     except psycopg.errors.UniqueViolation:
         return JSONResponse({"error": "订单号已存在"}, status_code=409)
     except psycopg.errors.ForeignKeyViolation:
-        return JSONResponse({"error": "该订单已有关联记录，无法删除" if method == 'DELETE' else '关联的客户或来源报价不存在，请重新选择'}, status_code=409)
+        return JSONResponse({"error": "该订单已有关联记录，无法删除" if method == 'DELETE' else '关联的客户、产品档案或来源报价不存在，请重新选择'}, status_code=409)
     except psycopg.errors.CheckViolation as exc:
         return JSONResponse({"error": business_constraint_message(exc)}, status_code=409)
     except psycopg.Error:
@@ -1035,6 +1037,7 @@ async def write_customer(request: Request) -> JSONResponse:
 
 
 class QuoteItem(BaseModel):
+    product_id: UUID | None = None
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     product: str = Field(min_length=1, max_length=100)
     product_model: str | None = Field(default=None, max_length=100)
@@ -1099,8 +1102,10 @@ def validate_table_values(schema, table, values, current=None):
     validated, not blindly copied over stored data. All public aliases resolve to the
     same PostgreSQL table triggers, including direct SQL clients.
     """
-    if schema != 'public' or table not in ('orders', 'customers', 'quotations', 'quotation_items', 'product_boms', 'production_plans', 'production_work_orders', 'production_reports'):
+    if schema != 'public' or table not in ('products', 'orders', 'customers', 'quotations', 'quotation_items', 'product_boms', 'production_plans', 'production_work_orders', 'production_reports'):
         return values
+    if table == 'products' and current is not None and (not values.get('change_reason') or not str(values['change_reason']).strip()):
+        raise ValueError('请填写产品修改原因')
     number_field = BUSINESS_NUMBER_FIELDS.get(table)
     if number_field in values:
         if current is not None and values[number_field] != current[number_field]:
@@ -1108,7 +1113,7 @@ def validate_table_values(schema, table, values, current=None):
         if current is None and values[number_field] is not None and not (
                 table in ('quotations', 'product_boms') and str(values.get('revision', 1)).isdigit() and int(values.get('revision', 1)) > 1):
             raise ValueError('编号由系统自动生成，新增时请勿填写')
-    models = {'orders': OrderForm if current is not None else CreateOrder, 'customers': CustomerForm, 'quotation_items': QuoteItem, 'quotations': QuoteHeader, 'product_boms': BomForm, 'production_plans': PlanForm, 'production_work_orders':WorkOrderForm, 'production_reports':ReportForm}
+    models = {'products': ProductForm, 'orders': OrderForm if current is not None else CreateOrder, 'customers': CustomerForm, 'quotation_items': QuoteItem, 'quotations': QuoteHeader, 'product_boms': BomForm, 'production_plans': PlanForm, 'production_work_orders':WorkOrderForm, 'production_reports':ReportForm}
     model = models[table]
     combined = {**(current or {}), **values}
     fields = {key: value for key, value in combined.items() if key in model.model_fields}
@@ -1183,9 +1188,11 @@ def sync_quote_items(conn, quotation_id, items):
     default_unit=conn.execute("SELECT auth.base_data_default('unit') AS code").fetchone()['code']
     item_values=[item.model_dump() | ({} if 'unit' in item.model_fields_set else {'unit':default_unit}) for item in items]
     matches=[]
-    for values in item_values:
-        match=next((row for row in previous if (row['product'],row['product_model'] or '',row['unit']) == (values['product'],values['product_model'] or '',values['unit'])),None)
-        if match: previous.remove(match)
+    for item,values in zip(items,item_values):
+        match=next((row for row in previous if ('product_id' not in item.model_fields_set or values['product_id'] is None or row['product_id']==values['product_id']) and (row['product'],row['product_model'] or '',row['unit']) == (values['product'],values['product_model'] or '',values['unit'])),None)
+        if match:
+            previous.remove(match)
+            if 'product_id' not in item.model_fields_set: values['product_id']=match['product_id']
         matches.append(match)
     # Delete unused rows before inserting replacements, including at the 100-row limit.
     for row in previous:
@@ -1276,10 +1283,10 @@ def mutate_quote(method, body):
                     "报价单运费":str(row["shipping_fee"]), "技术要求":item["technical_requirements"],
                     "DN":item["dn"],"压力":item["pressure"],"材质":item["material"],
                     "连接":item["connection"],"驱动":item["actuator"]},ensure_ascii=False)
-                created = conn.execute("""INSERT INTO public.orders(customer,customer_id,source_quotation_item_id,
+                created = conn.execute("""INSERT INTO public.orders(customer,customer_id,source_quotation_item_id,product_id,
                     product,product_model,quantity,unit,unit_price,order_date,due_date,remark,owner_name)
-                    VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING order_id""",
-                    (row["customer_snapshot"]["customer_name"],row['customer_id'],item['item_id'],
+                    VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING order_id""",
+                    (row["customer_snapshot"]["customer_name"],row['customer_id'],item['item_id'],item['product_id'],
                      item["product"],item["product_model"],item["quantity"],item["unit"],price,
                      row['quote_date'],row["delivery_date"],note,row['owner_name'])).fetchone()
                 conn.execute("UPDATE public.quotation_items SET generated_order_id=%s WHERE item_id=%s", (created['order_id'],item["item_id"]))
@@ -1316,7 +1323,7 @@ async def write_quotation(request):
     except psycopg.errors.CheckViolation as exc:
         return JSONResponse({"error":business_constraint_message(exc)},status_code=409)
     except psycopg.IntegrityError:
-        return JSONResponse({"error":"报价与数据库记录冲突，请检查客户、编号和关联订单"},status_code=409)
+        return JSONResponse({"error":"报价与数据库记录冲突，请检查客户、产品档案、编号和关联订单"},status_code=409)
     except psycopg.Error:
         return JSONResponse({"error":"报价操作失败，请检查迁移和数据库连接"},status_code=503)
 
@@ -1376,6 +1383,7 @@ async def latest_production_events(request: Request) -> JSONResponse:
 
 
 register_bom_routes(mcp, get_connection, register_response)
+register_product_routes(mcp,get_connection,register_response,register_filters,csv_cell)
 register_notification_routes(mcp, get_connection)
 register_plan_routes(mcp, get_connection, register_response)
 register_execution_routes(mcp, get_connection, register_response)

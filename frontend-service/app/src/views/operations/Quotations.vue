@@ -185,7 +185,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
       </dl>
       <el-table :data="detail.items">
         <el-table-column type="expand"><template #default="{row}"><p class="technical-details">{{[row.dn,row.pressure,row.material,row.connection,row.actuator].filter(Boolean).join(' / ') || '无技术规格'}}<br>{{row.technical_requirements}}</p></template></el-table-column>
-        <el-table-column prop="product" label="产品" min-width="100" /><el-table-column prop="product_model" label="型号" />
+        <el-table-column label="产品" min-width="140"><template #default="{row}"><router-link v-if="row.product_id" :to="{name:'process.products',query:{product:row.product_id}}">{{row.product}}</router-link><span v-else>{{row.product}}<small class="crm-secondary">未关联产品档案</small></span></template></el-table-column><el-table-column prop="product_model" label="型号" />
         <el-table-column label="数量"><template #default="{row}">{{row.quantity}} {{row.unit}}</template></el-table-column>
         <el-table-column prop="unit_price" label="未税单价" min-width="110" />
         <el-table-column prop="discount_percent" label="折扣 %" />

@@ -33,6 +33,7 @@ class BomLine(BaseModel):
 
 
 class BomForm(BaseModel):
+    product_id: UUID | None = None
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
     product_code: str = Field(min_length=1, max_length=50)
     product_name: str = Field(min_length=1, max_length=100)
@@ -138,7 +139,7 @@ def expand_bom(bom, quantity):
     return dict(rows=rows, materials=to_jsonable_python(list(summary.values())))
 
 
-LIST_COLUMNS = """b.bom_id,b.bom_code,b.revision,b.product_code,b.product_name,b.product_model,
+LIST_COLUMNS = """b.bom_id,b.bom_code,b.revision,b.product_id,b.product_snapshot,b.product_code,b.product_name,b.product_model,
     b.base_quantity::text AS base_quantity,b.unit,b.customer_id,c.customer_name,b.status,b.valid_from,b.valid_to,
     b.created_by,b.updated_by,b.updated_at,b.xmin::text AS version,jsonb_array_length(b.components) AS line_count,
     (b.valid_from<=(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date AND
@@ -153,7 +154,7 @@ def register_bom_routes(mcp, get_connection, register_response):
             detail_query=LIST_COLUMNS+',b.components,b.change_reason,b.remark,b.previous_version_id,b.approved_by,b.approved_at,b.created_at',
             source=SOURCE, key='b.bom_id::text', sort='b.updated_at DESC,b.bom_id',
             search='b.bom_code,b.product_code,b.product_name,b.product_model,c.customer_name',
-            equals={'category':'b.status', 'customer':'b.customer_id::text'}, choices={'categories':'b.status'})
+            equals={'category':'b.status', 'customer':'b.customer_id::text', 'product':'b.product_id::text'}, choices={'categories':'b.status'})
 
     def insert(conn, fields, actor, **identity):
         values = {**fields, **identity, 'created_by':actor, 'updated_by':actor}
@@ -175,6 +176,7 @@ def register_bom_routes(mcp, get_connection, register_response):
                 conn.execute('DELETE FROM public.product_boms WHERE bom_id=%s',(body.bom_id,))
             elif method == 'PUT':
                 values = body.model_dump(exclude={'bom_id','version'})
+                if 'product_id' not in body.model_fields_set: values.pop('product_id')
                 values['components'] = Jsonb(to_jsonable_python(values['components']))
                 values['updated_by'] = actor
                 assignments = sql.SQL(',').join(sql.SQL('{}=%s').format(sql.Identifier(key)) for key in values)
@@ -211,7 +213,7 @@ def register_bom_routes(mcp, get_connection, register_response):
             message = '该产品、规格和客户已有启用版本，请先停用原版本' if exc.diag.constraint_name=='product_boms_one_active' else 'BOM编号或版本已存在，请刷新后重试'
             return JSONResponse({'error':message},status_code=409)
         except psycopg.IntegrityError:
-            return JSONResponse({'error':'关联客户或版本不存在，或BOM仍被其他记录引用'},status_code=409)
+            return JSONResponse({'error':'关联客户、产品档案或版本不存在，或BOM仍被其他记录引用'},status_code=409)
         except psycopg.Error:
             return JSONResponse({'error':'BOM操作失败，请检查连接及迁移010'},status_code=503)
 

@@ -60,7 +60,7 @@ export const modules = [
     ['statistics', '质量统计分析']
   ]),
   section('process', '工艺管理', 'Connection', [
-    ['products', '产品管理'],
+    ['products', '产品管理', 'products'],
     ['bom', '产品 BOM', 'boms'],
     ['routes', '工艺路线'],
     ['steps', '工序管理'],

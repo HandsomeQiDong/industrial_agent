@@ -3,6 +3,7 @@ import AutoNumberField from './AutoNumberField.vue'
 import { ref, watch } from 'vue'
 import axios from 'axios'
 import CustomerPicker from './CustomerPicker.vue'
+import ProductPicker from './ProductPicker.vue'
 import EditorDraftNotice from './EditorDraftNotice.vue'
 import { useEditProtection } from '../composables/useEditProtection.js'
 import '../assets/styles/sales-workspace.css'
@@ -10,7 +11,7 @@ import '../assets/styles/sales-workspace.css'
 const props = defineProps({ order: Object })
 const emit = defineEmits(['close', 'saved'])
 const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
-const defaults = { customer: '', customer_id: null, product: '', product_model: '', quantity: 1, unit: '台',
+const defaults = { product_id:null, customer: '', customer_id: null, product: '', product_model: '', quantity: 1, unit: '台',
   unit_price: '', status: '待生产', order_date: today, due_date: '', actual_delivery_date: '', priority: 3, remark: '',
   owner_name: '', estimated_delivery_date: '' }
 const form = ref(Object.fromEntries(Object.entries(defaults).map(([key, value]) => [key, props.order?.[key] ?? value])))
@@ -54,10 +55,11 @@ async function save() {
         <small v-if="order">历史客户名称：{{ order.customer }}{{ !order.customer_id ? ' · 尚未关联客户档案' : '' }}</small>
         <small v-if="order?.source_quotation_item_id">客户沿用来源报价，历史快照保持不变。</small>
       </label>
-      <label><span>产品 <span class="required-mark" aria-hidden="true">*</span></span><input v-model="form.product" required maxlength="100" /></label>
-      <label>规格型号<input v-model="form.product_model" maxlength="100" /></label>
+      <label class="wide">产品档案（临时产品可留空）<ProductPicker v-model="form.product_id" :snapshot="order?.product_snapshot" :disabled="busy || Boolean(order?.source_quotation_item_id&&order?.product_id) || ['已交付','已取消'].includes(order?.status)" @select="row=>{if(row){form.product=row.product_name;form.product_model=row.product_model||'';form.unit=row.unit}}"/><small v-if="order?.source_quotation_item_id">{{order.product_id?'已关联产品和历史资料保持不变。':'来源报价为临时产品，可核对同名、同型号、同单位的档案后关联；不修改原报价。'}}</small></label>
+      <label><span>产品 <span class="required-mark" aria-hidden="true">*</span></span><input v-model="form.product" :readonly="Boolean(form.product_id)" required maxlength="100" /></label>
+      <label>规格型号<input v-model="form.product_model" :readonly="Boolean(form.product_id)" maxlength="100" /></label>
       <label><span>数量 <span class="required-mark" aria-hidden="true">*</span></span><input v-model.number="form.quantity" required type="number" min="1" max="2147483647" step="1" /></label>
-      <label><span>单位 <span class="required-mark" aria-hidden="true">*</span></span><input v-model="form.unit" required maxlength="20" /></label>
+      <label><span>单位 <span class="required-mark" aria-hidden="true">*</span></span><input v-model="form.unit" :readonly="Boolean(form.product_id)" required maxlength="20" /></label>
       <label>单价（元）<input :value="form.unit_price" @input="form.unit_price = $event.target.value"
         inputmode="decimal" pattern="[0-9]{1,12}(\.[0-9]{1,4})?" placeholder="留空表示未报价" /></label>
       <label><span>订单状态 <span class="required-mark" aria-hidden="true">*</span></span><select v-model="form.status" required aria-label="订单状态">

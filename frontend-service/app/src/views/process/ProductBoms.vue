@@ -94,7 +94,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
       <template #detail><section v-if="selectedId" ref="detailPanel" class="crm-detail bom-detail" aria-label="BOM详情">
         <div class="crm-detail-toolbar"><h2>{{detail ? detail.bom_code + ' / V' + detail.revision : 'BOM详情'}}</h2><StatusLabel v-if="detail" :tone="tone(detail.status)">{{detail.status}}</StatusLabel><el-button text @click="selectedId=''">收起</el-button></div>
         <template v-if="detail">
-          <p class="bom-identity">{{detail.product_code}} · {{detail.product_name}} {{detail.product_model}}</p>
+          <p class="bom-identity">{{detail.product_code}} · {{detail.product_name}} {{detail.product_model}} <router-link v-if="detail.product_id" :to="{name:'process.products',query:{product:detail.product_id}}">查看产品档案 →</router-link><span v-else class="crm-secondary">历史母件未关联产品档案</span></p>
           <div v-if="canWrite" class="bom-actions" role="group" aria-label="BOM操作"><el-button v-if="detail.status==='草稿'" :disabled="busy || loading || Boolean(error)" @click="edit(detail)">编辑草稿</el-button><el-button v-for="[action,label] in actions" :key="action" :type="action==='approve'||action==='activate'?'primary':undefined" :disabled="busy || loading || Boolean(error)" @click="act(action,label)">{{label}}</el-button><el-button :disabled="busy || loading || Boolean(error)" @click="act('copy','复制')">复制为新 BOM</el-button><el-button v-if="detail.status==='草稿'" type="danger" plain :disabled="busy || loading || Boolean(error)" @click="remove">删除草稿</el-button></div>
           <BomWorkspace :key="detail.bom_id" :bom="detail" />
         </template>

@@ -44,7 +44,7 @@ const details = {
 </script>
 <template>
   <div class="sales-order-detail">
-  <div class="sales-detail-identity"><h3>{{order.order_id}}</h3><p class="crm-secondary">{{order.customer}} · {{order.product}}</p></div>
+  <div class="sales-detail-identity"><h3>{{order.order_id}}</h3><p class="crm-secondary">{{order.customer}} · {{order.product}}</p><router-link v-if="order.product_id" :to="{name:'process.products',query:{product:order.product_id}}">产品档案：{{order.product_snapshot?.product_code}}</router-link><small v-else class="crm-secondary">未关联产品档案</small></div>
   <p><router-link :to="{name:'planning.plans',query:{order:order.order_id}}">查看 / 编制生产计划 →</router-link></p>
   <p><router-link :to="{name:'planning.work-orders',query:{order:order.order_id}}">查看生产工单与报工 →</router-link> · <router-link :to="{name:'production.progress',query:{order:order.order_id}}">查看真实生产进度 →</router-link></p>
   <p v-if="order.bom_id"><router-link :to="{name:'process.bom',query:{bom:order.bom_id}}">查看关联产品 BOM →</router-link></p>

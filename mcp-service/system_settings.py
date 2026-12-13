@@ -24,10 +24,11 @@ HOME_PAGES={
 NAV_GROUPS=set('overview sales planning production procurement inventory quality process equipment events algorithms agent system'.split())
 DEFAULT_PREFS={'theme':'light','compact_nav':None,'agent_width':560,'home_page':'overview.cockpit','nav_expanded':None}
 RULES=[
- {'title':'业务编号','description':'客户、订单、报价、BOM、生产计划和工单编号在保存时自动生成，生成后只读。报价及 BOM 修订沿用原编号、递增版本；税号、产品型号及物料编码按真实业务资料填写。','page':None},
+ {'title':'业务编号','description':'产品、客户、订单、报价、BOM、生产计划和工单编号在保存时自动生成，生成后只读。报价及 BOM 修订沿用原编号、递增版本；税号、产品型号及子件物料编码按真实业务资料填写。','page':None},
  {'title':'订单编号','description':'保存时自动生成，采用北京时间日期与至少6位全局流水号，不含固定前缀；不允许手工改号。','page':'sales.orders'},
  {'title':'客户资料关联','description':'客户被订单、报价或客户专用 BOM 引用时不能直接删除。停止合作可调整客户阶段，保留历史资料。','page':'sales.customers'},
  {'title':'生产与交付','description':'计划单据状态、有效合格报工进度和销售交付分别管理。计划关闭或工单完工不会自动将订单设为已交付。','page':'planning.plans'},
+ {'title':'产品档案','description':'报价、订单和BOM关联产品ID并保存当时资料；已引用产品不能删除或更换型号、单位和关键规格，停用不影响历史。临时报价订单可在生产计划确认前核对关联产品，不改写原报价。','page':'process.products'},
  {'title':'BOM 版本','description':'确认计划时校验并固定 BOM 版本；已确认资料保留原版，不能因新版启用而改写历史。','page':'process.bom'},
  {'title':'报工与更正','description':'报工保留原始记录，错报须填写原因冲销并更正；合格数量和有效未结目标受统一数量约束。','page':'production.reporting'},
  {'title':'日期与币种','description':'业务日期使用中国时区（Asia/Shanghai）。报价可选择启用的币种，金额统一保留两位，不自动换汇；销售订单仍按人民币管理，外币报价暂不可转单。币种和计量单位由管理员在基础数据中维护。','page':None}]

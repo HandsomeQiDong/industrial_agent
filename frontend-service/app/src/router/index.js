@@ -10,6 +10,7 @@ const views = {
   salesOrders: () => import('../views/operations/SalesOrders.vue'),
   customers: () => import('../views/operations/CustomerManagement.vue'),
   quotations: () => import('../views/operations/Quotations.vue'),
+  products: () => import('../views/process/Products.vue'),
   boms: () => import('../views/process/ProductBoms.vue'),
   productionPlans: () => import('../views/planning/ProductionPlans.vue'),
   workOrders: () => import('../views/production/WorkOrders.vue'),

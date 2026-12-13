@@ -5,13 +5,14 @@ import axios from 'axios'
 import { ElMessageBox } from 'element-plus'
 import { Plus, Delete, CopyDocument } from '@element-plus/icons-vue'
 import CustomerPicker from './CustomerPicker.vue'
+import ProductPicker from './ProductPicker.vue'
 import EditorDraftNotice from './EditorDraftNotice.vue'
 import { useEditProtection } from '../composables/useEditProtection.js'
 import '../assets/styles/sales-workspace.css'
 const props = defineProps({ bom: Object })
 const emit = defineEmits(['close','saved'])
 const today = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date())
-const defaults = {product_code:'',product_name:'',product_model:'',base_quantity:'1',unit:'台',customer_id:null,valid_from:today,valid_to:'',remark:''}
+const defaults = {product_id:null,product_code:'',product_name:'',product_model:'',base_quantity:'1',unit:'台',customer_id:null,valid_from:today,valid_to:'',remark:''}
 const form = ref(Object.fromEntries(Object.keys(defaults).map(key=>[key,props.bom?.[key] ?? defaults[key]])))
 const components = ref(JSON.parse(JSON.stringify(props.bom?.components || [])))
 const busy = ref(false), error = ref('')
@@ -36,6 +37,7 @@ async function remove(line) {
 }
 async function save() {
   if(busy.value)return
+  if(!props.bom && !form.value.product_id){error.value='新建BOM请先选择母件产品档案';return}
   busy.value=true;error.value=''
   try{
     const body={...form.value,valid_to:form.value.valid_to || null,components:components.value}
@@ -52,11 +54,12 @@ async function save() {
       <div class="sales-form-scroll">
         <fieldset :disabled="busy" class="bom-head"><legend>母件资料</legend>
           <AutoNumberField label="BOM 编号 / 版本" :value="bom ? bom.bom_code+' / V'+bom.revision : undefined" placeholder="保存后自动生成 / V1" />
-          <label><span>母件物料编码 <span class="required-mark">*</span></span><input v-model="form.product_code" required maxlength="50" aria-label="母件物料编码" /></label>
-          <label><span>母件名称 <span class="required-mark">*</span></span><input v-model="form.product_name" required maxlength="100" aria-label="母件名称" /></label>
-          <label>规格型号<input v-model="form.product_model" maxlength="100" aria-label="母件规格型号" /></label>
+          <label class="product-picker-field"><span>母件产品档案 <span v-if="!bom" class="required-mark">*</span></span><ProductPicker v-model="form.product_id" :snapshot="bom?.product_snapshot" :disabled="busy" @select="row=>{if(row){form.product_code=row.product_code;form.product_name=row.product_name;form.product_model=row.product_model||'';form.unit=row.unit}}"/><small v-if="bom&&!form.product_id">历史母件尚未关联产品，可核对后手工关联。</small></label>
+          <label><span>母件物料编码 <span class="required-mark">*</span></span><input v-model="form.product_code" :readonly="Boolean(form.product_id)" :class="{'system-number':form.product_id}" required maxlength="50" aria-label="母件物料编码" /></label>
+          <label><span>母件名称 <span class="required-mark">*</span></span><input v-model="form.product_name" :readonly="Boolean(form.product_id)" :class="{'system-number':form.product_id}" required maxlength="100" aria-label="母件名称" /></label>
+          <label>规格型号<input v-model="form.product_model" :readonly="Boolean(form.product_id)" :class="{'system-number':form.product_id}" maxlength="100" aria-label="母件规格型号" /></label>
           <label><span>基准产量 <span class="required-mark">*</span></span><input v-model="form.base_quantity" required inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,6})?" aria-label="基准产量" /></label>
-          <label><span>母件单位 <span class="required-mark">*</span></span><input v-model="form.unit" required maxlength="20" /></label>
+          <label><span>母件单位 <span class="required-mark">*</span></span><input v-model="form.unit" :readonly="Boolean(form.product_id)" :class="{'system-number':form.product_id}" required maxlength="20" /></label>
           <label><span>适用客户（留空为通用）</span><CustomerPicker v-model="form.customer_id" :disabled="busy" :snapshot="bom?.customer_id ? {customer_name:bom.customer_name} : undefined" /><el-button v-if="form.customer_id" text size="small" @click="form.customer_id=null">改为通用 BOM</el-button></label>
           <label><span>生效日期 <span class="required-mark">*</span></span><input v-model="form.valid_from" required type="date" /></label>
           <label>失效日期<input v-model="form.valid_to" :min="form.valid_from" type="date" /></label>
@@ -83,11 +86,12 @@ async function save() {
         <fieldset :disabled="busy"><legend>备注</legend><label class="wide"><textarea v-model="form.remark" rows="2" maxlength="10000" aria-label="BOM备注" /></label></fieldset>
       </div>
       <el-alert v-if="error" :title="error" type="error" :closable="false" role="alert" />
-      <div class="sales-editor-actions"><el-button :disabled="busy" @click="guard.requestClose">取消</el-button><el-button type="primary" native-type="submit" :loading="busy">保存草稿</el-button></div>
+      <div class="sales-editor-actions"><el-button :disabled="busy" @click="guard.requestClose">取消</el-button><el-button type="primary" native-type="submit" :loading="busy" :disabled="!bom&&!form.product_id">保存草稿</el-button></div>
     </form>
   </el-dialog>
 </template>
 <style scoped>
+.product-picker-field{grid-column:span 2}
 .bom-head { grid-template-columns:repeat(3,minmax(0,1fr)); }
 .bom-lines { display:block; }
 .bom-note { color:var(--muted); font-size:13px; line-height:1.7; margin:0 0 12px; }
@@ -98,6 +102,6 @@ async function save() {
 .inline-create-record:hover { background:var(--soft); }
 .inline-create-record:disabled { opacity:.5; cursor:not-allowed; }
 @media(max-width:900px){.bom-head{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:540px){.bom-head{grid-template-columns:1fr}}
+@media(max-width:540px){.product-picker-field{grid-column:auto}.bom-head{grid-template-columns:1fr}}
 </style>
 
