@@ -24,7 +24,9 @@ HOME_PAGES={
 NAV_GROUPS=set('overview sales planning production procurement inventory quality process equipment events algorithms agent system'.split())
 DEFAULT_PREFS={'theme':'light','compact_nav':None,'agent_width':560,'home_page':'overview.cockpit','nav_expanded':None}
 RULES=[
- {'title':'业务编号','description':'产品、客户、订单、报价、BOM、生产计划和工单编号在保存时自动生成，生成后只读。报价及 BOM 修订沿用原编号、递增版本；税号、产品型号及子件物料编码按真实业务资料填写。','page':None},
+ {'title':'业务编号','description':'产品、客户、订单、报价、BOM、生产计划、工单以及库存物料、货架、批次、单据编号在保存时自动生成，生成后只读。报价及 BOM 修订沿用原编号、递增版本；税号、产品型号、供应商批号和炉号按真实业务资料填写。历史未关联的BOM子件编码保留原资料。','page':None},
+ {'title':'库存记账','description':'主仓库按物料、货架、批次记账；草稿不改库存，确认后生成不可改写的流水。禁止负库存，货架移位同时调出调入，盘点账面变化须重新复核，正式单据有原因冲销。','page':'inventory.movements'},
+ {'title':'批次追溯','description':'生产入库按实际领料流水分配投入数量；分配与退料合计不能超领料，未分配时明确提示追溯信息未完善。报工与实物入库分别确认，成品累计入库不超合格报工数量。','page':'inventory.trace'},
  {'title':'订单编号','description':'保存时自动生成，采用北京时间日期与至少6位全局流水号，不含固定前缀；不允许手工改号。','page':'sales.orders'},
  {'title':'客户资料关联','description':'客户被订单、报价或客户专用 BOM 引用时不能直接删除。停止合作可调整客户阶段，保留历史资料。','page':'sales.customers'},
  {'title':'生产与交付','description':'计划单据状态、有效合格报工进度和销售交付分别管理。计划关闭或工单完工不会自动将订单设为已交付。','page':'planning.plans'},

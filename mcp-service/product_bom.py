@@ -18,6 +18,7 @@ Nonnegative = Annotated[Decimal, Field(ge=0, max_digits=18, decimal_places=6)]
 
 
 class BomLine(BaseModel):
+    item_id: UUID | None = None
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
     line_id: UUID = Field(default_factory=uuid4)
     parent_line_id: UUID | None = None
@@ -54,7 +55,7 @@ class BomForm(BaseModel):
         if len(nodes) != len(self.components):
             raise ValueError('子项行标识重复')
         for line in self.components:
-            if line.material_code.upper() == self.product_code.upper():
+            if line.item_id is None and line.material_code.upper() == self.product_code.upper():
                 raise ValueError('母件不能作为自身的子件')
             visited = {line.line_id}
             parent = line.parent_line_id
@@ -64,7 +65,7 @@ class BomForm(BaseModel):
                 ancestor = nodes.get(parent)
                 if not ancestor or ancestor.kind != '自制件':
                     raise ValueError('上级子项不存在或不是自制件')
-                if ancestor.material_code.upper() == line.material_code.upper():
+                if (line.item_id is not None and ancestor.item_id==line.item_id) or (line.item_id is None and ancestor.item_id is None and ancestor.material_code.upper()==line.material_code.upper()):
                     raise ValueError('同一物料不能出现在自身下级，请检查物料编码')
                 visited.add(parent)
                 parent = ancestor.parent_line_id

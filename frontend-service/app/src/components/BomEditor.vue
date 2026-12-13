@@ -6,6 +6,7 @@ import { ElMessageBox } from 'element-plus'
 import { Plus, Delete, CopyDocument } from '@element-plus/icons-vue'
 import CustomerPicker from './CustomerPicker.vue'
 import ProductPicker from './ProductPicker.vue'
+import InventoryPicker from './inventory/InventoryPicker.vue'
 import EditorDraftNotice from './EditorDraftNotice.vue'
 import { useEditProtection } from '../composables/useEditProtection.js'
 import '../assets/styles/sales-workspace.css'
@@ -20,7 +21,7 @@ function id() {
   const bytes = crypto.getRandomValues(new Uint8Array(16)); bytes[6]=(bytes[6]&15)|64; bytes[8]=(bytes[8]&63)|128
   return [...bytes].map((n,i)=>([4,6,8,10].includes(i)?'-':'')+n.toString(16).padStart(2,'0')).join('')
 }
-function newLine(parent=null) {return {line_id:id(),parent_line_id:parent,material_code:'',material_name:'',model:'',kind:'外购件',quantity:'1',unit:'件',loss_percent:'0',fixed_loss:'0',remark:''}}
+function newLine(parent=null) {return {line_id:id(),item_id:null,parent_line_id:parent,material_code:'',material_name:'',model:'',kind:'外购件',quantity:'1',unit:'件',loss_percent:'0',fixed_loss:'0',remark:''}}
 const guard = useEditProtection({key:'bom:'+(props.bom?.bom_id || 'new'),version:props.bom?.version || '',
   state:()=>({form:form.value,components:components.value}),
   restore:saved=>{if(saved.form && Array.isArray(saved.components)){form.value={...form.value,...saved.form};components.value=saved.components}},
@@ -69,19 +70,20 @@ async function save() {
           <el-table :data="components" row-key="line_id" empty-text="从下方新增子项，开始维护物料组成" class="bom-line-table">
             <el-table-column type="index" label="行" width="45" />
             <el-table-column label="上级 / 层级" min-width="165"><template #default="{row,$index}"><el-select :model-value="row.parent_line_id || ''" @update:model-value="value=>row.parent_line_id=value || null" :aria-label="'上级子项 '+($index+1)" :disabled="busy"><el-option value="" label="母件（顶层）" /><el-option v-for="parent in assemblies.filter(item=>item.line_id!==row.line_id)" :key="parent.line_id" :value="parent.line_id" :label="(parent.material_code || '未编码')+' '+parent.material_name" /></el-select></template></el-table-column>
-            <el-table-column label="物料编码 *" min-width="145"><template #default="{row,$index}"><input v-model="row.material_code" required maxlength="50" :aria-label="'子件编码 '+($index+1)" /></template></el-table-column>
-            <el-table-column label="物料名称 *" min-width="160"><template #default="{row,$index}"><input v-model="row.material_name" required maxlength="100" :aria-label="'子件名称 '+($index+1)" /></template></el-table-column>
-            <el-table-column label="规格型号" min-width="140"><template #default="{row,$index}"><input v-model="row.model" maxlength="100" :aria-label="'子件规格 '+($index+1)" /></template></el-table-column>
+            <el-table-column label="关联物料档案" min-width="230"><template #default="{row,$index}"><InventoryPicker v-model="row.item_id" :label="'关联子件物料 '+($index+1)" :params="{active:'1'}" :disabled="busy" @select="item=>{if(item){row.material_code=item.item_code;row.material_name=item.item_name;row.model=item.model;row.unit=item.unit;row.kind=item.category==='原材料'?'原材料':item.sourcing==='外购'?'外购件':'自制件'}}"/></template></el-table-column>
+            <el-table-column label="物料编码 *" min-width="145"><template #default="{row,$index}"><input v-model="row.material_code" :readonly="Boolean(row.item_id)" :class="{'system-number':row.item_id}" required maxlength="50" :aria-label="'子件编码 '+($index+1)" /></template></el-table-column>
+            <el-table-column label="物料名称 *" min-width="160"><template #default="{row,$index}"><input v-model="row.material_name" :readonly="Boolean(row.item_id)" :class="{'system-number':row.item_id}" required maxlength="100" :aria-label="'子件名称 '+($index+1)" /></template></el-table-column>
+            <el-table-column label="规格型号" min-width="140"><template #default="{row,$index}"><input v-model="row.model" :readonly="Boolean(row.item_id)" :class="{'system-number':row.item_id}" maxlength="100" :aria-label="'子件规格 '+($index+1)" /></template></el-table-column>
             <el-table-column label="子件类型" min-width="110"><template #default="{row,$index}"><select v-model="row.kind" :aria-label="'子件类型 '+($index+1)"><option>原材料</option><option>外购件</option><option>自制件</option></select></template></el-table-column>
             <el-table-column label="标准用量 *" min-width="120"><template #default="{row,$index}"><input v-model="row.quantity" required inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,6})?" :aria-label="'标准用量 '+($index+1)" /></template></el-table-column>
-            <el-table-column label="单位 *" min-width="85"><template #default="{row,$index}"><input v-model="row.unit" required maxlength="20" :aria-label="'子件单位 '+($index+1)" /></template></el-table-column>
+            <el-table-column label="单位 *" min-width="85"><template #default="{row,$index}"><input v-model="row.unit" :readonly="Boolean(row.item_id)" :class="{'system-number':row.item_id}" required maxlength="20" :aria-label="'子件单位 '+($index+1)" /></template></el-table-column>
             <el-table-column label="损耗率 %" min-width="105"><template #default="{row,$index}"><input v-model="row.loss_percent" required inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" :aria-label="'损耗率 '+($index+1)" /></template></el-table-column>
             <el-table-column label="固定损耗" min-width="105"><template #default="{row,$index}"><input v-model="row.fixed_loss" required inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,6})?" :aria-label="'固定损耗 '+($index+1)" /></template></el-table-column>
             <el-table-column label="说明" min-width="160"><template #default="{row,$index}"><input v-model="row.remark" maxlength="2000" :aria-label="'子项说明 '+($index+1)" /></template></el-table-column>
             <el-table-column label="操作" width="155" fixed="right"><template #default="{row}"><el-button v-if="row.kind==='自制件'" text size="small" :disabled="busy || components.length>=200" @click="add(row.line_id)">加下级</el-button><el-button text :icon="CopyDocument" size="small" aria-label="复制子项" :disabled="busy || components.length>=200" @click="copy(row)" /><el-button text type="danger" :icon="Delete" size="small" aria-label="移除子项" :disabled="busy" @click="remove(row)" /></template></el-table-column>
           </el-table>
           <button type="button" class="inline-create-record" :disabled="busy || components.length>=200" @click="add()"><el-icon><Plus /></el-icon> 新增子项</button>
-          <p class="bom-note">共 {{components.length}} 行。物料编码、名称和单位沿用企业现有编码习惯；物料主数据接入前在此登记。</p>
+          <p class="bom-note">共 {{components.length}} 行。优先选择物料档案；历史未关联子件保留原资料，核对后可手工关联，不自动按名称匹配。</p>
         </fieldset>
         <fieldset :disabled="busy"><legend>备注</legend><label class="wide"><textarea v-model="form.remark" rows="2" maxlength="10000" aria-label="BOM备注" /></label></fieldset>
       </div>

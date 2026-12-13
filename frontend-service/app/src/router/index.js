@@ -11,6 +11,7 @@ const views = {
   customers: () => import('../views/operations/CustomerManagement.vue'),
   quotations: () => import('../views/operations/Quotations.vue'),
   products: () => import('../views/process/Products.vue'),
+  inventory: () => import('../views/inventory/InventoryView.vue'),
   boms: () => import('../views/process/ProductBoms.vue'),
   productionPlans: () => import('../views/planning/ProductionPlans.vue'),
   workOrders: () => import('../views/production/WorkOrders.vue'),
@@ -28,6 +29,7 @@ export const router = createRouter({
     { path: '/login', name: 'login', component: () => import('../views/LoginView.vue'), meta: { title: '账号登录' } },
     { path: '/account/password', name: 'account.password', component: () => import('../views/PasswordChange.vue'), meta: {title:'修改登录密码'} },
     { path: '/', name:'home', component:{render:()=>null} },
+    ...Object.entries({raw:'原材料',wip:'半成品',finished:'成品'}).map(([path,category])=>({path:'/inventory/'+path,redirect:{name:'inventory.stock',query:{category}}})),
     ...pages.map(page => ({ path: page.path, name: page.id, component: views[page.view], meta: page })),
     { path: '/:pathMatch(.*)*', redirect: '/' }
   ]

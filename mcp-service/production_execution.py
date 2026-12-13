@@ -152,6 +152,8 @@ def register_execution_routes(mcp,get_connection,register_response):
     def save_report(body,actor):
         with get_connection() as conn:
             conn.execute("SELECT set_config('app.actor',%s,true)",(actor,))
+            # Stock receipts and output corrections use the same lock order.
+            conn.execute('SELECT public.inventory_lock_for_write()')
             lock(conn,body.work_order_id)
             old=conn.execute('SELECT * FROM public.production_reports WHERE report_id=%s',(body.report_id,)).fetchone()
             fields=body.model_dump()

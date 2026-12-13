@@ -44,12 +44,16 @@ export const modules = [
     ['arrivals', '到货管理']
   ]),
   section('inventory', '库存管理', 'Box', [
-    ['raw', '原材料库存'],
-    ['wip', '半成品库存'],
-    ['finished', '成品库存'],
-    ['movements', '出入库管理'],
+    ['stock', '库存查询', 'inventory'],
+    ['movements', '出入库管理', 'inventory'],
+    ['moves', '货架移位', 'inventory'],
+    ['counts', '库存盘点', 'inventory'],
+    ['items', '物料档案', 'inventory'],
+    ['racks', '货架管理', 'inventory'],
+    ['batches', '批次档案', 'inventory'],
+    ['ledger', '库存流水', 'inventory'],
     ['alerts', '库存预警'],
-    ['trace', '物料追溯']
+    ['trace', '批次追溯', 'inventory']
   ]),
   section('quality', '质量管理', 'CircleCheck', [
     ['incoming', '来料检验', 'records'],

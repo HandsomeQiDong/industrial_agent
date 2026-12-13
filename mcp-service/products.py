@@ -43,7 +43,7 @@ class ProductAction(ProductKey):
     action:Literal['enable','disable']
     reason:str=Field(min_length=1,max_length=2000)
 
-REF_COUNT="((SELECT count(*) FROM public.quotation_items i WHERE i.product_id=p.product_id)+(SELECT count(*) FROM public.orders o WHERE o.product_id=p.product_id)+(SELECT count(*) FROM public.product_boms b WHERE b.product_id=p.product_id))"
+REF_COUNT="((SELECT count(*) FROM public.quotation_items i WHERE i.product_id=p.product_id)+(SELECT count(*) FROM public.orders o WHERE o.product_id=p.product_id)+(SELECT count(*) FROM public.product_boms b WHERE b.product_id=p.product_id)+(SELECT count(*) FROM public.inventory_items m WHERE m.product_id=p.product_id))"
 UNIT_ENABLED="EXISTS(SELECT 1 FROM auth.base_data d WHERE d.category='unit' AND d.code=p.unit AND d.is_active)"
 COLUMNS="p.*,p.version::text AS version,"+REF_COUNT+" AS reference_count,(SELECT count(*) FROM public.product_boms b WHERE b.product_id=p.product_id AND b.status='已启用') AS active_bom_count,"+UNIT_ENABLED+" AS unit_enabled"
 EQUALS={'category':'p.category','kind':'p.product_type','active':"CASE WHEN p.is_active THEN '1' ELSE '0' END"}

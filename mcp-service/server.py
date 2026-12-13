@@ -33,6 +33,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 import uvicorn
 from products import ProductForm, register_product_routes
+from inventory import register_inventory_routes, ItemForm, RackForm, BatchForm, DocumentForm
 from product_bom import BomForm, register_bom_routes
 from notifications import register_notification_routes
 from production_plan import PlanForm, register_plan_routes
@@ -129,6 +130,7 @@ def write_versioned_row(table, key, method, fields):
 
 
 BUSINESS_NUMBER_FIELDS = {
+    'inventory_items':'item_code','inventory_racks':'rack_code','inventory_batches':'batch_code','inventory_documents':'document_number',
     'products': 'product_code', 'customers': 'customer_code', 'orders': 'order_id', 'quotations': 'quotation_number',
     'product_boms': 'bom_code', 'production_plans': 'plan_number',
     'production_work_orders': 'work_order_number',
@@ -1102,7 +1104,7 @@ def validate_table_values(schema, table, values, current=None):
     validated, not blindly copied over stored data. All public aliases resolve to the
     same PostgreSQL table triggers, including direct SQL clients.
     """
-    if schema != 'public' or table not in ('products', 'orders', 'customers', 'quotations', 'quotation_items', 'product_boms', 'production_plans', 'production_work_orders', 'production_reports'):
+    if schema != 'public' or table not in ('inventory_items','inventory_racks','inventory_batches','inventory_documents','products', 'orders', 'customers', 'quotations', 'quotation_items', 'product_boms', 'production_plans', 'production_work_orders', 'production_reports'):
         return values
     if table == 'products' and current is not None and (not values.get('change_reason') or not str(values['change_reason']).strip()):
         raise ValueError('请填写产品修改原因')
@@ -1113,7 +1115,7 @@ def validate_table_values(schema, table, values, current=None):
         if current is None and values[number_field] is not None and not (
                 table in ('quotations', 'product_boms') and str(values.get('revision', 1)).isdigit() and int(values.get('revision', 1)) > 1):
             raise ValueError('编号由系统自动生成，新增时请勿填写')
-    models = {'products': ProductForm, 'orders': OrderForm if current is not None else CreateOrder, 'customers': CustomerForm, 'quotation_items': QuoteItem, 'quotations': QuoteHeader, 'product_boms': BomForm, 'production_plans': PlanForm, 'production_work_orders':WorkOrderForm, 'production_reports':ReportForm}
+    models = {'inventory_items':ItemForm,'inventory_racks':RackForm,'inventory_batches':BatchForm,'inventory_documents':DocumentForm,'products': ProductForm, 'orders': OrderForm if current is not None else CreateOrder, 'customers': CustomerForm, 'quotation_items': QuoteItem, 'quotations': QuoteHeader, 'product_boms': BomForm, 'production_plans': PlanForm, 'production_work_orders':WorkOrderForm, 'production_reports':ReportForm}
     model = models[table]
     combined = {**(current or {}), **values}
     fields = {key: value for key, value in combined.items() if key in model.model_fields}
@@ -1384,6 +1386,7 @@ async def latest_production_events(request: Request) -> JSONResponse:
 
 register_bom_routes(mcp, get_connection, register_response)
 register_product_routes(mcp,get_connection,register_response,register_filters,csv_cell)
+register_inventory_routes(mcp,get_connection,register_response,register_filters,csv_cell)
 register_notification_routes(mcp, get_connection)
 register_plan_routes(mcp, get_connection, register_response)
 register_execution_routes(mcp, get_connection, register_response)

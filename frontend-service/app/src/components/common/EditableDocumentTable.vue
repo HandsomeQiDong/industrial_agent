@@ -9,6 +9,7 @@ const props = defineProps({
   minRows: { type: Number, default: 1 }, maxRows: { type: Number, default: 100 },
   label: { type: String, default: '产品明细' }, addLabel: { type: String, default: '添加产品' },
   detailStatus: Function, detailFilled: Function
+  ,copyRow:Function,rowNoun:{type:String,default:'产品'},detailsLabel:{type:String,default:'技术规格'}
 })
 const emit = defineEmits(['update:rows'])
 const root = ref(null), addButton = ref(null), expanded = ref(new Set())
@@ -37,7 +38,7 @@ async function add() {
 async function copy(index) {
   if (props.disabled || props.rows.length >= props.maxRows) return
   const rows = [...props.rows]
-  rows.splice(index + 1, 0, structuredClone(toRaw(rows[index])))
+  rows.splice(index + 1, 0, props.copyRow ? props.copyRow(toRaw(rows[index])) : structuredClone(toRaw(rows[index])))
   emit('update:rows', rows)
   await focusRow(index + 1)
 }
@@ -96,7 +97,7 @@ function detailKeydown(event) {
               <td class="line-number">{{index+1}}</td>
               <td v-for="column in columns" :key="column.key" :data-column-key="column.key" :class="{'numeric-cell':column.numeric}">
                 <div class="document-cell-content">
-                  <el-tooltip v-if="column.expand && $slots.details" :content="'技术规格：'+(detailStatus?.(row)||'展开编辑')" placement="top"><button type="button" class="line-icon line-expand" :class="{'has-details':detailFilled?.(row)}" :aria-label="(expanded.has(rowKey(row))?'收起':'展开')+'产品 '+(index+1)+' 技术规格，'+(detailStatus?.(row)||'')" :aria-expanded="expanded.has(rowKey(row))" :aria-controls="rowKey(row)+'-details'" :disabled="disabled" @click="toggle(row)"><el-icon :class="{'is-expanded':expanded.has(rowKey(row))}" aria-hidden="true"><ArrowRight /></el-icon></button></el-tooltip>
+                  <el-tooltip v-if="column.expand && $slots.details" :content="detailsLabel+'：'+(detailStatus?.(row)||'展开编辑')" placement="top"><button type="button" class="line-icon line-expand" :class="{'has-details':detailFilled?.(row)}" :aria-label="(expanded.has(rowKey(row))?'收起':'展开')+rowNoun+' '+(index+1)+' '+detailsLabel+'，'+(detailStatus?.(row)||'')" :aria-expanded="expanded.has(rowKey(row))" :aria-controls="rowKey(row)+'-details'" :disabled="disabled" @click="toggle(row)"><el-icon :class="{'is-expanded':expanded.has(rowKey(row))}" aria-hidden="true"><ArrowRight /></el-icon></button></el-tooltip>
                   <div class="document-cell-editor">
                     <slot :name="'cell-'+column.key" :row="row" :index="index" :disabled="disabled" :column="column">
                       <span v-if="column.readonly" class="line-amount">{{row[column.key] ?? '—'}}</span>
@@ -107,16 +108,16 @@ function detailKeydown(event) {
                 </div>
               </td>
               <td><div class="line-actions">
-                <IconButton :label="'复制产品 '+(index+1)" :disabled="disabled || rows.length >= maxRows" @click="copy(index)"><el-icon aria-hidden="true"><CopyDocument /></el-icon></IconButton>
-                <IconButton :label="'移除产品 '+(index+1)" danger :disabled="disabled || rows.length <= minRows" @click="remove(index)"><el-icon aria-hidden="true"><Delete /></el-icon></IconButton>
+                <IconButton :label="'复制'+rowNoun+' '+(index+1)" :disabled="disabled || rows.length >= maxRows" @click="copy(index)"><el-icon aria-hidden="true"><CopyDocument /></el-icon></IconButton>
+                <IconButton :label="'移除'+rowNoun+' '+(index+1)" danger :disabled="disabled || rows.length <= minRows" @click="remove(index)"><el-icon aria-hidden="true"><Delete /></el-icon></IconButton>
               </div></td>
             </tr>
-            <tr v-if="$slots.details && expanded.has(rowKey(row))" class="line-details" @keydown="detailKeydown"><td :colspan="columns.length+2"><section :id="rowKey(row)+'-details'" :aria-label="'产品 '+(index+1)+' 技术规格'"><slot name="details" :row="row" :index="index" :disabled="disabled" /></section></td></tr>
+            <tr v-if="$slots.details && expanded.has(rowKey(row))" class="line-details" @keydown="detailKeydown"><td :colspan="columns.length+2"><section :id="rowKey(row)+'-details'" :aria-label="rowNoun+' '+(index+1)+' '+detailsLabel"><slot name="details" :row="row" :index="index" :disabled="disabled" /></section></td></tr>
           </template>
         </tbody>
       </table>
     </div>
-    <button ref="addButton" type="button" class="document-add-line" :disabled="disabled || rows.length >= maxRows" @click="add"><el-icon aria-hidden="true"><Plus /></el-icon>{{rows.length >= maxRows ? '最多 '+maxRows+' 项产品' : addLabel}}</button>
+    <button ref="addButton" type="button" class="document-add-line" :disabled="disabled || rows.length >= maxRows" @click="add"><el-icon aria-hidden="true"><Plus /></el-icon>{{rows.length >= maxRows ? '最多 '+maxRows+' 行'+rowNoun : addLabel}}</button>
   </div>
 </template>
 
