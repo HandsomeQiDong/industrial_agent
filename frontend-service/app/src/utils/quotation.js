@@ -34,9 +34,9 @@ export function printQuotation(quote) {
     <h1>${e(quote.seller_name)} · 报价单</h1><p>${e(quote.quotation_number)} / V${quote.revision}　${e(quote.title)}　状态：${e(quote.status)}</p>
     <p>客户：${e(customer.customer_name)}　联系人：${e(customer.contact_name)}　电话：${e(customer.phone)}　邮箱：${e(customer.email)}</p>
     <p>客户地址：${e(customer.address)}<br>报价日期：${e(quote.quote_date)}　有效期至：${e(quote.valid_until)}　计划交付：${e(quote.delivery_date)}</p>
-    <table><thead><tr><th>产品 / 技术规格</th><th>数量</th><th>未税单价</th><th>折扣%</th><th>未税金额</th><th>税率%</th><th>税额</th></tr></thead><tbody>
+    <table><thead><tr><th>产品 / 技术规格</th><th>数量</th><th>未税单价（${e(quote.currency || 'CNY')}）</th><th>折扣%</th><th>未税金额</th><th>税率%</th><th>税额</th></tr></thead><tbody>
     ${quote.items.map(i => `<tr><td>${e(i.product)} ${e(i.product_model)}<small>${e([i.dn,i.pressure,i.material,i.connection,i.actuator].filter(Boolean).join(' / '))}</small><small>${e(i.technical_requirements)}</small></td><td>${i.quantity} ${e(i.unit)}</td><td>${e(i.unit_price)}</td><td>${e(i.discount_percent)}</td><td>${e(i.net_amount)}</td><td>${e(i.tax_percent)}</td><td>${e(i.tax_amount)}</td></tr>`).join('')}
-    </tbody></table><p>未税金额：${e(quote.net_total)}　税额：${e(quote.tax_total)}　运费（含税）：${e(quote.shipping_fee)}　含税总额：${e(quote.grand_total)} CNY</p>
+    </tbody></table><p>未税金额：${e(quote.net_total)}　税额：${e(quote.tax_total)}　运费（含税）：${e(quote.shipping_fee)}　含税总额：${e(quote.grand_total)} ${e(quote.currency || 'CNY')}</p>
     <p>付款条件：${e(quote.payment_terms)}<br>交货地点：${e(quote.delivery_address)}<br>销售负责人：${e(quote.owner_name)}<br>备注：${e(quote.remark)}</p>
     </body></html>`)
   popup.document.close()

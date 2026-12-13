@@ -34,6 +34,7 @@ services:
       - ./migrations/015_system_settings.sql:/docker-entrypoint-initdb.d/14-system-settings.sql:ro
       - ./migrations/016_dsh_connection.sql:/docker-entrypoint-initdb.d/15-dsh-connection.sql:ro
       - ./migrations/017_business_numbers.sql:/docker-entrypoint-initdb.d/16-business-numbers.sql:ro
+      - ./migrations/018_quotation_base_data.sql:/docker-entrypoint-initdb.d/17-quotation-base-data.sql:ro
 
     networks:
       - delivery-network

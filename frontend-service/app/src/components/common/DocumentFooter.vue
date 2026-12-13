@@ -1,0 +1,1 @@
+<template><footer class="document-footer"><slot name="notice"/><div class="document-footer-row"><div class="document-footer-state"><slot name="state"/></div><slot name="summary"/><div class="document-footer-actions"><slot /></div></div></footer></template>

@@ -1,5 +1,6 @@
 <script setup>
 import { nextTick, ref, toRaw, useId } from 'vue'
+import IconButton from './IconButton.vue'
 import { ArrowRight, CopyDocument, Delete, Plus } from '@element-plus/icons-vue'
 
 const props = defineProps({
@@ -7,12 +8,13 @@ const props = defineProps({
   newRow: { type: Function, required: true }, disabled: Boolean,
   minRows: { type: Number, default: 1 }, maxRows: { type: Number, default: 100 },
   label: { type: String, default: '产品明细' }, addLabel: { type: String, default: '添加产品' },
-  detailStatus: Function
+  detailStatus: Function, detailFilled: Function
 })
 const emit = defineEmits(['update:rows'])
 const root = ref(null), addButton = ref(null), expanded = ref(new Set())
 const keys = new WeakMap()
 const tableId = useId()
+const editorSelector='td[data-column-key] input:not([readonly]):not([disabled]):not([type="hidden"]),td[data-column-key] [role="combobox"][tabindex="0"],td[data-column-key] select:not([disabled])'
 let serial = 0
 function rowKey(row) { if (!keys.has(row)) keys.set(row, tableId + '-line-' + ++serial); return keys.get(row) }
 function toggle(row) {
@@ -23,7 +25,7 @@ function toggle(row) {
 async function focusRow(index, column = 0) {
   await nextTick()
   const row = root.value?.querySelectorAll('.editable-line-row')[index]
-  const controls = row?.querySelectorAll('td[data-column-key] input:not([readonly]):not([disabled]):not([type="hidden"]), td[data-column-key] select:not([disabled])')
+  const controls = row?.querySelectorAll(editorSelector)
   controls?.[Math.min(column, controls.length - 1)]?.focus()
 }
 async function add() {
@@ -47,12 +49,12 @@ async function remove(index) {
   await focusRow(Math.min(index, props.rows.length - 2))
 }
 function keydown(event, index) {
-  if (event.isComposing || props.disabled || !event.target.matches('input,select')) return
+  if (event.isComposing || props.disabled || event.defaultPrevented || !event.target.matches('input,select,[role=combobox]')) return
   if (event.key !== 'Enter' && !(event.altKey && ['ArrowUp', 'ArrowDown'].includes(event.key))) return
-  // Autocomplete owns Enter while a product choice is open.
-  if (event.key === 'Enter' && event.target.getAttribute('aria-expanded') === 'true') return
+  // Open choice lists own their selection and navigation keys.
+  if (event.target.getAttribute('aria-expanded') === 'true') return
   event.preventDefault()
-  const controls = [...event.currentTarget.querySelectorAll('td[data-column-key] input:not([readonly]):not([disabled]):not([type="hidden"]), td[data-column-key] select:not([disabled])')]
+  const controls = [...event.currentTarget.querySelectorAll(editorSelector)]
   const column = controls.indexOf(event.target)
   if (column < 0) return
   if (event.altKey) {
@@ -64,6 +66,12 @@ function keydown(event, index) {
     else if (next >= controls.length && index + 1 < props.rows.length) focusRow(index + 1)
     else if (next < 0 && index > 0) focusRow(index - 1, controls.length - 1)
     else addButton.value?.focus()
+  }
+}
+function captureKeydown(event,index) {
+  if(event.altKey && ['ArrowUp','ArrowDown'].includes(event.key) && event.target.matches('input,select,[role=combobox]') && event.target.getAttribute('aria-expanded')!=='true') {
+    keydown(event,index)
+    event.stopPropagation()
   }
 }
 function detailKeydown(event) {
@@ -84,23 +92,23 @@ function detailKeydown(event) {
         <thead><tr><th scope="col">序号</th><th v-for="column in columns" :key="column.key" scope="col" :class="{'numeric-cell':column.numeric}">{{column.label}}<span v-if="column.required" class="required-mark" aria-hidden="true"> *</span></th><th scope="col">操作</th></tr></thead>
         <tbody>
           <template v-for="(row,index) in rows" :key="rowKey(row)">
-            <tr class="editable-line-row" :data-line-key="rowKey(row)" @keydown="keydown($event,index)">
+            <tr class="editable-line-row" :data-line-key="rowKey(row)" @keydown="keydown($event,index)" @keydown.capture="captureKeydown($event,index)">
               <td class="line-number">{{index+1}}</td>
               <td v-for="column in columns" :key="column.key" :data-column-key="column.key" :class="{'numeric-cell':column.numeric}">
                 <div class="document-cell-content">
-                  <button v-if="column.expand && $slots.details" type="button" class="line-icon line-expand" :aria-label="(expanded.has(rowKey(row))?'收起':'展开')+'产品 '+(index+1)+' 技术规格'" :aria-expanded="expanded.has(rowKey(row))" :aria-controls="rowKey(row)+'-details'" :disabled="disabled" @click="toggle(row)"><el-icon :class="{'is-expanded':expanded.has(rowKey(row))}" aria-hidden="true"><ArrowRight /></el-icon></button>
+                  <el-tooltip v-if="column.expand && $slots.details" :content="'技术规格：'+(detailStatus?.(row)||'展开编辑')" placement="top"><button type="button" class="line-icon line-expand" :class="{'has-details':detailFilled?.(row)}" :aria-label="(expanded.has(rowKey(row))?'收起':'展开')+'产品 '+(index+1)+' 技术规格，'+(detailStatus?.(row)||'')" :aria-expanded="expanded.has(rowKey(row))" :aria-controls="rowKey(row)+'-details'" :disabled="disabled" @click="toggle(row)"><el-icon :class="{'is-expanded':expanded.has(rowKey(row))}" aria-hidden="true"><ArrowRight /></el-icon></button></el-tooltip>
                   <div class="document-cell-editor">
                     <slot :name="'cell-'+column.key" :row="row" :index="index" :disabled="disabled" :column="column">
                       <span v-if="column.readonly" class="line-amount">{{row[column.key] ?? '—'}}</span>
                       <input v-else v-model="row[column.key]" :type="column.type || 'text'" :required="column.required" :min="column.min" :max="column.max" :step="column.step" :maxlength="column.maxlength" :inputmode="column.inputmode" :disabled="disabled" :aria-label="column.label+' '+(index+1)" autocomplete="off" />
                     </slot>
                   </div>
-                  <button v-if="column.expand && detailStatus && !expanded.has(rowKey(row))" type="button" class="line-detail-indicator" :disabled="disabled" :aria-label="'编辑产品 '+(index+1)+' 技术规格：'+detailStatus(row)" @click="toggle(row)">{{detailStatus(row)}}</button>
+
                 </div>
               </td>
               <td><div class="line-actions">
-                <el-tooltip content="复制产品" placement="top"><button type="button" class="line-icon" :aria-label="'复制产品 '+(index+1)" :disabled="disabled || rows.length >= maxRows" @click="copy(index)"><el-icon aria-hidden="true"><CopyDocument /></el-icon></button></el-tooltip>
-                <el-tooltip :content="rows.length <= minRows ? '至少保留一项产品' : '移除产品'" placement="top"><span><button type="button" class="line-icon line-delete" :aria-label="'移除产品 '+(index+1)" :disabled="disabled || rows.length <= minRows" @click="remove(index)"><el-icon aria-hidden="true"><Delete /></el-icon></button></span></el-tooltip>
+                <IconButton :label="'复制产品 '+(index+1)" :disabled="disabled || rows.length >= maxRows" @click="copy(index)"><el-icon aria-hidden="true"><CopyDocument /></el-icon></IconButton>
+                <IconButton :label="'移除产品 '+(index+1)" danger :disabled="disabled || rows.length <= minRows" @click="remove(index)"><el-icon aria-hidden="true"><Delete /></el-icon></IconButton>
               </div></td>
             </tr>
             <tr v-if="$slots.details && expanded.has(rowKey(row))" class="line-details" @keydown="detailKeydown"><td :colspan="columns.length+2"><section :id="rowKey(row)+'-details'" :aria-label="'产品 '+(index+1)+' 技术规格'"><slot name="details" :row="row" :index="index" :disabled="disabled" /></section></td></tr>
@@ -115,30 +123,33 @@ function detailKeydown(event) {
 <style scoped>
 .editable-document-table { min-width: 0; border-block: 1px solid var(--edge); }
 .document-table-scroll { overflow: auto; max-height: min(46dvh, 480px); scrollbar-width: thin; }
-table { width: 100%; min-width: 1120px; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 13px; }
-th { position: sticky; top: 0; z-index: 2; height: 36px; padding: 6px 8px; background: var(--canvas); color: var(--muted); text-align: left; font-size: 12px; font-weight: 550; border-bottom: 1px solid var(--edge); }
-.editable-line-row { height: 44px; }
-td { padding: 5px 8px; vertical-align: middle; }
+table { width: 100%; min-width: 1060px; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 13px; }
+th { position: sticky; top: 0; z-index: 2; height: 32px; padding: 3px 6px; background: var(--canvas); color: var(--muted); text-align: left; font-size: 12px; font-weight: 550; border-bottom: 1px solid var(--edge); }
+.editable-line-row { height: var(--document-row,44px); }
+td { padding: 3px 6px; vertical-align: middle; }
 .editable-line-row:hover td { background: var(--hover); }
 .line-number { color: var(--muted); font-variant-numeric: tabular-nums; }
 .document-cell-content { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .document-cell-editor { flex: 1; min-width: 0; }
-.document-cell-editor > input { width: 100%; min-width: 0; min-height: 32px; height: 32px; padding: 4px 8px; border: 1px solid var(--edge); border-radius: 4px; background: var(--surface); color: var(--text); font: inherit; }
+.document-cell-editor > input { width: 100%; min-width: 0; min-height: var(--document-cell,32px); height: var(--document-cell,32px); padding: 2px 6px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--text); font: inherit; }
 .numeric-cell, .numeric-cell :deep(input) { text-align: right; font-variant-numeric: tabular-nums; }
+.document-cell-editor :deep(.el-input__wrapper), .document-cell-editor :deep(.el-select__wrapper) { height:var(--document-cell,32px);min-height:var(--document-cell,32px);background:transparent;box-shadow:none;border:1px solid transparent;padding:2px 6px; }
+.document-cell-editor :deep(.el-input__inner) { border:0;background:transparent;height:22px;min-height:0;padding:0;font-size:13px; }
+.document-cell-editor :deep(.el-input__wrapper:hover), .document-cell-editor :deep(.el-select__wrapper:hover), .document-cell-editor > input:hover { background:var(--hover);border-color:var(--edge); }
+.document-cell-editor :deep(.el-input__wrapper.is-focus), .document-cell-editor :deep(.el-select__wrapper.is-focused), .document-cell-editor > input:focus-visible { border-color:var(--accent);outline:1px solid var(--accent);outline-offset:-1px;box-shadow:none; }
+.document-cell-editor :deep(.el-input__inner:focus-visible) { outline:0; }
+.line-expand.has-details { color:var(--accent); }
 .line-amount { display: block; padding-inline: 4px; font-weight: 550; font-variant-numeric: tabular-nums; }
 .line-actions { display: flex; gap: 4px; align-items: center; }
-button.line-icon { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; flex: 0 0 30px; border: 0; border-radius: 4px; padding: 0; background: transparent; color: var(--muted); }
+button.line-icon { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; flex: 0 0 26px; border: 0; border-radius: 4px; padding: 0; background: transparent; color: var(--muted); }
 .line-icon .el-icon { font-size: 16px; }
 button.line-icon:hover:not(:disabled) { color: var(--accent); background: var(--soft); }
-button.line-delete:hover:not(:disabled) { color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, var(--surface)); }
 button.line-icon:disabled, .document-add-line:disabled { opacity: .45; cursor: not-allowed; }
 button.line-expand { width: 22px; flex-basis: 22px; }
 .line-expand .is-expanded { transform: rotate(90deg); }
 .editable-line-row td { border-bottom: 1px solid var(--edge); }
-.line-detail-indicator { color: var(--muted); background: transparent; border: 0; padding: 0; font-size: 11px; white-space: nowrap; }
-.line-detail-indicator:hover { color: var(--accent); }
-.line-details td { padding: 12px 16px; border-bottom: 1px solid var(--edge); background: var(--canvas); }
-.document-add-line { display: flex; justify-content: center; align-items: center; gap: 6px; width: 100%; min-height: 36px; padding: 6px; color: var(--accent); background: transparent; border: 0; font: inherit; }
+.line-details td { padding: 10px 12px; border-bottom: 1px solid var(--edge); background: var(--canvas); }
+.document-add-line { display: flex; justify-content: center; align-items: center; gap: 6px; width: 100%; min-height: 28px; padding: 3px; color: var(--accent); background: transparent; border: 0; font: inherit; }
 .document-add-line:hover:not(:disabled) { background: var(--hover); }
 .required-mark { color: var(--danger); }
 </style>

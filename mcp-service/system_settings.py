@@ -30,7 +30,7 @@ RULES=[
  {'title':'生产与交付','description':'计划单据状态、有效合格报工进度和销售交付分别管理。计划关闭或工单完工不会自动将订单设为已交付。','page':'planning.plans'},
  {'title':'BOM 版本','description':'确认计划时校验并固定 BOM 版本；已确认资料保留原版，不能因新版启用而改写历史。','page':'process.bom'},
  {'title':'报工与更正','description':'报工保留原始记录，错报须填写原因冲销并更正；合格数量和有效未结目标受统一数量约束。','page':'production.reporting'},
- {'title':'日期与币种','description':'业务日期使用中国时区（Asia/Shanghai），金额沿用人民币。当前不提供多时区换算或多币种业务切换。','page':None}]
+ {'title':'日期与币种','description':'业务日期使用中国时区（Asia/Shanghai）。报价可选择启用的币种，金额统一保留两位，不自动换汇；销售订单仍按人民币管理，外币报价暂不可转单。币种和计量单位由管理员在基础数据中维护。','page':None}]
 
 class SettingsConflict(ValueError):
     pass

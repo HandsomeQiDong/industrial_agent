@@ -71,7 +71,7 @@ const permittedActions = computed(() => {
   if(q.status==='草稿') return [['publish','确认已报价'],['cancel','作废']]
   if(q.status==='已报价') return [['accept','记录接受'],['reject','记录拒绝'],['revise','修订报价'],['cancel','作废']]
   if(q.status==='已拒绝') return [['revise','修订报价'],['cancel','作废']]
-  if(q.status==='已接受' && !q.converted_at) return [['convert','生成销售订单']]
+  if(q.status==='已接受' && !q.converted_at && (q.currency||'CNY')==='CNY') return [['convert','生成销售订单']]
   return []
 })
 async function act(action,label) {
@@ -145,7 +145,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
         <el-table-column label="客户 / 负责人" min-width="190"><template #default="{row}"><span>{{row.customer_snapshot.customer_name}}</span><span class="crm-secondary">{{row.owner_name || '未分配'}}</span></template></el-table-column>
         <el-table-column label="状态" min-width="120"><template #default="{row}"><span class="crm-status" :data-tone="statusTone(row.status)">{{row.status}}</span><span v-if="row.expired && ['草稿','已报价'].includes(row.status)" class="crm-secondary sales-warning">已过期</span></template></el-table-column>
         <el-table-column prop="item_count" label="产品项数" min-width="100" align="right" />
-        <el-table-column label="含税总额（元）" min-width="160" align="right"><template #default="{row}"><span class="sales-amount">{{row.grand_total}}</span></template></el-table-column>
+        <el-table-column label="含税总额 / 币种" min-width="160" align="right"><template #default="{row}"><span class="sales-amount">{{row.grand_total}} {{row.currency || 'CNY'}}</span></template></el-table-column>
         <el-table-column prop="quote_date" label="报价日期" min-width="120" />
         <el-table-column prop="valid_until" label="有效期至" min-width="120" />
         <template #empty><div class="crm-empty"><h3>{{ keyword||category||customer||owner||dateFrom||dateTo ? '没有找到匹配的报价' : '还没有产品报价' }}</h3><p>{{ keyword||category||customer||owner||dateFrom||dateTo ? '试试其他关键词，或重置筛选条件。' : '从下方新建报价，开始维护报价与产品明细。' }}</p></div></template>
@@ -196,7 +196,8 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
           <router-link v-if="row.generated_order_id" :to="{name:'sales.orders',query:{order:row.generated_order_id}}">{{row.generated_order_id}}</router-link><span v-else>—</span>
         </template></el-table-column>
       </el-table>
-      <dl class="sales-totals"><div><dt>未税金额</dt><dd>{{detail.net_total}}</dd></div><div><dt>税额</dt><dd>{{detail.tax_total}}</dd></div><div><dt>运费（含税）</dt><dd>{{detail.shipping_fee}}</dd></div><div class="sales-total-final"><dt>含税总额（CNY）</dt><dd>{{detail.grand_total}}</dd></div></dl>
+      <p v-if="detail.currency && detail.currency!=='CNY'" class="sales-remark">报价币种：{{detail.currency}}，不自动换汇；销售订单当前仅支持人民币，外币报价暂不可转单。</p>
+      <dl class="sales-totals"><div><dt>未税金额</dt><dd>{{detail.net_total}}</dd></div><div><dt>税额</dt><dd>{{detail.tax_total}}</dd></div><div><dt>运费（含税）</dt><dd>{{detail.shipping_fee}}</dd></div><div class="sales-total-final"><dt>含税总额（{{detail.currency || 'CNY'}}）</dt><dd>{{detail.grand_total}}</dd></div></dl>
       <p class="sales-remark">{{detail.remark}}</p>
     </template>
     <el-skeleton v-else-if="loading" :rows="3" animated aria-label="正在读取报价详情" />

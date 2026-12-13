@@ -37,6 +37,7 @@ from notifications import register_notification_routes
 from production_plan import PlanForm, register_plan_routes
 from production_execution import WorkOrderForm, ReportForm, register_execution_routes
 from user_management import register_user_routes, audit_context, guard as user_guard
+from base_data import register_base_data_routes
 from system_settings import register_settings_routes
 
 # 加载当前文件所在目录下的环境变量配置文件
@@ -1053,6 +1054,7 @@ class QuoteItem(BaseModel):
 class QuoteHeader(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     title: str = Field(min_length=1, max_length=200)
+    currency: str = Field(default="CNY", pattern=r"^[A-Z]{3}$")
     customer_id: UUID
     seller_name: str = Field(min_length=1, max_length=200)
     owner_name: str = Field(min_length=1, max_length=100)
@@ -1165,12 +1167,38 @@ async def quotations(request):
 
 
 def save_quote_items(conn, quotation_id, items):
+    default_unit=conn.execute("SELECT auth.base_data_default('unit') AS code").fetchone()['code']
     for number, item in enumerate(items, 1):
         fields = item.model_dump()
+        if 'unit' not in item.model_fields_set: fields['unit']=default_unit
         fields.update(quotation_id=quotation_id, line_number=number)
         names = sql.SQL(", ").join(map(sql.Identifier, fields))
         conn.execute(sql.SQL("INSERT INTO public.quotation_items ({}) VALUES ({})").format(
             names, sql.SQL(", ").join([sql.Placeholder()] * len(fields))), list(fields.values()))
+
+
+def sync_quote_items(conn, quotation_id, items):
+    """Retain row identity for unchanged historical units, including reordering."""
+    previous = conn.execute('SELECT * FROM public.quotation_items WHERE quotation_id=%s ORDER BY line_number FOR UPDATE', (quotation_id,)).fetchall()
+    default_unit=conn.execute("SELECT auth.base_data_default('unit') AS code").fetchone()['code']
+    item_values=[item.model_dump() | ({} if 'unit' in item.model_fields_set else {'unit':default_unit}) for item in items]
+    matches=[]
+    for values in item_values:
+        match=next((row for row in previous if (row['product'],row['product_model'] or '',row['unit']) == (values['product'],values['product_model'] or '',values['unit'])),None)
+        if match: previous.remove(match)
+        matches.append(match)
+    # Delete unused rows before inserting replacements, including at the 100-row limit.
+    for row in previous:
+        conn.execute('DELETE FROM public.quotation_items WHERE item_id=%s',(row['item_id'],))
+    conn.execute('UPDATE public.quotation_items SET line_number=line_number+100000 WHERE quotation_id=%s', (quotation_id,))
+    for number,(values,match) in enumerate(zip(item_values,matches),1):
+        if match:
+            values['line_number']=number
+            assignments=sql.SQL(',').join(sql.SQL('{}=%s').format(sql.Identifier(k)) for k in values)
+            conn.execute(sql.SQL('UPDATE public.quotation_items SET {} WHERE item_id=%s').format(assignments),[*values.values(),match['item_id']])
+        else:
+            values.update(quotation_id=quotation_id,line_number=number)
+            conn.execute(sql.SQL('INSERT INTO public.quotation_items ({}) VALUES ({})').format(sql.SQL(',').join(map(sql.Identifier,values)),sql.SQL(',').join([sql.Placeholder()]*len(values))),list(values.values()))
 
 
 def insert_quote(conn, fields, items, number=None, revision=1, snapshot=None):
@@ -1195,7 +1223,9 @@ def mutate_quote(method, body):
             if body.valid_until < body.quote_date or body.delivery_date < body.quote_date:
                 raise ValueError("有效期和计划交付日期须不早于报价日期")
         if method == "POST":
-            return insert_quote(conn, body.model_dump(exclude={"items"}), body.items)
+            fields=body.model_dump(exclude={"items"})
+            if 'currency' not in body.model_fields_set: fields['currency']=conn.execute("SELECT auth.base_data_default('currency') AS code").fetchone()['code']
+            return insert_quote(conn, fields, body.items)
         row = conn.execute("""SELECT *, xmin::text AS version,
                 valid_until < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date AS expired
                 FROM public.quotations WHERE quotation_id=%s FOR UPDATE""", (body.quotation_id,)).fetchone()
@@ -1205,6 +1235,7 @@ def mutate_quote(method, body):
             if row["status"] != "草稿":
                 raise ValueError("只有草稿可编辑，请通过修订生成新版本")
             fields = body.model_dump(exclude={"quotation_id","version","items"})
+            if 'currency' not in body.model_fields_set: fields.pop('currency')
             customer = conn.execute("SELECT to_jsonb(c) AS data FROM public.customers c WHERE customer_id=%s",
                                     (body.customer_id,)).fetchone()
             if not customer:
@@ -1213,8 +1244,7 @@ def mutate_quote(method, body):
             assignments = sql.SQL(", ").join(sql.SQL("{}=%s").format(sql.Identifier(k)) for k in fields)
             conn.execute(sql.SQL("UPDATE public.quotations SET {},updated_at=NOW() WHERE quotation_id=%s").format(assignments),
                          [*fields.values(), body.quotation_id])
-            conn.execute("DELETE FROM public.quotation_items WHERE quotation_id=%s", (body.quotation_id,))
-            save_quote_items(conn, body.quotation_id, body.items)
+            sync_quote_items(conn, body.quotation_id, body.items)
         elif method == "DELETE":
             if row["status"] != "草稿":
                 raise ValueError("仅可删除草稿，正式报价可作废")
@@ -1233,6 +1263,8 @@ def mutate_quote(method, body):
         elif body.action == "convert":
             if row["status"] != "已接受" or row["converted_at"]:
                 raise ValueError("仅已接受且未转单的报价可生成订单")
+            if row["currency"] != "CNY":
+                raise ValueError("销售订单当前仅支持人民币，外币报价暂不可转单")
             items = conn.execute("SELECT * FROM public.quotation_items WHERE quotation_id=%s ORDER BY line_number",
                                  (body.quotation_id,)).fetchall()
             if not items:
@@ -1349,6 +1381,7 @@ register_plan_routes(mcp, get_connection, register_response)
 register_execution_routes(mcp, get_connection, register_response)
 register_user_routes(mcp,get_connection,password_hash,password_matches)
 register_settings_routes(mcp,get_connection)
+register_base_data_routes(mcp,get_connection)
 
 
 def create_app():

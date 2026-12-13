@@ -6,6 +6,47 @@ delivery-ai/
 ├── storage/              # 企业业务文件
 └── frontend-service/     # Node.js 前端开发
 
+## 报价编辑器二期：紧凑化与基础数据
+
+原页面存在标签上下堆叠、单元格输入边框重复、固定高度留白、底栏双层占位，以及币种写死和单位自由输入的问题。本期采用可复用的Standard/Compact密度变量，仅对报价单启用紧凑模式：行内80px标签、30px基础控件、36px产品行、28px单元格、约60px单行底栏；标题及底栏固定，正文随内容收缩并可独立滚动。1280px三列、1440px和1920px四列，长文本字段适当加宽，窄屏降低列数并在表格内横向滚动。
+
+基础数据存于 `auth.base_data`，包含类别、唯一编码、名称、分类、启用状态、排序、默认值和版本；`auth.base_data_audit`追加保存变更原因和前后值。管理员从“系统管理 → 系统配置 → 基础数据”维护预置选项的启用、排序和默认值。编码、名称不能删除或改写，每类保留一个启用默认值；未建设任意新增字典或单位换算功能。所有已登录账号可读取 `/api/base-data`，只有管理员可PATCH，仍校验CSRF、实时会话和乐观版本。前端统一缓存60秒，首次并发请求去重，管理员保存后更新缓存；服务端始终验证当前状态。
+
+预置CNY/USD/EUR/HKD/JPY/GBP及20种常用单位。单位沿用现有中文值作为稳定编码，兼容已有数据模型。前端、HTTP、MCP和SQL新增省略选项时均使用字典默认值；旧客户端编辑省略币种时保留原币种。新建选择BOM产品优先使用其启用的默认单位；当前没有独立产品档案或产品允许单位清单，本期不虚构该能力。停用选项不用于新录入，历史报价可展示并保留原值；迁移将已有非标准报价/BOM单位补录为停用历史项，不覆盖任何业务记录。保存时保留匹配明细的ID，兼容历史单位、重排行和已有关系。HTTP、MCP和直接SQL共用数据库启用校验。
+
+报价币种真实存储在原 `quotations.currency` 字段，历史值仍为CNY。切换已填价格或运费的币种先提示核对，仅改变币种，不换算价格、数量或运费；编辑、详情、列表和打印均显示实际币种。现有四位单价、两位金额和逐行四舍五入公式保持不变，JPY也沿用两位金额。**销售订单仍为人民币，外币报价暂不可转为订单**，HTTP/MCP/SQL均拦截，避免污染订单汇总。后续多币种订单需单独设计汇率、汇总和财务口径。
+
+本期文件清单及职责：
+
+| 文件（相对项目根目录） | 主要修改 |
+|---|---|
+| `frontend-service/app/src/components/QuotationEditor.vue`、`src/assets/styles/quotation-editor.css` | 行内基础信息、动态币种、单位选择、紧凑技术规格、备注增高、单行底栏、本地/服务端草稿状态 |
+| `frontend-service/app/src/assets/styles/business-document.css` | 单据Standard/Compact变量、可复用行内字段和汇总布局 |
+| `frontend-service/app/src/components/common/CompactForm.vue`、`FormField.vue`、`CompactSelect.vue`、`DictionarySelect.vue` | 单据网格、行内标签、紧凑选择、统一字典与历史选项 |
+| `frontend-service/app/src/components/common/DocumentHeader.vue`、`DocumentFooter.vue`、`DocumentSummary.vue`、`IconButton.vue` | 单据标题、弹性底栏、精确字符串金额格式及通用图标操作 |
+| `frontend-service/app/src/components/common/EditableDocumentTable.vue` | 轻量单元格、36px行、图标状态、下拉与键盘事件协调；保留共享表头、复制/移除/添加 |
+| `frontend-service/app/src/components/CustomerPicker.vue` | 保留输入关键词，避免首次展开请求覆盖键盘搜索结果 |
+| `frontend-service/app/src/stores/baseData.js` | 字典缓存、并发去重、默认值、标签与无浮点金额分组格式 |
+| `frontend-service/app/src/components/BaseDataSettings.vue`、`src/views/system/SystemConfiguration.vue` | 管理员基础数据分类、维护表单和错误反馈 |
+| `frontend-service/app/src/views/operations/Quotations.vue`、`src/utils/quotation.js` | 列表、详情及打印币种；外币转单边界；原金额计算函数保持不变 |
+| `frontend-service/app/vite.config.js` | 基础数据接口同源代理 |
+| `mcp-service/base_data.py`、`server.py`、`system_settings.py` | 统一字典API、报价币种字段、明细兼容保存和规则文案 |
+| `data-service/migrations/018_quotation_base_data.sql`、`data-service/compose.yaml` | 原子兼容迁移、字典种子、数据库校验及新库自动初始化挂载 |
+| `mcp-service/Dockerfile`、`releases/2026-12-quotation-compact.json` | 镜像包含基础数据模块、新的产品更新通知源 |
+| `mcp-service/tests/test_quotation_base_data.py`、`tests/README.md`、本README、前端 `DESIGN.md` 和 `UI-ACCEPTANCE.md` | 后端回归、交付和人工验收说明 |
+
+已有017的环境，由部署人员同步本期全部前后端及迁移文件后，手工执行（本次未连接ECS或执行生产迁移）：
+
+```sh
+sudo docker exec -i delivery-postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < data-service/migrations/018_quotation_base_data.sql
+sudo docker restart python-dev node-dev
+sudo docker exec python-dev python notifications.py releases/2026-12-quotation-compact.json
+```
+
+018仅执行一次，失败会事务回滚；不要重跑旧迁移或清空数据库。源码挂载部署重启前后端；镜像部署需重新构建后端（包含 `base_data.py`）和前端。新空库的Compose初始化已挂载018。部署后刷新页面；只更新前端而未迁移和更新后端会导致字典读取或保存失败。
+
+本地验证：隔离PostgreSQL测试库依序执行schema和004–018，全部116项后端回归通过；前端构建通过（沿用已有大分块提示）。浏览器检查与后续验收项目见 `frontend-service/app/UI-ACCEPTANCE.md`。未连接ECS、DSH或任何生产数据库，未新增依赖。
+
 ## 统一重置筛选
 
 所有具备筛选的业务管理页面统一使用 `src/components/common/ResetFiltersButton.vue`：32px高，16px组合FilterX图标（由现有Element Plus图标库的Filter与Close组成）、13px正常字重文字及6px间距；默认无边框、背景、阴影，悬停使用全局次级背景与文字色。默认筛选状态下禁用但不隐藏按钮或改变占位，保留各控件原有的独立清除功能。
@@ -16,7 +57,7 @@ delivery-ai/
 
 ## 报价单据编辑器
 
-“新建报价”和“编辑报价草稿”采用固定标题栏、紧凑多列基础信息、共享表头的产品明细及固定底部金额/操作栏。正文独立滚动，长表格有固定表头，产品行高44px，窄屏可横向滚动。产品、型号、数量、单位、未税单价、折扣率、税率、未税金额共用一套表头，底部统一添加；复制/移除使用中性图标，删除悬停转为危险色。保留至少1行、最多100行限制。
+“新建报价”和“编辑报价草稿”采用固定标题栏、紧凑多列基础信息、共享表头的产品明细及固定底部金额/操作栏。正文独立滚动，长表格有固定表头，产品行高36px，窄屏可横向滚动。产品、型号、数量、单位、未税单价、折扣率、税率、未税金额共用一套表头，底部统一添加；复制/移除使用中性图标，删除悬停转为危险色。保留至少1行、最多100行限制。
 
 通用组件 `src/components/common/EditableDocumentTable.vue` 通过 `v-model:rows`、`columns`、`newRow`、`minRows/maxRows` 配置，支持 `cell-字段名` 和 `details` 插槽及 `detailStatus`；组件只管理行编辑、复制、移除、展开和焦点，不承担报价金额或后端状态逻辑，不向提交数据添加UI行ID。Tab/Shift+Tab沿原生焦点切换，Enter/Shift+Enter切换编辑单元格，Alt+↑↓定位相邻行同一列；技术说明文本框中Enter仍是换行。
 
@@ -294,7 +335,7 @@ sudo docker restart python-dev node-dev
 
 报价流程为草稿、已报价、已接受或已拒绝，支持作废、创建修订版本和从已接受报价转订单。列表按客户、负责人、日期或状态筛选，可搜索主题与单号。报价保存客户资料快照。已报价版本保留当时内容，议价通过新草稿继续。
 
-首期使用人民币和未税单价。折后单价先保留四位小数，逐行未税金额、税额分别四舍五入到分，总额加上含税运费。打印按钮打开正式报价打印版，可在浏览器打印窗口保存为 PDF。
+本期报价支持启用的币种及未税单价，不自动换汇。折后单价先保留四位小数，逐行未税金额、税额分别四舍五入到分，总额加上含税运费。打印按钮打开正式报价打印版，可在浏览器打印窗口保存为 PDF。
 
 现有订单以一种产品一行保存，转单为每条报价明细生成一笔订单。订单金额保存折后未税商品金额；税额、运费及商务条款由原报价保留，生成订单的备注同时保存税率、交货地点、付款和技术要求。订单可通过报价明细关联查看。转单使用数据库事务和行锁，重复提交不会重复生成订单。为完整保存企业客户名称，迁移将订单的 customer 字段长度扩展为 200。
 
