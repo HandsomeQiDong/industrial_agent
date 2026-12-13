@@ -35,7 +35,7 @@ def read(query, params=()):
 
 
 def order_form(customer, **changes):
-    return {'order_id': 'TEST-' + uuid4().hex, 'customer_id': customer['customer_id'],
+    return {'customer_id': customer['customer_id'],
             'product': '测试球阀', 'quantity': 3, 'unit_price': '12.3456',
             'order_date': TODAY.isoformat(), 'due_date': (TODAY + timedelta(days=30)).isoformat(), **changes}
 
@@ -73,7 +73,7 @@ def test_http_and_mcp_reject_same_invalid_order(client, customer, changes):
     assert client.post('/api/orders', json=body).status_code == 422
     with pytest.raises(ValueError):
         service.insert_table_row('orders', body)
-    assert not read('SELECT 1 FROM public.orders WHERE order_id=%s', (body['order_id'],))
+    assert not read('SELECT 1 FROM public.orders WHERE customer_id=%s', (customer['customer_id'],))
 
 
 def test_customer_link_required_and_snapshot_stays_historical(client, customer):
@@ -85,6 +85,7 @@ def test_customer_link_required_and_snapshot_stays_historical(client, customer):
     body['customer_id'] = customer['customer_id']
     result = client.post('/api/orders', json=body)
     assert result.status_code == 201, result.text
+    body['order_id'] = result.json()['order_id']
     service.update_table_row('customers', {'customer_id': customer['customer_id']}, {'customer_name': '客户新名称'})
     order = service.query_table('orders', {'order_id': body['order_id']})['data'][0]
     assert order['customer'] == customer['customer_name']
@@ -99,7 +100,7 @@ def test_customer_link_required_and_snapshot_stays_historical(client, customer):
 
 def test_delivery_reopen_and_database_guard(customer):
     body = order_form(customer, status='已交付', actual_delivery_date=TODAY.isoformat())
-    service.insert_table_row('orders', body)
+    body['order_id'] = service.insert_table_row('orders', body)['order_id']
     with pytest.raises(ValueError, match='恢复为待生产'):
         service.update_table_row('orders', {'order_id': body['order_id']}, {'status': '生产中', 'actual_delivery_date': None})
     with pytest.raises(psycopg.errors.CheckViolation):
@@ -182,7 +183,7 @@ def test_empty_and_expired_quotes_cannot_publish(client, customer):
     identifier = create_quote(client, customer, quote_date=old, valid_until=(TODAY-timedelta(days=1)).isoformat())
     assert action(client, identifier, 'publish').status_code == 409
     empty = {key: value for key, value in quote_form(customer).items() if key != 'items'}
-    empty.update(quotation_number='EMPTY-'+uuid4().hex, quotation_id=str(uuid4()))
+    empty.update(quotation_id=str(uuid4()))
     service.insert_table_row('quotations', empty)
     with pytest.raises(ValueError):
         service.update_table_row('quotations', {'quotation_id': empty['quotation_id']}, {'status': '已报价'})
@@ -210,7 +211,6 @@ def test_item_limit_shared_with_mcp(client, customer):
 
 def test_auto_number_http_mcp_and_edit(client, customer):
     body = order_form(customer)
-    body.pop('order_id')
     result = client.post('/api/orders', json=body)
     assert result.status_code == 201, result.text
     identifier = result.json()['order_id']

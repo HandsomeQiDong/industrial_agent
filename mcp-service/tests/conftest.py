@@ -12,8 +12,7 @@ def service():
 
 @pytest.fixture
 def customer(service):
-    return service.insert_table_row('customers', {'customer_code':'C-'+uuid4().hex,
-        'customer_name':'原始客户-'+uuid4().hex[:8]})
+    return service.insert_table_row('customers', {'customer_name':'原始客户-'+uuid4().hex[:8]})
 
 
 @pytest.fixture(scope='session')

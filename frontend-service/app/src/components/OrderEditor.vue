@@ -1,4 +1,5 @@
 <script setup>
+import AutoNumberField from './AutoNumberField.vue'
 import { ref, watch } from 'vue'
 import axios from 'axios'
 import CustomerPicker from './CustomerPicker.vue'
@@ -47,9 +48,7 @@ async function save() {
       <p class="crm-form-intro">维护订单与交付资料，带 <span class="required-mark" aria-hidden="true">*</span> 为必填项。</p>
       <div class="sales-form-scroll">
       <fieldset :disabled="busy"><legend>订单资料</legend>
-      <label><span>订单编号</span><input :value="order?.order_id || '保存后自动生成'" readonly aria-label="订单编号" />
-        <small v-if="!order">系统自动编号，无需填写。</small>
-      </label>
+      <AutoNumberField label="订单编号" :value="order?.order_id" />
       <label><span>客户档案 <span v-if="!order" class="required-mark" aria-hidden="true">*</span></span>
         <CustomerPicker v-model="form.customer_id" :snapshot="order?.customer_snapshot" :disabled="busy || Boolean(order?.source_quotation_item_id)" @select="row => { if (row) form.customer = row.customer_name }" />
         <small v-if="order">历史客户名称：{{ order.customer }}{{ !order.customer_id ? ' · 尚未关联客户档案' : '' }}</small>

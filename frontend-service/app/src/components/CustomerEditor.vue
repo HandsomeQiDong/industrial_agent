@@ -1,4 +1,5 @@
 <script setup>
+import AutoNumberField from './AutoNumberField.vue'
 import { ref } from 'vue'
 import axios from 'axios'
 import { customerGroups, customerStatuses } from '../config/customers.js'
@@ -6,7 +7,7 @@ import EditorDraftNotice from './EditorDraftNotice.vue'
 import { useEditProtection } from '../composables/useEditProtection.js'
 const props = defineProps({ customer: Object })
 const emit = defineEmits(['close', 'saved'])
-const fields = customerGroups.flatMap(group => group.fields)
+const fields = customerGroups.flatMap(group => group.fields).filter(field => !field.auto)
 const form = ref(Object.fromEntries(fields.map(f => [f.key, props.customer?.[f.key] ?? (f.key === 'status' ? '潜在客户' : '')])))
 const busy = ref(false)
 const error = ref('')
@@ -37,7 +38,9 @@ async function save() {
       <div class="customer-form-scroll">
         <fieldset v-for="group in customerGroups" :key="group.title" :disabled="busy">
           <legend>{{ group.title }}</legend>
-          <label v-for="field in group.fields" :key="field.key" :for="'customer-' + field.key" :class="{wide: field.type === 'textarea'}">
+          <template v-for="field in group.fields" :key="field.key">
+          <AutoNumberField v-if="field.auto" :label="field.label" :value="customer?.[field.key]" />
+          <label v-else :for="'customer-' + field.key" :class="{wide: field.type === 'textarea'}">
             <span>{{ field.label }}<span v-if="field.required" class="required-mark" aria-hidden="true"> *</span></span>
             <select v-if="field.type === 'status'" :id="'customer-' + field.key" aria-label="客户阶段" v-model="form[field.key]">
               <option v-for="status in customerStatuses" :key="status">{{ status }}</option>
@@ -48,6 +51,7 @@ async function save() {
               :max="field.type === 'number' ? 2147483647 : undefined" :step="field.type === 'number' ? 1 : undefined"
               :inputmode="field.type === 'money' ? 'decimal' : undefined" />
           </label>
+          </template>
         </fieldset>
       </div>
       <el-alert v-if="error" :title="error" type="error" :closable="false" role="alert" />

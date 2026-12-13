@@ -79,6 +79,9 @@
 .crm-editor-dialog :is(input:not(.el-select__input), textarea, select) { width: 100%; min-width: 0; min-height: var(--crm-control-height); padding: 5px 10px; color: var(--text); background: var(--surface); border: 1px solid var(--edge); border-radius: var(--radius-control); font: inherit; line-height: 20px; }
 .crm-editor-dialog :is(input:not(.el-select__input), textarea, select):hover { border-color: var(--muted); }
 .crm-editor-dialog :is(input:not(.el-select__input), textarea, select):focus-visible { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 2px; }
+.crm-editor-dialog input.system-number { color: var(--muted); background: var(--canvas); cursor: text; font-variant-numeric: tabular-nums; }
+.crm-editor-dialog input.system-number::placeholder { color: var(--muted); opacity: 1; }
+.crm-editor-dialog input.system-number:hover { border-color: var(--edge); }
 .crm-editor-dialog :is(input:not(.el-select__input), textarea, select):disabled { cursor: not-allowed; opacity: .65; }
 .crm-editor-dialog textarea { resize: vertical; }
 .crm-editor-dialog .wide { grid-column: 1 / -1; }

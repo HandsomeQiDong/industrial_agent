@@ -1,4 +1,5 @@
 <script setup>
+import AutoNumberField from './AutoNumberField.vue'
 import {ref,watch,onBeforeUnmount} from 'vue'
 import axios from 'axios'
 import {useResource} from '../composables/useResource.js'
@@ -29,7 +30,7 @@ async function save(){if(busy.value||loading.value)return;busy.value=true;error.
  }catch(cause){error.value=cause.response?.data?.error||'保存失败，输入已保留，请重试'}finally{busy.value=false}}
 </script>
 <template><el-dialog class="crm-editor-dialog" :model-value="true" :title="record?'编辑工单草稿':'新增生产工单'" width="min(840px,96vw)" :before-close="guard.requestClose"><form @submit.prevent="save"><EditorDraftNotice :guard="guard"/><p class="crm-form-intro">一份工单对应一批生产任务；草稿不占用目标，下达时校验剩余可安排数量。补产请在来源计划下另建工单并注明原因。</p><div class="sales-form-scroll"><fieldset :disabled="busy"><legend>来源计划与执行安排</legend>
-<label>工单编号<input :value="record?.work_order_number||'保存后自动生成'" readonly/></label>
+<AutoNumberField label="工单编号" :value="record?.work_order_number" />
 <label>来源计划 *<el-select v-model="form.plan_id" filterable remote :remote-method="search" :loading="searching" :disabled="Boolean(record)||busy" @change="choosePlan" placeholder="搜索计划、订单或产品" aria-label="来源生产计划"><el-option v-if="form.plan_id&&!plans.some(p=>p.plan_id===form.plan_id)" :value="form.plan_id" :label="data?.plan?.plan_number||form.plan_id"/><el-option v-for="p in plans" :key="p.plan_id" :value="p.plan_id" :label="p.plan_number+' · '+p.product+' · '+p.order_id"/></el-select></label>
 <div class="wide"><RequestState :loading="loading" :error="sourceError" @retry="load(form.plan_id)"><p v-if="data?.plan" class="work-note">{{data.plan.product}} {{data.plan.product_model}} · {{data.plan.unit}} · {{data.plan.status}}<br/>计划目标 {{data.plan.quantity}}，有效合格 {{data.plan.good_quantity}}，未结目标占用 {{data.plan.pending_quantity}}；剩余可下达 {{Math.max(0,data.plan.quantity-Number(data.plan.good_quantity)-Number(data.plan.pending_quantity))}} {{data.plan.unit}}。<br/>沿用 {{data.plan.bom_code}} / V{{data.plan.bom_revision}}，下达不会扣减库存或声称物料齐套。</p></RequestState></div>
 <label>工单数量 *<input v-model.number="form.quantity" required type="number" min="1" max="2147483647" step="1" aria-label="工单数量"/></label>

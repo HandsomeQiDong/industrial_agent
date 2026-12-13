@@ -6,6 +6,26 @@ delivery-ai/
 ├── storage/              # 企业业务文件
 └── frontend-service/     # Node.js 前端开发
 
+## 业务编号自动生成（迁移 017）
+
+客户、销售订单、报价、BOM、生产计划和生产工单的编号在数据库插入记录时统一生成。表单使用灰色只读输入框，新增时显示“保存后自动生成”，保存后显示实际编号并支持选中复制，不显示必填星号。客户旧草稿中的手填编号不再恢复或提交。税号、产品型号、产品编码、物料编码及阀门位号仍由业务人员维护。
+
+客户与订单采用北京时间 `YYYYMMDD-至少6位流水号`，分别使用各自的全局序列、不按日重置；报价沿用 `QUO-16位随机大写十六进制`，BOM 沿用 `BOM-流水号`，计划与工单保留 `PP-日期-流水号`、`WO-日期-流水号`。不同业务类型的编号不保证互不相同。已有编号不改写，编号生成后不可修改；报价和 BOM 修订沿用原编号、递增版本，复制 BOM 生成新编号。序列允许因失败事务产生空号，不承诺连续。唯一约束与序列保障并发，历史重号候选自动跳过。
+
+HTTP 与 MCP 新建时应省略编号字段；更新时省略编号或保持原值，不允许改号。MCP `describe_table` 的编号字段新增 `system_generated`、`readonly_after_create` 标记。迁移将原有编号默认值改为插入触发器分配，直接 SQL 同样执行自动生成和只读约束，禁止手工指定新单号。UUID 行主键、请求幂等标识及关联外键维持原机制。
+
+已有数据库先备份，确认已完成004–016，在项目根目录手动执行一次（本次开发不连接 ECS）：
+
+```sh
+sudo docker stop python-dev node-dev
+sudo docker exec -i delivery-postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < data-service/migrations/017_business_numbers.sql
+# 确认出现 COMMIT 后再继续；失败先排查，不要重复执行已成功的迁移。
+sudo docker start python-dev node-dev
+sudo docker exec python-dev python notifications.py releases/2026-12-business-numbers.json
+```
+
+同步迁移、后端及前端代码后再开放业务写入；源码挂载部署重启即可，镜像部署须重新构建。新数据库通过 Compose 自动执行到017。不需要清库、删除数据卷或重启 DSH。
+
 ## 服务配置与连接状态界面优化
 
 “系统配置 → 服务接入”现更名为“服务配置”，原 `tab=services` 地址保持兼容；该页是DSH地址编辑、配置来源及应用操作的唯一入口。“服务连接状态”只展示验证结果与依据，提供前往配置链接，不重复提供配置表单。

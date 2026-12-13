@@ -123,6 +123,13 @@ def write_versioned_row(table, key, method, fields):
 # 3. 通用数据库行操作与 MCP 工具
 
 
+BUSINESS_NUMBER_FIELDS = {
+    'customers': 'customer_code', 'orders': 'order_id', 'quotations': 'quotation_number',
+    'product_boms': 'bom_code', 'production_plans': 'plan_number',
+    'production_work_orders': 'work_order_number',
+}
+
+
 def table_columns(conn, schema, table):
     columns = conn.execute("""
         SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type,
@@ -144,6 +151,9 @@ def table_columns(conn, schema, table):
     """, (schema, table)).fetchall()
     if not columns:
         raise ValueError("业务表不存在或当前角色无权读取")
+    for column in columns:
+        if schema == 'public' and column['name'] == BUSINESS_NUMBER_FIELDS.get(table):
+            column.update(system_generated=True, readonly_after_create=True)
     return {column["name"]: column for column in columns}
 
 
@@ -246,7 +256,7 @@ def list_tables(schema: str = "public") -> dict:
 
 @mcp.tool()
 def describe_table(table: str, schema: str = "public") -> dict:
-    """查看业务表的字段、类型、主键、默认值及生成列，schema 和 table 分别传入。"""
+    """查看业务表字段、类型、主键、默认值、生成列及系统编号标记，schema 和 table 分别传入。"""
     with get_connection() as conn:
         return {"columns": list(table_columns(conn, schema, table).values())}
 
@@ -268,7 +278,7 @@ def query_table(table: str, filters: dict[str, Any] | None = None, limit: int = 
 
 @mcp.tool()
 def insert_table_row(table: str, values: dict[str, Any], schema: str = "public") -> dict:
-    """插入一行，省略的字段使用数据库默认值。日期用 ISO 字符串，高精度金额可用十进制字符串。"""
+    """插入一行；系统编号字段请省略，由数据库生成。其他省略字段使用默认值。日期用 ISO 字符串，高精度金额可用十进制字符串。"""
     with rule_connection() as conn:
         return TableRows(conn, schema, table).insert(values)
 
@@ -621,7 +631,8 @@ class OrderForm(OrderKey):
 
 
 class CreateOrder(OrderForm):
-    order_id: str | None = Field(default=None, min_length=1, max_length=50)
+    # A supplied identifier is valid only as the locator of an existing order.
+    order_id: None = None
 
 
 class ExistingOrder(OrderKey):
@@ -882,7 +893,7 @@ async def customers(request: Request) -> JSONResponse:
 
 class CustomerForm(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    customer_code: str = Field(min_length=1, max_length=50)
+    customer_code: str | None = Field(default=None, min_length=1, max_length=50)
     customer_name: str = Field(min_length=1, max_length=200)
     short_name: str | None = Field(default=None, max_length=100)
     tax_id: str | None = Field(default=None, max_length=50)
@@ -934,10 +945,16 @@ async def write_customer(request: Request) -> JSONResponse:
     except ValidationError as exc:
         name = ".".join(map(str, exc.errors()[0]["loc"]))
         return JSONResponse({"error": "客户字段无效：" + (name or "请求内容")}, status_code=422)
+    if request.method == 'POST' and fields.get('customer_code') is not None:
+        return JSONResponse({'error': '客户编号由系统自动生成，新增时请勿填写'}, status_code=422)
+    if fields.get('customer_code') is None:
+        fields.pop('customer_code', None)
     try:
         rows = await run_in_threadpool(write_versioned_row, "customers", "customer_id", request.method, fields)
     except psycopg.errors.UniqueViolation:
         return JSONResponse({"error": "客户编号或税号已存在，请检查重复客户"}, status_code=409)
+    except psycopg.errors.CheckViolation as exc:
+        return JSONResponse({"error": business_constraint_message(exc)}, status_code=409)
     except psycopg.IntegrityError:
         return JSONResponse({"error": "客户资料违反数据库约束，无法保存或删除"}, status_code=409)
     except psycopg.Error:
@@ -1016,6 +1033,13 @@ def validate_table_values(schema, table, values, current=None):
     """
     if schema != 'public' or table not in ('orders', 'customers', 'quotations', 'quotation_items', 'product_boms', 'production_plans', 'production_work_orders', 'production_reports'):
         return values
+    number_field = BUSINESS_NUMBER_FIELDS.get(table)
+    if number_field in values:
+        if current is not None and values[number_field] != current[number_field]:
+            raise ValueError('系统编号生成后不可修改')
+        if current is None and values[number_field] is not None and not (
+                table in ('quotations', 'product_boms') and str(values.get('revision', 1)).isdigit() and int(values.get('revision', 1)) > 1):
+            raise ValueError('编号由系统自动生成，新增时请勿填写')
     models = {'orders': OrderForm if current is not None else CreateOrder, 'customers': CustomerForm, 'quotation_items': QuoteItem, 'quotations': QuoteHeader, 'product_boms': BomForm, 'production_plans': PlanForm, 'production_work_orders':WorkOrderForm, 'production_reports':ReportForm}
     model = models[table]
     combined = {**(current or {}), **values}
@@ -1088,8 +1112,10 @@ def insert_quote(conn, fields, items, number=None, revision=1, snapshot=None):
                             (fields["customer_id"],)).fetchone()
     if not customer:
         raise ValueError("所选客户不存在")
-    fields = dict(fields, quotation_id=uuid4(), quotation_number=number or "QUO-" + uuid4().hex[:16].upper(),
-                  revision=revision, customer_snapshot=Jsonb(snapshot or customer["data"]))
+    fields = dict(fields, quotation_id=uuid4(), revision=revision,
+                  customer_snapshot=Jsonb(snapshot or customer["data"]))
+    if number is not None:
+        fields['quotation_number'] = number
     names = sql.SQL(", ").join(map(sql.Identifier, fields))
     conn.execute(sql.SQL("INSERT INTO public.quotations ({}) VALUES ({})").format(
         names, sql.SQL(", ").join([sql.Placeholder()] * len(fields))), list(fields.values()))

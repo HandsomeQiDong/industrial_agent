@@ -1,4 +1,5 @@
 <script setup>
+import AutoNumberField from './AutoNumberField.vue'
 import {computed,ref,watch,onBeforeUnmount} from 'vue'
 import axios from 'axios'
 import {useResource} from '../composables/useResource.js'
@@ -36,7 +37,7 @@ async function save(){if(busy.value||loading.value)return;busy.value=true;error.
  <el-dialog class="crm-editor-dialog" :model-value="true" :title="plan?'编辑生产计划草稿':'新增生产计划'" width="min(860px,96vw)" :before-close="guard.requestClose">
  <form @submit.prevent="save"><EditorDraftNotice :guard="guard"/><p class="crm-form-intro">保存草稿不占用订单数量，确认时校验剩余数量、BOM和延期风险。</p>
  <div class="sales-form-scroll"><fieldset :disabled="busy"><legend>来源与计划资料</legend>
- <label>计划编号<input :value="plan?.plan_number||'保存后自动生成'" readonly/></label>
+ <AutoNumberField label="计划编号" :value="plan?.plan_number" />
  <label>来源订单 *<el-select v-model="form.order_id" @change="chooseOrder" filterable remote :remote-method="findOrders" :loading="searching" :disabled="Boolean(plan)||busy" placeholder="搜索订单号、客户或产品" aria-label="来源订单"><el-option v-if="form.order_id&&!orders.some(o=>o.order_id===form.order_id)" :value="form.order_id" :label="form.order_id"/><el-option v-for="order in orders" :key="order.order_id" :value="order.order_id" :label="order.order_id+' · '+order.product+' · '+order.customer"/></el-select></label>
  <div class="wide"><RequestState :loading="loading" :error="optionError" @retry="load(form.order_id)"><template v-if="data?.order"><p class="plan-context">{{data.order.customer}} · {{data.order.product}} {{data.order.product_model}} · {{data.order.unit}} · {{data.order.status}}<br/>订单数量 {{data.order.quantity}}，已安排 {{data.order.reserved_quantity}}，剩余可安排 {{available}} {{data.order.unit}}；承诺交期 {{data.order.due_date}}</p><p v-if="terminal" class="plan-warning">订单已取消或已交付，不能新增或修改草稿，请选择其他订单；原草稿可在详情中取消或删除。</p></template></RequestState></div>
  <label>计划数量 *<input v-model.number="form.quantity" type="number" min="1" max="2147483647" step="1" required aria-label="计划数量"/></label>

@@ -1,4 +1,5 @@
 <script setup>
+import AutoNumberField from './AutoNumberField.vue'
 import { computed, ref } from 'vue'
 import axios from 'axios'
 import { ElMessageBox } from 'element-plus'
@@ -50,7 +51,7 @@ async function save() {
       <p class="crm-form-intro">维护母件和子件用量。审核前可编辑；带 <span class="required-mark">*</span> 为必填项。</p>
       <div class="sales-form-scroll">
         <fieldset :disabled="busy" class="bom-head"><legend>母件资料</legend>
-          <label>BOM 编号 / 版本<input :value="bom ? bom.bom_code+' / V'+bom.revision : '保存后自动生成 / V1'" readonly /></label>
+          <AutoNumberField label="BOM 编号 / 版本" :value="bom ? bom.bom_code+' / V'+bom.revision : undefined" placeholder="保存后自动生成 / V1" />
           <label><span>母件物料编码 <span class="required-mark">*</span></span><input v-model="form.product_code" required maxlength="50" aria-label="母件物料编码" /></label>
           <label><span>母件名称 <span class="required-mark">*</span></span><input v-model="form.product_name" required maxlength="100" aria-label="母件名称" /></label>
           <label>规格型号<input v-model="form.product_model" maxlength="100" aria-label="母件规格型号" /></label>

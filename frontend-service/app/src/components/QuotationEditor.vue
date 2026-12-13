@@ -1,4 +1,5 @@
 <script setup>
+import AutoNumberField from './AutoNumberField.vue'
 import { computed, ref } from 'vue'
 import axios from 'axios'
 import '../assets/styles/sales-workspace.css'
@@ -57,6 +58,7 @@ const technicalFields = [['dn','DN'],['pressure','公称压力'],['material','�
       <p class="crm-form-intro">维护客户报价与产品明细，带 <span class="required-mark" aria-hidden="true">*</span> 为必填项。</p>
       <div class="sales-form-scroll">
         <fieldset class="quote-head-fields" :disabled="busy"><legend>报价资料</legend>
+          <AutoNumberField label="报价编号 / 版本" :value="quote ? quote.quotation_number+' / V'+quote.revision : undefined" placeholder="保存后自动生成 / V1" />
           <label><span>客户 <span class="required-mark" aria-hidden="true">*</span></span>
             <CustomerPicker v-model="form.customer_id" :disabled="busy" :snapshot="quote?.customer_snapshot" @select="chooseCustomer" />
           </label>

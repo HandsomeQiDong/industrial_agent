@@ -1,7 +1,7 @@
 export const customerStatuses = ['潜在客户', '合作客户', '暂停合作', '流失客户']
 export const customerGroups = [
   { title: '客户资料', fields: [
-    { key: 'customer_code', label: '客户编号', required: true, max: 50 },
+    { key: 'customer_code', label: '客户编号', auto: true, max: 50 },
     { key: 'customer_name', label: '客户全称', required: true, max: 200 },
     { key: 'short_name', label: '客户简称', max: 100 },
     { key: 'tax_id', label: '统一社会信用代码 / 税号', max: 50 },
