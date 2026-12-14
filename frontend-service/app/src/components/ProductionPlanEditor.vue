@@ -1,12 +1,15 @@
 <script setup>
 import AutoNumberField from './AutoNumberField.vue'
 import {computed,ref,watch,onBeforeUnmount} from 'vue'
-import axios from 'axios'
+import baseAxios from 'axios'
+import {useNumberReservation} from '../composables/useNumberReservation.js'
 import {useResource} from '../composables/useResource.js'
 import {useEditProtection} from '../composables/useEditProtection.js'
 import EditorDraftNotice from './EditorDraftNotice.vue'
 import RequestState from './RequestState.vue'
 const props=defineProps({plan:Object,orderId:{type:String,default:''}}),emit=defineEmits(['close','saved'])
+const numbering=useNumberReservation('production-plans',Boolean(props.plan),()=>emit('close'))
+const axios=numbering.client(baseAxios)
 const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date())
 function id(){const b=crypto.getRandomValues(new Uint8Array(16));b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;return [...b].map((x,i)=>([4,6,8,10].includes(i)?'-':'')+x.toString(16).padStart(2,'0')).join('')}
 const defaults={order_id:props.orderId,bom_id:null,owner_id:'',quantity:1,start_date:today,finish_date:today,priority:'普通',delay_reason:'',remark:''}
@@ -14,7 +17,7 @@ const form=ref(Object.fromEntries(Object.keys(defaults).map(k=>[k,props.plan?.[k
 const {data,loading,error:optionError,load}=useResource(async(order,signal)=>{
  const result=await axios.get('/api/production-plans/options',{params:{order_id:order||undefined,bom_id:form.value.bom_id||undefined,owner_id:form.value.owner_id||undefined},signal,timeout:15000});return result.data
 })
-const guard=useEditProtection({key:'production-plan:'+(props.plan?.plan_id||'new'),version:props.plan?.version||'',busy,state:()=>({form:form.value,requestId:requestId.value}),restore:s=>{if(s.form){form.value={...form.value,...s.form};requestId.value=s.requestId||requestId.value}},close:()=>emit('close')})
+const guard=useEditProtection({numbering,key:'production-plan:'+(props.plan?.plan_id||'new'),version:props.plan?.version||'',busy,state:()=>({form:form.value,requestId:requestId.value}),restore:s=>{if(s.form){form.value={...form.value,...s.form};requestId.value=s.requestId||requestId.value}},close:()=>emit('close')})
 let orderSearch
 async function findOrders(word=''){
  orderSearch?.abort();const abort=new AbortController();orderSearch=abort;searching.value=true
@@ -34,7 +37,7 @@ async function save(){if(busy.value||loading.value)return;busy.value=true;error.
  }catch(cause){error.value=cause.response?.data?.error||'保存失败，输入已保留，请重试'}finally{busy.value=false}}
 </script>
 <template>
- <el-dialog class="crm-editor-dialog" :model-value="true" :title="plan?'编辑生产计划草稿':'新增生产计划'" width="min(860px,96vw)" :before-close="guard.requestClose">
+ <el-dialog v-if="numbering.ready.value" class="crm-editor-dialog" :model-value="true" :title="plan?'编辑生产计划草稿':'新增生产计划'" width="min(860px,96vw)" :before-close="guard.requestClose">
  <form @submit.prevent="save"><EditorDraftNotice :guard="guard"/><p class="crm-form-intro">保存草稿不占用订单数量，确认时校验剩余数量、BOM和延期风险。</p>
  <div class="sales-form-scroll"><fieldset :disabled="busy"><legend>来源与计划资料</legend>
  <AutoNumberField label="计划编号" :value="plan?.plan_number" />

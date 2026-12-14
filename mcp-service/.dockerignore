@@ -7,5 +7,10 @@
 !production_execution.py
 !user_management.py
 !system_settings.py
+!base_data.py
+!products.py
+!inventory.py
+!sales_orders.py
+!number_reservations.py
 !releases/
 !releases/*.json

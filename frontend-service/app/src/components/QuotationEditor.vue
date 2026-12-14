@@ -14,7 +14,8 @@ import EditableDocumentTable from './common/EditableDocumentTable.vue'
 import ProductAttributes from './ProductAttributes.vue'
 import QuotationProductPicker from './QuotationProductPicker.vue'
 import { computed, ref, onMounted, nextTick, watch } from 'vue'
-import axios from 'axios'
+import baseAxios from 'axios'
+import {useNumberReservation} from '../composables/useNumberReservation.js'
 import '../assets/styles/sales-workspace.css'
 import '../assets/styles/quotation-editor.css'
 import { brand } from '../config/platform.js'
@@ -25,6 +26,8 @@ import EditorDraftNotice from './EditorDraftNotice.vue'
 import { useEditProtection } from '../composables/useEditProtection.js'
 const props = defineProps({ quote: Object })
 const emit = defineEmits(['close','saved'])
+const numbering=useNumberReservation('quotations',Boolean(props.quote),()=>emit('close'))
+const axios=numbering.client(baseAxios)
 const today = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Shanghai'}).format(new Date())
 const defaults = { title:'', customer_id:'', seller_name:brand.company, owner_name:currentUser.value?.username || '',
   currency:props.quote?.currency || defaultCode('currency'), quote_date:today, valid_until:today, delivery_date:today, delivery_address:'', payment_terms:'', shipping_fee:'0', remark:'' }
@@ -75,7 +78,7 @@ async function changeCurrency(code) {
 const remarkInput=ref(null)
 function resizeRemark(){const el=remarkInput.value;if(el){el.style.height='auto';el.style.height=Math.min(84,Math.max(30,el.scrollHeight+2))+'px'}}
 watch(()=>form.value.remark,()=>nextTick(resizeRemark))
-const guard = useEditProtection({ key: 'quotation:' + (props.quote?.quotation_id || 'new'), version: props.quote?.version || '',
+const guard = useEditProtection({numbering, key: 'quotation:' + (props.quote?.quotation_id || 'new'), version: props.quote?.version || '',
   state: () => ({ form: form.value, items: items.value }),
   restore: saved => { if (saved.form && Array.isArray(saved.items)) { form.value = { ...form.value, ...saved.form }; items.value = saved.items.length ? saved.items.map(item => ({...newItem(), ...item})) : [newItem()] } },
   busy, close: () => emit('close') })
@@ -130,8 +133,8 @@ function technicalStatus(item) {
 const technicalFields = [['dn','DN'],['pressure','公称压力'],['material','阀体材质'],['connection','连接方式'],['actuator','驱动方式'],['technical_requirements','技术要求']]
 </script>
 <template>
-  <el-dialog class="crm-editor-dialog quote-editor-dialog business-document" data-density="compact" :model-value="true" width="min(1440px,96vw)" top="3vh" :before-close="guard.requestClose">
-    <template #header="{titleId}"><DocumentHeader :title-id="titleId" :title="quote ? '编辑报价草稿' : '新建报价'" :identity="'报价编号：'+(quote ? quote.quotation_number+' / V'+quote.revision : '保存后生成 / V1')"><template #status><StatusLabel tone="neutral">草稿</StatusLabel></template></DocumentHeader></template>
+  <el-dialog v-if="numbering.ready.value" class="crm-editor-dialog quote-editor-dialog business-document" data-density="compact" :model-value="true" width="min(1440px,96vw)" top="3vh" :before-close="guard.requestClose">
+    <template #header="{titleId}"><DocumentHeader :title-id="titleId" :title="quote ? '编辑报价草稿' : '新建报价'" :identity="'报价编号：'+(quote ? quote.quotation_number+' / V'+quote.revision : numbering.number.value+' / V1')"><template #status><StatusLabel tone="neutral">草稿</StatusLabel></template></DocumentHeader></template>
     <form @submit.prevent="save" class="quote-editor">
       <EditorDraftNotice v-if="guard.draft.value" :guard="guard" />
       <div class="quote-document-scroll">

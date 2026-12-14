@@ -11,7 +11,7 @@ export async function confirmPendingEdits() {
 
 // Drafts stay in this tab, isolated by account, entity and record. They are never
 // submitted automatically; stale edit drafts cannot overwrite a newer server version.
-export function useEditProtection({ key, version = '', state, restore, busy, close, transientState = () => null, persistDraft = true }) {
+export function useEditProtection({ key, version = '', state, restore, busy, close, transientState = () => null, persistDraft = true, numbering }) {
   const storageKey = 'industrial.draft.' + JSON.stringify([currentUser.value?.username, key])
   const fingerprint = () => JSON.stringify({state:state(),transient:transientState()})
   const baseline = ref(fingerprint())
@@ -22,15 +22,16 @@ export function useEditProtection({ key, version = '', state, restore, busy, clo
   let timer
   try {
     const saved = persistDraft ? JSON.parse(sessionStorage.getItem(storageKey)) : null
-    if (saved?.format === 1 && saved.state && typeof saved.state === 'object') draft.value = saved
+    if (saved?.format === 1 && saved.state && typeof saved.state === 'object') {draft.value = saved;numbering?.attachDraft(saved.numberReservation,discardDraft)}
   } catch { /* Corrupt or unavailable storage must not prevent editing. */ }
   const stale = computed(() => draft.value && String(draft.value.version) !== String(version))
   function persist() {
     clearTimeout(timer)
+    if (numbering&&!numbering.ready.value) return
     if (!persistDraft) return
     if (!dirty.value) return
     try {
-      sessionStorage.setItem(storageKey, JSON.stringify({ format: 1, version, state: state(), savedAt: Date.now() }))
+      sessionStorage.setItem(storageKey, JSON.stringify({ format: 1, version, state: state(), numberReservation:numbering?.snapshot(), savedAt: Date.now() }))
       stored.value = true
     } catch { stored.value = false }
   }

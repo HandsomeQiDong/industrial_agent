@@ -1,6 +1,7 @@
 <script setup>
 import {computed,ref,watch,onMounted} from 'vue'
-import axios from 'axios'
+import baseAxios from 'axios'
+import {useNumberReservation} from '../composables/useNumberReservation.js'
 import {currentUser} from '../stores/auth.js'
 import AutoNumberField from './AutoNumberField.vue'
 import CustomerPicker from './CustomerPicker.vue'
@@ -18,6 +19,8 @@ import {quoteAmounts} from '../utils/quotation.js'
 import '../assets/styles/sales-workspace.css'
 import '../assets/styles/business-document.css'
 const props=defineProps({order:Object}),emit=defineEmits(['close','saved'])
+const numbering=useNumberReservation('orders',Boolean(props.order),()=>emit('close'))
+const axios=numbering.client(baseAxios)
 const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date())
 const legacy=props.order?.pricing_mode==='legacy',source=Boolean(props.order?.source_quotation_id)
 const form=ref({customer_id:props.order?.customer_id||null,owner_name:props.order?props.order.owner_name||'':currentUser.value?.username||'',order_date:props.order?.order_date||today,
@@ -33,7 +36,7 @@ const items=ref(props.order?.items?.map(row=>({...newItem(),...Object.fromEntrie
 const totals=computed(()=>quoteAmounts(items.value.map(row=>({...row,unit_price:row.line_unit_price,discount_percent:legacy?'0':row.discount_percent,tax_percent:legacy?'0':row.tax_percent})),legacy?'0':form.value.shipping_fee))
 function applyDefaultDueDate(){for(const row of items.value)if(!row.line_id&&(!row.due_date||row.due_date===previousDefaultDueDate))row.due_date=defaultDueDate.value;previousDefaultDueDate=defaultDueDate.value}
 const busy=ref(false),error=ref(''),ready=ref(false)
-const guard=useEditProtection({key:'sales-document:'+(props.order?.order_id||'new'),version:props.order?.version||'',state:()=>({form:form.value,items:items.value,defaultDueDate:defaultDueDate.value}),restore:saved=>{form.value={...form.value,...saved.form};items.value=saved.items||items.value;defaultDueDate.value=saved.defaultDueDate||'';previousDefaultDueDate=defaultDueDate.value},busy,close:()=>emit('close')})
+const guard=useEditProtection({numbering,key:'sales-document:'+(props.order?.order_id||'new'),version:props.order?.version||'',state:()=>({form:form.value,items:items.value,defaultDueDate:defaultDueDate.value}),restore:saved=>{form.value={...form.value,...saved.form};items.value=saved.items||items.value;defaultDueDate.value=saved.defaultDueDate||'';previousDefaultDueDate=defaultDueDate.value},busy,close:()=>emit('close')})
 onMounted(async()=>{try{await loadBaseData();ready.value=true}catch{error.value='单位字典读取失败，请关闭后重新打开；输入已保留'}})
 function choose(row,product){if(product){row.product_id=product.product_id;row.product=product.product_name;row.product_model=product.product_model||'';row.unit=product.unit;row._product_snapshot=product}}
 function copy(row){return {...JSON.parse(JSON.stringify(row)),line_id:null,_source:false}}
@@ -47,8 +50,8 @@ async function save(){if(busy.value||!ready.value)return;busy.value=true;error.v
  const {data}=await axios[props.order?'put':'post']('/api/sales-orders',body);guard.markSaved();emit('saved',data.order_id)
 }catch(cause){error.value=cause.response?.data?.error||'订单保存失败，输入已保留，请重试'}finally{busy.value=false}}
 </script>
-<template><el-dialog class="crm-editor-dialog business-document order-document-dialog" :class="{'source-document':source||legacy}" data-density="compact" :model-value="true" :title="order?'编辑销售订单':'新增销售订单'" width="min(1440px,96vw)" top="3vh" :before-close="guard.requestClose">
-<template #header="{titleId}"><DocumentHeader :title-id="titleId" :title="order?'编辑销售订单':'新增销售订单'" :identity="'订单编号：'+(order?.order_id||'保存后自动生成')"/></template>
+<template><el-dialog v-if="numbering.ready.value" class="crm-editor-dialog business-document order-document-dialog" :class="{'source-document':source||legacy}" data-density="compact" :model-value="true" :title="order?'编辑销售订单':'新增销售订单'" width="min(1440px,96vw)" top="3vh" :before-close="guard.requestClose">
+<template #header="{titleId}"><DocumentHeader :title-id="titleId" :title="order?'编辑销售订单':'新增销售订单'" :identity="'订单编号：'+(order?.order_id||numbering.number.value)"/></template>
 <form @submit.prevent="save"><EditorDraftNotice :guard="guard"/><div class="order-editor-scroll"><fieldset :disabled="busy"><legend>基础信息</legend>
 <label><span>客户档案 <span class="required-mark">*</span></span><CustomerPicker v-model="form.customer_id" :snapshot="order?.customer_snapshot" :disabled="busy||source"/></label>
 <label>销售负责人<input v-model="form.owner_name" aria-label="销售负责人" maxlength="100"/></label><label><span>下单日期 <span class="required-mark">*</span></span><input v-model="form.order_date" aria-label="下单日期" type="date" required/></label>

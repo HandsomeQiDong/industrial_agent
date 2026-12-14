@@ -79,9 +79,15 @@ BUSINESS_TZ = timezone(timedelta(hours=8))
 # 2. 数据库连接与 SQL 执行
 
 
+from number_reservations import register_number_routes, reservation_context, PATHS as NUMBER_PATHS
+
 def get_connection():
     """建立数据库连接。"""
-    return psycopg.connect(**DB_CONFIG)
+    conn=psycopg.connect(**DB_CONFIG)
+    context=reservation_context.get()
+    if context:
+        conn.execute("SELECT set_config('app.number_token',%s,true),set_config('app.number_user',%s,true)",context)
+    return conn
 
 
 @contextmanager
@@ -364,7 +370,19 @@ class SessionAuth(BaseHTTPMiddleware):
                 '/api/auth/logout','/api/auth/password','/api/notifications/read','/api/preferences'):
             return JSONResponse({'error':'只读账号不能提交业务变更'},status_code=403)
         request.state.user = user
-        response = await call_next(request)
+        reset=None
+        if request.method=='POST' and request.headers.get('X-Number-Reservation'):
+            try:
+                number_token=str(UUID(request.headers['X-Number-Reservation']))
+                def check_number():
+                    with get_connection() as conn:return conn.execute('SELECT auth.reservation_kind(%s,%s) AS kind',(number_token,user['user_id'])).fetchone()['kind']
+                number_kind=await run_in_threadpool(check_number)
+                if NUMBER_PATHS.get(number_kind)!=path:return JSONResponse({'error':'编号不属于当前账号或业务类型'},status_code=409)
+            except (ValueError,psycopg.Error):return JSONResponse({'error':'编号校验失败，请重试'},status_code=409)
+            reset=reservation_context.set((number_token,str(user['user_id'])))
+        try:response = await call_next(request)
+        finally:
+            if reset is not None:reservation_context.reset(reset)
         response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -1409,6 +1427,7 @@ register_notification_routes(mcp, get_connection)
 register_plan_routes(mcp, get_connection, register_response)
 register_execution_routes(mcp, get_connection, register_response)
 register_user_routes(mcp,get_connection,password_hash,password_matches)
+register_number_routes(mcp,get_connection)
 register_settings_routes(mcp,get_connection)
 register_base_data_routes(mcp,get_connection)
 

@@ -1,6 +1,7 @@
 <script setup>
 import {computed,onMounted,onBeforeUnmount,ref,nextTick} from 'vue'
-import axios from 'axios'
+import baseAxios from 'axios'
+import {useNumberReservation} from '../composables/useNumberReservation.js'
 import {ElMessageBox} from 'element-plus'
 import AutoNumberField from './AutoNumberField.vue'
 import DictionarySelect from './common/DictionarySelect.vue'
@@ -13,6 +14,8 @@ import {loadProductOptions,productOptions} from '../stores/productCatalog.js'
 import '../assets/styles/sales-workspace.css'
 const props=defineProps({product:Object,forceStock:Boolean,initialStockCategory:{type:String,default:'成品'}})
 const emit=defineEmits(['close','saved'])
+const numbering=useNumberReservation('products',Boolean(props.product),()=>emit('close'))
+const axios=numbering.client(baseAxios)
 const clone=value=>JSON.parse(JSON.stringify(value))
 const defaults={product_name:'',product_model:'',category_id:null,template_revision:null,template_signature:'legacy',attributes:{},retired_attributes:{},manufacturing_processes:[],delivery_state:'',supply_mode:'',lifecycle_status:'开发中',product_type:'标准品',unit:defaultCode('unit'),technical_requirements:'',remark:'',is_active:false,change_reason:'',can_sell:!props.forceStock,can_purchase:props.forceStock,can_manufacture:!props.forceStock,can_stock:true,stock_category:props.initialStockCategory}
 const form=ref(Object.fromEntries(Object.keys(defaults).map(k=>[k,k==='change_reason'?'':clone(props.product?.[k]??defaults[k])])))
@@ -24,7 +27,7 @@ const selectedCategory=computed(()=>productOptions.value.category_records.find(c
 const modelRequired=computed(()=>form.value.lifecycle_status==='启用'&&Boolean(form.value.category_id)&&form.value.product_type==='标准品'&&(form.value.template_signature==='latest'?latest.value?.model_required!==false:props.product?.model_required??selectedCategory.value?.model_required??true))
 const unitValid=computed(()=>baseData.value.some(i=>i.category==='unit'&&i.code===form.value.unit&&i.is_active)||Boolean(props.product&&props.product.unit===form.value.unit))
 const inactiveAttributes=computed(()=>Object.entries(form.value.retired_attributes).filter(([key])=>!schema.value.some(f=>f.key===key)))
-const guard=useEditProtection({key:'product:'+(props.product?.product_id||(props.forceStock?'new-stock':'new')),version:props.product?.version||'',state:()=>({...form.value,_schema:schema.value,_sources:sources.value}),restore:saved=>{form.value={...form.value,...Object.fromEntries(Object.keys(defaults).filter(k=>k in saved).map(k=>[k,saved[k]]))};if(saved._schema)schema.value=saved._schema;if(saved._sources)sources.value=saved._sources},busy:computed(()=>busy.value||previewBusy.value),close:()=>emit('close')})
+const guard=useEditProtection({numbering,key:'product:'+(props.product?.product_id||(props.forceStock?'new-stock':'new')),version:props.product?.version||'',state:()=>({...form.value,_schema:schema.value,_sources:sources.value}),restore:saved=>{form.value={...form.value,...Object.fromEntries(Object.keys(defaults).filter(k=>k in saved).map(k=>[k,saved[k]]))};if(saved._schema)schema.value=saved._schema;if(saved._sources)sources.value=saved._sources},busy:computed(()=>busy.value||previewBusy.value),close:()=>emit('close')})
 let controller
 async function readPreview(category,processes){controller?.abort();controller=new AbortController();return (await axios.get('/api/products/template-preview',{params:{category_id:category||undefined,processes:processes.join(',')},signal:controller.signal,timeout:15000})).data}
 async function initialize(){const pristine=!guard.dirty.value,hasDraft=Boolean(guard.draft.value);try{await Promise.all([loadBaseData(),loadProductOptions()]);if(!form.value.unit)form.value.unit=defaultCode('unit');latest.value=await readPreview(form.value.category_id,form.value.manufacturing_processes);if(!props.product&&!hasDraft){schema.value=latest.value.attribute_schema;sources.value=latest.value.template_sources}ready.value=true;if(pristine&&!hasDraft)guard.markSaved()}catch(cause){if(!axios.isCancel(cause))error.value=cause.response?.data?.error||'分类、模板或单位读取失败，请重新读取后保存'}}
@@ -45,7 +48,7 @@ async function save(status=form.value.lifecycle_status){
  busy.value=true;error.value='';try{const body={...form.value,is_active:status==='启用'};const {data}=props.product?await axios.put('/api/products',{...body,product_id:props.product.product_id,version:props.product.version}):await axios.post('/api/products',body);guard.markSaved();emit('saved',data)}catch(cause){error.value=cause.response?.data?.error||'保存失败，输入已保留，请重试'}finally{busy.value=false}
 }
 </script>
-<template><el-dialog class="crm-editor-dialog product-editor-dialog" :model-value="true" :title="product?'编辑产品':'新增产品'" width="min(960px,95vw)" top="4vh" :before-close="guard.requestClose"><form ref="formElement" @submit.prevent="save()"><EditorDraftNotice :guard="guard"/><div class="sales-form-scroll"><fieldset :disabled="busy"><legend>基础资料</legend>
+<template><el-dialog v-if="numbering.ready.value" class="crm-editor-dialog product-editor-dialog" :model-value="true" :title="product?'编辑产品':'新增产品'" width="min(960px,95vw)" top="4vh" :before-close="guard.requestClose"><form ref="formElement" @submit.prevent="save()"><EditorDraftNotice :guard="guard"/><div class="sales-form-scroll"><fieldset :disabled="busy"><legend>基础资料</legend>
 <AutoNumberField label="产品编号" :value="product?.product_code"/><label><span>产品名称 <span class="required-mark">*</span></span><input v-model="form.product_name" aria-label="产品名称" required maxlength="100"/></label>
 <label><span>产品分类 <span v-if="form.lifecycle_status==='启用'" class="required-mark">*</span></span><ProductCategorySelect :model-value="form.category_id" :scope="forceStock||product?.can_stock?undefined:'product'" :disabled="!ready||busy||previewBusy" label="产品分类" placeholder="请选择产品分类" @update:model-value="value=>configure(value||null)"/></label>
 <label><span>产品类型 <span class="required-mark">*</span></span><select v-model="form.product_type" aria-label="产品类型" required :disabled="!ready"><option v-for="type in productOptions.types" :key="type">{{type}}</option></select></label>

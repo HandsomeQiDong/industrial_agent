@@ -1,17 +1,20 @@
 <script setup>
 import AutoNumberField from './AutoNumberField.vue'
 import { ref } from 'vue'
-import axios from 'axios'
+import baseAxios from 'axios'
+import {useNumberReservation} from '../composables/useNumberReservation.js'
 import { customerGroups, customerStatuses } from '../config/customers.js'
 import EditorDraftNotice from './EditorDraftNotice.vue'
 import { useEditProtection } from '../composables/useEditProtection.js'
 const props = defineProps({ customer: Object })
 const emit = defineEmits(['close', 'saved'])
+const numbering=useNumberReservation('customers',Boolean(props.customer),()=>emit('close'))
+const axios=numbering.client(baseAxios)
 const fields = customerGroups.flatMap(group => group.fields).filter(field => !field.auto)
 const form = ref(Object.fromEntries(fields.map(f => [f.key, props.customer?.[f.key] ?? (f.key === 'status' ? '潜在客户' : '')])))
 const busy = ref(false)
 const error = ref('')
-const guard = useEditProtection({ key: 'customer:' + (props.customer?.customer_id || 'new'), version: props.customer?.version || '',
+const guard = useEditProtection({numbering, key: 'customer:' + (props.customer?.customer_id || 'new'), version: props.customer?.version || '',
   state: () => form.value, restore: saved => { form.value = { ...form.value, ...Object.fromEntries(fields.filter(field => field.key in saved).map(field => [field.key, saved[field.key]])) } }, busy, close: () => emit('close') })
 async function save() {
   if (busy.value) return
@@ -30,7 +33,7 @@ async function save() {
 }
 </script>
 <template>
-  <el-dialog class="crm-editor-dialog" :model-value="true" :title="customer ? '编辑客户' : '新增客户'" width="min(800px, 95vw)" top="6vh"
+  <el-dialog v-if="numbering.ready.value" class="crm-editor-dialog" :model-value="true" :title="customer ? '编辑客户' : '新增客户'" width="min(800px, 95vw)" top="6vh"
     :before-close="guard.requestClose">
     <form class="customer-editor" @submit.prevent="save">
       <EditorDraftNotice :guard="guard" />

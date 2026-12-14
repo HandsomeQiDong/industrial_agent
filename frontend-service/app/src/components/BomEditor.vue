@@ -1,7 +1,8 @@
 <script setup>
 import AutoNumberField from './AutoNumberField.vue'
 import { computed, ref } from 'vue'
-import axios from 'axios'
+import baseAxios from 'axios'
+import {useNumberReservation} from '../composables/useNumberReservation.js'
 import { ElMessageBox } from 'element-plus'
 import { Plus, Delete, CopyDocument } from '@element-plus/icons-vue'
 import CustomerPicker from './CustomerPicker.vue'
@@ -12,6 +13,8 @@ import { useEditProtection } from '../composables/useEditProtection.js'
 import '../assets/styles/sales-workspace.css'
 const props = defineProps({ bom: Object })
 const emit = defineEmits(['close','saved'])
+const numbering=useNumberReservation('boms',Boolean(props.bom),()=>emit('close'))
+const axios=numbering.client(baseAxios)
 const today = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date())
 const defaults = {product_id:null,product_code:'',product_name:'',product_model:'',base_quantity:'1',unit:'台',customer_id:null,valid_from:today,valid_to:'',remark:''}
 const form = ref(Object.fromEntries(Object.keys(defaults).map(key=>[key,props.bom?.[key] ?? defaults[key]])))
@@ -22,7 +25,7 @@ function id() {
   return [...bytes].map((n,i)=>([4,6,8,10].includes(i)?'-':'')+n.toString(16).padStart(2,'0')).join('')
 }
 function newLine(parent=null) {return {line_id:id(),item_id:null,parent_line_id:parent,material_code:'',material_name:'',model:'',kind:'外购件',quantity:'1',unit:'件',loss_percent:'0',fixed_loss:'0',remark:''}}
-const guard = useEditProtection({key:'bom:'+(props.bom?.bom_id || 'new'),version:props.bom?.version || '',
+const guard = useEditProtection({numbering,key:'bom:'+(props.bom?.bom_id || 'new'),version:props.bom?.version || '',
   state:()=>({form:form.value,components:components.value}),
   restore:saved=>{if(saved.form && Array.isArray(saved.components)){form.value={...form.value,...saved.form};components.value=saved.components}},
   busy,close:()=>emit('close')})
@@ -48,13 +51,13 @@ async function save() {
 }
 </script>
 <template>
-  <el-dialog class="crm-editor-dialog bom-editor" :model-value="true" :title="bom ? '编辑 BOM 草稿' : '新增产品 BOM'" width="min(1200px,96vw)" top="4vh" :before-close="guard.requestClose">
+  <el-dialog v-if="numbering.ready.value" class="crm-editor-dialog bom-editor" :model-value="true" :title="bom ? '编辑 BOM 草稿' : '新增产品 BOM'" width="min(1200px,96vw)" top="4vh" :before-close="guard.requestClose">
     <form @submit.prevent="save">
       <EditorDraftNotice :guard="guard" />
       <p class="crm-form-intro">维护母件和子件用量。审核前可编辑；带 <span class="required-mark">*</span> 为必填项。</p>
       <div class="sales-form-scroll">
         <fieldset :disabled="busy" class="bom-head"><legend>母件资料</legend>
-          <AutoNumberField label="BOM 编号 / 版本" :value="bom ? bom.bom_code+' / V'+bom.revision : undefined" placeholder="保存后自动生成 / V1" />
+          <AutoNumberField label="BOM 编号 / 版本" :value="bom ? bom.bom_code+' / V'+bom.revision : numbering.number.value+' / V1'" />
           <label class="product-picker-field"><span>母件产品档案 <span v-if="!bom" class="required-mark">*</span></span><ProductPicker usage="manufacture" v-model="form.product_id" :snapshot="bom?.product_snapshot" :disabled="busy" @select="row=>{if(row){form.product_code=row.product_code;form.product_name=row.product_name;form.product_model=row.product_model||'';form.unit=row.unit}}"/><small v-if="bom&&!form.product_id">历史母件尚未关联产品，可核对后手工关联。</small></label>
           <label><span>母件物料编码 <span class="required-mark">*</span></span><input v-model="form.product_code" :readonly="Boolean(form.product_id)" :class="{'system-number':form.product_id}" required maxlength="50" aria-label="母件物料编码" /></label>
           <label><span>母件名称 <span class="required-mark">*</span></span><input v-model="form.product_name" :readonly="Boolean(form.product_id)" :class="{'system-number':form.product_id}" required maxlength="100" aria-label="母件名称" /></label>
