@@ -1,7 +1,6 @@
 <script setup>
-import ResetFiltersButton from '../../components/common/ResetFiltersButton.vue'
+import ListWorkspace from '../../components/common/ListWorkspace.vue'
 import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
-import TableToolbar from '../../components/common/TableToolbar.vue'
 import ColumnFilter from '../../components/common/ColumnFilter.vue'
 import { canWrite } from '../../stores/auth.js'
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
@@ -9,9 +8,6 @@ import { Search } from '@element-plus/icons-vue'
 import axios from 'axios'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
-import '../../assets/styles/sales-workspace.css'
-import AddRecordRow from '../../components/common/AddRecordRow.vue'
-import RequestState from '../../components/RequestState.vue'
 import CustomerEditor from '../../components/CustomerEditor.vue'
 import { customerGroups, customerStatuses } from '../../config/customers.js'
 import { useRegister } from '../../composables/useRegister.js'
@@ -78,7 +74,7 @@ watch(customerId, async id => {
   if (!id) return
   await nextTick()
   const detail = detailPanel.value
-  const register = registerPanel.value
+  const register = registerPanel.value?.registerElement
   if (detail && register && detail.getBoundingClientRect().top > register.getBoundingClientRect().bottom) {
     detail.scrollIntoView({ block: 'start' })
   }
@@ -112,23 +108,19 @@ function statusTone(status) {
 const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,industry,industry_empty:industryEmpty,contact,contact_empty:contactEmpty,owner,owner_empty:ownerEmpty})
 </script>
 <template>
-  <div class="crm-workspace">
-    <header class="crm-heading">
-      <div><h1>客户管理</h1></div>
-    </header>
-    <CustomerEditor v-if="editorOpen" :customer="editing" @close="editorOpen = false" @saved="saved" />
-    <div class="crm-layout" :class="{'with-selection': customerId}">
-      <section ref="registerPanel" class="crm-register" aria-label="客户档案">
-
-        <TableToolbar class="crm-filters" :loading="loading" :refresh="()=>refresh()" :export-action="exportCustomers" :disabled="exporting" :export-disabled="!data || Boolean(error)">
+  <ListWorkspace ref="registerPanel" title="客户管理" register-label="客户档案"
+    :loading="loading" :error="error" :has-data="Boolean(data)" :total="data?.total" count-unit="位客户"
+    :page="data?.page" :page-size="data?.page_size" :refresh="()=>refresh()"
+    :export-action="exportCustomers" :disabled="exporting" :export-disabled="!data || Boolean(error)"
+    :filters-active="filtersActive" :reset-filters="resetFilters" create-label="新增客户" :detail-active="Boolean(customerId)"
+    @create="edit()" @page-change="refresh">
+    <template #dialogs><CustomerEditor v-if="editorOpen" :customer="editing" @close="editorOpen = false" @saved="saved" /></template>
+    <template #filters>
           <div class="crm-search-field">
             <label for="crm-search">搜索客户</label>
             <el-input id="crm-search" v-model="keyword" :prefix-icon="Search" placeholder="客户名称、编号或联系人" clearable />
           </div>
-          <ResetFiltersButton :active="filtersActive" :action="resetFilters" :disabled="exporting"/>
-        <span v-if="data" class="crm-result-count" role="status">{{ filtersActive ? '筛选结果' : '共' }} <b>{{ data.total }}</b> 位客户</span>
-        </TableToolbar>
-        <RequestState :loading="loading" :error="error" :has-data="Boolean(data)" @retry="refresh()">
+    </template>
           <el-table :data="data?.items" row-key="customer_id" :row-class-name="({row}) => row.customer_id === customerId ? 'crm-row-selected' : ''"
             @row-click="row => customerId = row.customer_id">
             <el-table-column label="客户名称 / 编号" min-width="240"><template #default="{row}">
@@ -155,15 +147,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,in
               </div>
             </template>
           </el-table>
-        </RequestState>
-        <AddRecordRow label="新增客户" @create="edit()" />
-        <div class="crm-register-footer">
-          <p class="crm-table-hint">左右滑动表格，查看完整资料与操作</p>
-
-          <el-pagination v-if="data && data.total > data.page_size" layout="prev, pager, next"
-            :current-page="data.page" :page-size="data.page_size" :total="data.total" @current-change="refresh" />
-        </div>
-      </section>
+    <template #detail>
       <section v-if="customerId" ref="detailPanel" class="crm-detail" aria-label="客户详情">
         <div class="crm-detail-toolbar"><h2>客户详情</h2><el-button text @click="customerId = ''">收起</el-button></div>
         <template v-if="data?.selected">
@@ -189,6 +173,6 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,in
         <el-alert v-else-if="error" :title="error" type="error" :closable="false" />
         <el-empty v-else-if="data" description="未找到该客户" />
       </section>
-    </div>
-  </div>
+    </template>
+  </ListWorkspace>
 </template>

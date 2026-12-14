@@ -103,6 +103,10 @@ def classification_filter(value,column='p.category_id'):
 def register_product_routes(mcp,get_connection,register_response,register_filters,csv_cell):
     def product_filters(params):
         filters,values=register_filters(params,SEARCH,EQUALS,())
+        if params.get('unit'):
+            filters.append('p.unit=%s');values.append(params['unit'])
+        if model:=params.get('model','').strip():
+            filters.append("strpos(lower(p.product_model),lower(%s))>0");values.append(model)
         if params.get('category_id'):
             expression,bound=classification_filter(params['category_id']);filters.append(expression);values.extend(bound)
         if params.get('process'):
