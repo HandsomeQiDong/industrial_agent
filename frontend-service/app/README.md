@@ -2,6 +2,8 @@
 
 Vue 3 工作台面向阀门制造企业的经营、生产和质量管理。在役控制阀的健康诊断位于设备管理，销售订单、工单和检验记录中的阀门属于制造产品。企业名称、平台名称和版本集中在 `src/config/platform.js`。
 
+人工验收资料统一存放于[界面验收记录](../../docs/testing/ui-acceptance.md)；自动化测试的隔离环境及执行方法见[测试说明](../../mcp-service/tests/README.md)。应用目录中的`DESIGN.md`继续作为设计规范保留。
+
 ## ECS / node-dev
 
 在包含 `package.json` 的目录（例如 `/workspace`）操作，使用 Node.js 22.12 或更高的受支持版本。此次增加了依赖，更新全部前端文件后执行安装。

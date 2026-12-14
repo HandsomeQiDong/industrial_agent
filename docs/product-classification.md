@@ -94,7 +94,7 @@
 | `src/stores/productCatalog.js`、`src/config/platform.js`、`src/router/index.js`、`vite.config.js` | 共享数据、导航、权限路由和代理 |
 | `mcp-service/tests/test_product_classification.py` | 新增11项分类/模板/历史/事务专项测试 |
 | 既有产品、主数据、库存测试 | 测试夹具改为正式叶子分类/明确库存主档，保留原业务断言 |
-| `mcp-service/releases/2026-12-product-classification.json`、README、UI-ACCEPTANCE、DESIGN | 手动发布说明、部署与验收资料 |
+| `mcp-service/releases/2026-12-product-classification.json`、README、[界面验收记录](testing/ui-acceptance.md)、DESIGN | 手动发布说明、部署与验收资料 |
 
 表中 `src/` 均相对 `frontend-service/app/`。
 

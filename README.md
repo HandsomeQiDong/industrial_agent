@@ -4,7 +4,22 @@ delivery-ai/
 ├── data-service/         # PostgreSQL 数据库
 ├── mcp-service/          # Python 后端开发
 ├── storage/              # 企业业务文件
+├── docs/                 # 部署说明及测试验收记录
 └── frontend-service/     # Node.js 前端开发
+
+## 开发与测试资料
+
+人工验收记录集中在[界面验收记录](docs/testing/ui-acceptance.md)，不放在前端应用目录中。前端设计规范继续保留于[DESIGN.md](frontend-service/app/DESIGN.md)，作为后续界面维护依据。
+
+| 位置 | 用途与保留原则 |
+|---|---|
+| `mcp-service/tests/` | 正式后端回归测试与隔离测试夹具；执行方式见[测试说明](mcp-service/tests/README.md) |
+| `data-service/tests/`、`frontend-service/app/tests/` | 数据库迁移与前端地址规则回归测试，保留源码 |
+| `docs/testing/` | 历次人工验收结果及验证范围，统一归档 |
+| `data-service/checks/`、`data-service/maintenance/` | 部署核对与人工运维工具，按对应说明执行 |
+| `data-service/migrations/`、`mcp-service/releases/` | 数据库升级脚本与正式更新通知源，保留历史文件 |
+
+字节码、测试缓存、Vite缓存、覆盖率和浏览器测试报告属于可再生成产物，按忽略规则排除；不将业务数据、环境配置、需求表、依赖锁文件当作测试垃圾清理。
 
 ## 销售订单工作台与多产品订单（023版本）
 
@@ -83,7 +98,7 @@ sudo docker exec python-dev python notifications.py releases/2026-12-inventory.j
 | `frontend-service/app/src/components/ProductEditor.vue`、`ProductPicker.vue`、`src/stores/productCatalog.js` | 档案表单、草稿、通用选品和共享分类选项 |
 | 报价、订单、BOM的编辑器与详情组件、`EditableDocumentTable.vue` | 关联带入、快照展示、业务跳转及只读控件的键盘导航 |
 | 前端页面注册/路由/代理、后端Dockerfile、规则文案与 `releases/2026-12-products.json` | 注册新页面、接口和部署模块，提供本期产品更新说明 |
-| `mcp-service/tests/test_products.py`、`frontend-service/app/UI-ACCEPTANCE.md` | 数据完整性、权限、并发、导出、迁移与浏览器验收说明 |
+| `mcp-service/tests/test_products.py`、`docs/testing/ui-acceptance.md` | 数据完整性、权限、并发、导出、迁移与浏览器验收说明 |
 
 已完成018的环境，同步本期全部文件后，由部署人员在项目根目录手工执行：
 
@@ -124,7 +139,7 @@ sudo docker exec python-dev python notifications.py releases/2026-12-products.js
 | `mcp-service/base_data.py`、`server.py`、`system_settings.py` | 统一字典API、报价币种字段、明细兼容保存和规则文案 |
 | `data-service/migrations/018_quotation_base_data.sql`、`data-service/compose.yaml` | 原子兼容迁移、字典种子、数据库校验及新库自动初始化挂载 |
 | `mcp-service/Dockerfile`、`releases/2026-12-quotation-compact.json` | 镜像包含基础数据模块、新的产品更新通知源 |
-| `mcp-service/tests/test_quotation_base_data.py`、`tests/README.md`、本README、前端 `DESIGN.md` 和 `UI-ACCEPTANCE.md` | 后端回归、交付和人工验收说明 |
+| `mcp-service/tests/test_quotation_base_data.py`、`mcp-service/tests/README.md`、本README、前端 `DESIGN.md` 和 `docs/testing/ui-acceptance.md` | 后端回归、交付和人工验收说明 |
 
 已有017的环境，由部署人员同步本期全部前后端及迁移文件后，手工执行（本次未连接ECS或执行生产迁移）：
 
@@ -136,7 +151,7 @@ sudo docker exec python-dev python notifications.py releases/2026-12-quotation-c
 
 018仅执行一次，失败会事务回滚；不要重跑旧迁移或清空数据库。源码挂载部署重启前后端；镜像部署需重新构建后端（包含 `base_data.py`）和前端。新空库的Compose初始化已挂载018。部署后刷新页面；只更新前端而未迁移和更新后端会导致字典读取或保存失败。
 
-本地验证：隔离PostgreSQL测试库依序执行schema和004–018，全部116项后端回归通过；前端构建通过（沿用已有大分块提示）。浏览器检查与后续验收项目见 `frontend-service/app/UI-ACCEPTANCE.md`。未连接ECS、DSH或任何生产数据库，未新增依赖。
+本地验证：隔离PostgreSQL测试库依序执行schema和004–018，全部116项后端回归通过；前端构建通过（沿用已有大分块提示）。浏览器检查与后续验收项目见[界面验收记录](docs/testing/ui-acceptance.md)。未连接ECS、DSH或任何生产数据库，未新增依赖。
 
 ## 统一重置筛选
 

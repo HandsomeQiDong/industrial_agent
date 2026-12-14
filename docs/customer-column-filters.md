@@ -24,7 +24,7 @@
 - `composables/useRegister.js`：增加可选保留上次数据参数，客户页启用以保持表头和焦点；加载时说明暂显上次结果，失败可继续改筛选或重试。其他页面默认行为不变。
 - `mcp-service/server.py`：`customer_filters`同时用于客户列表和CSV；阶段沿用category，新增industry/contact/owner及对应`_empty=1`条件，参数绑定及长度验证一致。
 - `mcp-service/tests/test_customer_export.py`：保留原7项导出测试，新增3项组合/分页/空值/输入边界测试。
-- 发布JSON、README、DESIGN和UI-ACCEPTANCE记录使用与部署方式。
+- 发布JSON、README、DESIGN和[界面验收记录](testing/ui-acceptance.md)记录使用与部署方式。
 
 前端文件路径均相对`frontend-service/app/src/`。没有新增依赖、接口端点或数据库迁移。
 
