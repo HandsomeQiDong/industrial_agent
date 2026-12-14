@@ -16,6 +16,7 @@ export default defineConfig(({ mode }) => {
     res.statusCode=status;res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Cache-Control','no-store');res.end(JSON.stringify(body));return req.url
   }
   const proxy = {
+    '^/api/equipment(?:/(?:options|workspace|references|export|import))?(?:\\?|$)': { target: env.API_ORDERS_PROXY_TARGET || 'http://python-dev:8000', changeOrigin: true },
     '^/api/inventory/(?:options|requirements|items|racks|batches|documents|balances|ledger|export|workspace|attachments)(?:\\?|$)': { target: env.API_ORDERS_PROXY_TARGET || 'http://python-dev:8000', changeOrigin: true },
     '^/api/(?:branding(?:/logo)?|settings(?:/(?:audit|rules|dsh))?|preferences)(?:\\?|$)': { target: env.API_ORDERS_PROXY_TARGET || 'http://python-dev:8000', changeOrigin: true },
     '^/api/products(?:/(?:options|workspace|export|categories|category-history|templates|template-preview|reclassify))?(?:\\?|$)': { target: env.API_ORDERS_PROXY_TARGET || 'http://python-dev:8000', changeOrigin: true },

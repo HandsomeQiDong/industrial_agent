@@ -72,7 +72,7 @@ export const modules = [
     ['instructions', '作业指导书']
   ]),
   section('equipment', '设备管理', 'Monitor', [
-    ['assets', '设备台账', 'special'],
+    ['assets', '设备台账', 'equipmentRegistry'],
     ['monitor', '设备状态监测'],
     ['health', '设备健康诊断', 'special'],
     ['alarms', '设备报警', 'special'],

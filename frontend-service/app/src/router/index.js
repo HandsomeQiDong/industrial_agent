@@ -18,6 +18,7 @@ const views = {
   workOrders: () => import('../views/production/WorkOrders.vue'),
   events: () => import('../views/events/EventCenter.vue'),
   special: () => import('../views/equipment/EquipmentWorkspace.vue'),
+  equipmentRegistry: () => import('../views/equipment/AssetView.vue'),
   agent: () => import('../views/agent/AgentCenter.vue'),
   connections: () => import('../views/system/ServiceStatus.vue'),
   users: () => import('../views/system/UserManagement.vue'),

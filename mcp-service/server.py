@@ -42,6 +42,7 @@ from production_execution import WorkOrderForm, ReportForm, register_execution_r
 from user_management import register_user_routes, audit_context, guard as user_guard
 from base_data import register_base_data_routes
 from system_settings import register_settings_routes
+from equipment_registry import register_equipment_routes
 
 # 加载当前文件所在目录下的环境变量配置文件
 load_dotenv(Path(__file__).resolve().parent / ".env")
@@ -1430,6 +1431,7 @@ register_user_routes(mcp,get_connection,password_hash,password_matches)
 register_number_routes(mcp,get_connection)
 register_settings_routes(mcp,get_connection)
 register_base_data_routes(mcp,get_connection)
+register_equipment_routes(mcp,get_connection,csv_cell)
 
 
 def create_app():

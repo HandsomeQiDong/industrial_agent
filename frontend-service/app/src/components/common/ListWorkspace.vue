@@ -1,9 +1,10 @@
 <script setup>
-import { ref } from 'vue'
+import { defineComponent, h, ref } from 'vue'
 import TableToolbar from './TableToolbar.vue'
 import ResetFiltersButton from './ResetFiltersButton.vue'
 import AddRecordRow from './AddRecordRow.vue'
 import RequestState from '../RequestState.vue'
+import SplitPane from './SplitPane.vue'
 import '../../assets/styles/sales-workspace.css'
 
 defineProps({
@@ -24,19 +25,30 @@ defineProps({
   resetFilters: Function,
   createLabel: String,
   detailActive: Boolean,
+  resizableDetail: Boolean,
   tableHint: { type: String, default: '左右滑动表格，查看完整资料与操作' }
 })
 defineEmits(['create', 'page-change'])
 // Consumers may preserve their existing narrow-layout detail reveal behavior.
 const registerElement = ref(null)
 defineExpose({ registerElement })
+
+// Keep the standard DOM unchanged; wide business details can reuse SplitPane.
+const WorkspaceLayout = defineComponent({
+  props: { active: Boolean, resizable: Boolean },
+  setup(props, { slots }) {
+    return () => props.resizable
+      ? h(SplitPane, { active: props.active }, slots)
+      : h('div', { class: ['crm-layout', { 'with-selection': props.active }] }, [slots.default?.(), props.active ? slots.detail?.() : null])
+  }
+})
 </script>
 
 <template>
   <div class="crm-workspace list-workspace">
     <header class="crm-heading"><h1>{{ title }}</h1><slot name="heading-actions" /></header>
     <slot name="dialogs" />
-    <div class="crm-layout" :class="{ 'with-selection': detailActive }">
+    <WorkspaceLayout :active="detailActive" :resizable="resizableDetail">
       <section ref="registerElement" class="crm-register" :aria-label="registerLabel">
         <TableToolbar class="crm-filters" :loading="loading" :refresh="refresh" :export-action="exportAction" :disabled="disabled" :export-disabled="exportDisabled">
           <slot name="filters" />
@@ -51,7 +63,7 @@ defineExpose({ registerElement })
             :current-page="page" :page-size="pageSize" :total="total" @current-change="$emit('page-change', $event)" />
         </div>
       </section>
-      <slot v-if="detailActive" name="detail" />
-    </div>
+      <template #detail><slot v-if="detailActive" name="detail" /></template>
+    </WorkspaceLayout>
   </div>
 </template>
