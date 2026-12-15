@@ -1,3 +1,5 @@
+import { quotationCustomer } from './quotationCustomer.js'
+
 function scaled(value, digits) {
   const text = String(value ?? '')
   if (!new RegExp('^\\d+(?:\\.\\d{1,' + digits + '})?$').test(text)) throw new Error('金额格式无效')
@@ -28,7 +30,7 @@ export function printQuotation(quote) {
   const popup = window.open('', '_blank')
   if (!popup) throw new Error('请允许浏览器打开报价打印窗口')
   const e = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
-  const customer = quote.customer_snapshot
+  const customer = quotationCustomer(quote)
   popup.document.write(`<!doctype html><html lang="zh-CN"><head><title>${e(quote.quotation_number)}-V${quote.revision}</title>
     <style>body{font:14px Arial,"Microsoft YaHei",sans-serif;color:#182230;margin:32px}h1{text-align:center}table{width:100%;border-collapse:collapse;margin:20px 0}td,th{border:1px solid #bbb;padding:8px;text-align:left}p,td{white-space:pre-wrap;overflow-wrap:anywhere}small{display:block}thead{display:table-header-group}@page{size:A4 landscape;margin:12mm}</style></head><body>
     <h1>${e(quote.seller_name)} · 报价单</h1><p>${e(quote.quotation_number)} / V${quote.revision}　${e(quote.title)}　状态：${e(quote.status)}</p>

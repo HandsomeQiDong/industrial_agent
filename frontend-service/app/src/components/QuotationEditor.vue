@@ -21,6 +21,7 @@ import '../assets/styles/quotation-editor.css'
 import { brand } from '../config/platform.js'
 import { currentUser } from '../stores/auth.js'
 import { quoteAmounts } from '../utils/quotation.js'
+import { quotationCustomer } from '../utils/quotationCustomer.js'
 import CustomerPicker from './CustomerPicker.vue'
 import EditorDraftNotice from './EditorDraftNotice.vue'
 import { useEditProtection } from '../composables/useEditProtection.js'
@@ -140,7 +141,7 @@ const technicalFields = [['dn','DN'],['pressure','公称压力'],['material','�
       <div class="quote-document-scroll">
         <p v-if="baseDataError" class="quote-catalog-error" role="alert">{{baseDataError}} <el-button text :disabled="busy" @click="readCatalog(true)">重新读取</el-button></p>
         <CompactForm title="基础信息" class="quote-head-fields" :disabled="busy">
-          <FormField label="客户" required><CustomerPicker v-model="form.customer_id" :disabled="busy" :snapshot="quote?.customer_snapshot" @select="chooseCustomer" /></FormField>
+          <FormField label="客户" required><CustomerPicker v-model="form.customer_id" :disabled="busy" :snapshot="quote ? quotationCustomer(quote) : undefined" @select="chooseCustomer" /></FormField>
           <FormField v-for="[key,label,type] in headerFields" :key="key" :label="label" required>
             <input v-model="form[key]" :aria-label="label" :title="type==='text'?form[key]:undefined" :type="type" required :min="type==='date' && key!=='quote_date' ? form.quote_date : undefined" :maxlength="key==='owner_name' ? 100 : 200" />
           </FormField>

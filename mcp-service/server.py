@@ -1201,8 +1201,16 @@ QUOTE_SOURCE = """public.quotations q LEFT JOIN LATERAL (
     SELECT COUNT(*) AS item_count, COALESCE(SUM(net_amount),0) AS net_total,
            COALESCE(SUM(tax_amount),0) AS tax_total FROM public.quotation_items
     WHERE quotation_id = q.quotation_id
-) totals ON TRUE"""
+) totals ON TRUE
+LEFT JOIN public.customers quote_customer ON quote_customer.customer_id = q.customer_id"""
+# Latest customer identity/contact data is read live. The saved snapshot and
+# quotation terms remain untouched, including for accepted/converted versions.
 QUOTE_COLUMNS = """q.*, q.xmin::text AS version, totals.item_count,
+    CASE WHEN quote_customer.customer_id IS NOT NULL THEN jsonb_build_object(
+        'customer_id', quote_customer.customer_id, 'customer_code', quote_customer.customer_code,
+        'customer_name', quote_customer.customer_name, 'contact_name', quote_customer.contact_name,
+        'phone', quote_customer.phone, 'email', quote_customer.email, 'address', quote_customer.address
+    ) ELSE NULL END AS customer_current,
     totals.net_total::text AS net_total, totals.tax_total::text AS tax_total,
     (totals.net_total + totals.tax_total + q.shipping_fee)::text AS grand_total,
     (q.valid_until < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date) AS expired"""
@@ -1218,7 +1226,7 @@ async def quotations(request):
     return await register_response(
         request, query=QUOTE_COLUMNS, detail_query=QUOTE_DETAILS, source=QUOTE_SOURCE,
         key="q.quotation_id::text", sort="q.updated_at DESC, q.quotation_id",
-        search="q.quotation_number, q.title, q.customer_snapshot->>'customer_name', q.owner_name",
+        search="q.quotation_number, q.title, quote_customer.customer_name, q.customer_snapshot->>'customer_name', q.owner_name",
         equals={"category":"q.status", "customer":"q.customer_id::text", "owner":"q.owner_name"},
         choices={"categories":"q.status"},
         date_ranges={"date_from":("q.quote_date",">="),"date_to":("q.quote_date","<=")},

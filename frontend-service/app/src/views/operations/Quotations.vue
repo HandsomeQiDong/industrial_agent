@@ -13,6 +13,7 @@ import { usePageQuery } from '../../composables/usePageQuery.js'
 import { useRoute, useRouter } from 'vue-router'
 import QuotationEditor from '../../components/QuotationEditor.vue'
 import { printQuotation } from '../../utils/quotation.js'
+import { quotationCustomer } from '../../utils/quotationCustomer.js'
 const route = useRoute()
 const router = useRouter()
 const keyword = usePageQuery('keyword')
@@ -162,7 +163,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
             <span class="muted" aria-hidden="true">/</span>
             <ColumnFilter label="负责人" :model-value="owner" :allow-empty="false" placeholder="输入销售负责人姓名" @apply="({value})=>applyColumnFilters({owner:value})" />
           </div></template>
-          <template #default="{row}"><span>{{row.customer_snapshot.customer_name}}</span><span class="crm-secondary">{{row.owner_name || '未分配'}}</span></template></el-table-column>
+          <template #default="{row}"><span>{{quotationCustomer(row).customer_name}}</span><span class="crm-secondary">{{row.owner_name || '未分配'}}</span></template></el-table-column>
         <el-table-column label="状态" min-width="120"><template #header>
           <ColumnFilter label="状态" :model-value="category" :options="statuses" @apply="({value})=>applyColumnFilters({category:value})" />
         </template><template #default="{row}"><span class="crm-status" :data-tone="statusTone(row.status)">{{row.status}}</span><span v-if="row.converted_at" class="crm-secondary">已转单</span><span v-if="row.expired && ['草稿','已报价'].includes(row.status)" class="crm-secondary sales-warning">已过期</span></template></el-table-column>
@@ -189,7 +190,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
       <el-button text @click="selectedId=''">收起</el-button>
     </div>
     <template v-if="detail">
-      <p class="quote-context">{{detail.customer_snapshot.customer_name}} · {{detail.title}}</p>
+      <p class="quote-context">{{quotationCustomer(detail).customer_name}} · {{detail.title}}</p>
       <div class="quote-actions" role="group" aria-label="报价操作">
         <el-button v-if="canWrite&&detail.status==='草稿'" :disabled="busy || loading || Boolean(error)" @click="edit(detail)">编辑草稿</el-button>
         <el-button v-for="[action,label] in permittedActions" :key="action" :disabled="busy || loading || Boolean(error)" @click="act(action,label)">{{label}}</el-button>
@@ -199,7 +200,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
       </div>
       <dl class="quote-facts">
         <div><dt>报价企业</dt><dd>{{detail.seller_name}}</dd></div>
-        <div><dt>联系人</dt><dd>{{detail.customer_snapshot.contact_name || '—'}} / {{detail.customer_snapshot.phone || '—'}}</dd></div>
+        <div><dt>联系人</dt><dd>{{quotationCustomer(detail).contact_name || '—'}} / {{quotationCustomer(detail).phone || '—'}}</dd></div>
         <div><dt>报价日期</dt><dd>{{detail.quote_date}}</dd></div>
         <div><dt>有效期至</dt><dd>{{detail.valid_until}}</dd></div>
         <div><dt>计划交付</dt><dd>{{detail.delivery_date}}</dd></div>
