@@ -1,4 +1,5 @@
 <script setup>
+import RowActions from '../../components/common/RowActions.vue'
 import ListWorkspace from '../../components/common/ListWorkspace.vue'
 import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
 import ColumnFilter from '../../components/common/ColumnFilter.vue'
@@ -136,9 +137,11 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,in
               <span class="crm-secondary">{{ row.phone || '—' }}</span>
             </template></el-table-column>
             <el-table-column label="销售负责人" min-width="140"><template #header><ColumnFilter label="销售负责人" :model-value="owner" :empty="ownerEmpty==='1'" placeholder="输入负责人姓名" empty-label="未分配" @apply="value=>applyColumnFilter('owner',value)"/></template><template #default="{row}">{{ row.owner_name || '未分配' }}</template></el-table-column>
-            <el-table-column v-if="canWrite" label="操作" width="124" fixed="right"><template #default="{row}">
-              <el-button link type="primary" @click.stop="edit(row)">编辑</el-button>
-              <el-button link type="danger" :disabled="deleting" @click.stop="remove(row)">删除</el-button>
+            <el-table-column v-if="canWrite" label="操作" width="114" fixed="right"><template #default="{row}">
+              <RowActions :label="row.customer_name" :disabled="deleting" @command="remove(row)">
+                <el-button link type="primary" :disabled="deleting" @click="edit(row)">编辑</el-button>
+                <template #menu><el-dropdown-item command="delete"><span class="danger">删除客户</span></el-dropdown-item></template>
+              </RowActions>
             </template></el-table-column>
             <template #empty>
               <div class="crm-empty">

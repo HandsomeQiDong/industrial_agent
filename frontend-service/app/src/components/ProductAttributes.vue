@@ -1,16 +1,8 @@
 <script setup>
 const props=defineProps({schema:{type:Array,default:()=>[]},modelValue:{type:Object,default:()=>({})},disabled:Boolean,locked:Boolean,lockedKeys:Array,readonly:Boolean,validateRequired:{type:Boolean,default:true}})
 const emit=defineEmits(['update:modelValue'])
-function decimal(value){const parts=String(value??'').match(/^(-?)(\d+)(?:\.(\d+))?$/);if(!parts)return null;const fraction=(parts[3]||'').replace(/0+$/,'');const text=BigInt(parts[2]).toString()+(fraction?'.'+fraction:'');return (parts[1]&&text!=='0'?'-':'')+text}
-function required(f){
- if(!props.validateRequired)return false
- if(f.required)return true
- if(!f.required_when)return false
- const value=props.modelValue[f.required_when.key],expected=f.required_when.equals
- if(value==null||value==='')return false
- const other=props.schema.find(field=>field.key===f.required_when.key)
- return other?.type==='number'?decimal(value)!==null&&decimal(value)===decimal(expected):other?.type==='boolean'?value===expected:String(value)===String(expected)
-}
+import {attributeRequired} from '../utils/productWorkspace.js'
+function required(f){return props.validateRequired&&attributeRequired(f,props.schema,props.modelValue)}
 function change(key,value){emit('update:modelValue',{...props.modelValue,[key]:value})}
 const protectedField=field=>props.locked&&(props.lockedKeys?props.lockedKeys.includes(field.key):field.identity)
 const display=value=>value==null||value===''?'—':typeof value==='boolean'?(value?'是':'否'):String(value)

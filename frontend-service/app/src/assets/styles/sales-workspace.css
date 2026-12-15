@@ -7,12 +7,17 @@
 }
 .crm-workspace { container-type: inline-size; }
 .crm-filters { border-bottom: 1px solid var(--edge); }
-.crm-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 0 0 12px; }
+.crm-heading { display: flex; flex-wrap:wrap; justify-content: space-between; align-items: center; gap: 12px; margin: 0 0 12px; }
 .crm-heading h1 { font-size: var(--type-title); line-height: 1.35; letter-spacing: -.02em; font-weight: 650; margin: 0 0 4px; }
 .crm-heading p { color: var(--muted); margin: 0; font-size: 13px; }
 .crm-workspace .el-button:not(.is-link, .is-text), .crm-editor-dialog .el-button { min-height: var(--crm-control-height); padding-inline: 16px; }
 .crm-layout { display: grid; gap: var(--workspace-spacing); align-items: start; }
 .crm-register { overflow: hidden; }
+.crm-workspace .el-table .el-table__body tr:has(.crm-record-link, .crm-customer-name) { cursor:pointer; }
+.crm-workspace .el-table .crm-row-selected td:first-child { box-shadow:inset 3px 0 var(--accent); }
+.crm-register > .crm-filters .table-toolbar-fields { align-items:flex-end; }
+.crm-workspace .el-tabs__item { font-size:var(--type-body); }
+.crm-workspace .el-tabs__nav-wrap::after { height:1px; }
 .crm-register-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 8px 0; }
 .crm-register-heading h2, .crm-detail-toolbar h2 { font-size: 16px; font-weight: 600; margin: 0; }
 .crm-result-count { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -54,7 +59,7 @@
 .business-area .crm-detail:has(> .sales-totals:last-child) { padding-bottom: var(--s1); }
 .crm-table-hint { display: none; }
 .crm-register-footer .el-pagination { justify-content: safe flex-end; margin-top: var(--workspace-spacing); overflow-x: auto; }
-.crm-detail-toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.crm-detail-toolbar { display: flex; flex-wrap:wrap; gap:var(--s2); justify-content: space-between; align-items: center; margin-bottom: 12px; }
 .crm-detail-identity { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--edge); padding-bottom: 12px; }
 .crm-detail-identity > div { min-width: 0; }
 .crm-detail-identity h3 { font-size: 18px; line-height: 1.5; overflow-wrap: anywhere; margin-bottom: 4px; }

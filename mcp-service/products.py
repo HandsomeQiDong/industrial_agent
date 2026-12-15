@@ -60,6 +60,69 @@ COLUMNS="p.*,COALESCE(c.name,'未分类') AS category,COALESCE(public.product_ca
 EQUALS={'category':'c.name','kind':'p.product_type','delivery_state':'p.delivery_state','material':"p.attributes->>'material'",'lifecycle_status':'p.lifecycle_status','active':"CASE WHEN p.is_active THEN '1' ELSE '0' END",**{name:"CASE WHEN p.can_"+name+" THEN '1' ELSE '0' END" for name in ('sell','purchase','manufacture','stock')}}
 SEARCH="p.product_code,p.product_name,p.product_model,(SELECT string_agg(p.attributes->> (f->>'key'),' ') FROM jsonb_array_elements(p.attribute_schema) f WHERE COALESCE((f->>'searchable')::boolean,FALSE))"
 
+class BulkEdit(BaseModel):
+    model_config=ConfigDict(extra='forbid',str_strip_whitespace=True)
+    records:list[ProductKey]=Field(min_length=1,max_length=200)
+    reason:str=Field(min_length=1,max_length=2000)
+    delivery_state:Literal['','毛坯','粗加工','精加工','装配成品']|None=None
+    supply_mode:Literal['','自制','外购','委外','外购/自制','仅存量']|None=None
+    remark:str|None=Field(default=None,max_length=10000)
+
+class ImportSheet(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    content:str=Field(min_length=1,max_length=1000000)
+    commit:StrictBool=False
+
+IMPORT_COLUMNS={'产品名称':'product_name','规格型号':'product_model','基本单位':'unit','产品类型':'product_type',
+                '交付状态':'delivery_state','供应方式':'supply_mode','备注':'remark','标准技术说明':'technical_requirements'}
+
+def import_rows(content):
+    reader=csv.DictReader(io.StringIO(content.lstrip('\ufeff'),newline=''),strict=True)
+    headers=reader.fieldnames or []
+    if not {'产品名称','基本单位'}.issubset(headers) or len(headers)!=len(set(headers)):
+        raise ValueError('请使用模板，表头须包含产品名称和基本单位，列名不能重复')
+    for label in headers:
+        if label not in IMPORT_COLUMNS and label not in ('产品分类路径','制造工艺') and not (label.startswith('参数:') and label[3:]):
+            raise ValueError('无法识别列：'+label)
+    rows=[]
+    for line,row in enumerate(reader,2):
+        if None in row or None in row.values():raise ValueError(f'第 {line} 行列数与表头不一致')
+        if not any(v.strip() for v in row.values()):continue
+        if len(rows)>=200:raise ValueError('每次最多导入 200 项产品')
+        values={IMPORT_COLUMNS[k]:v.strip() for k,v in row.items() if k in IMPORT_COLUMNS and v.strip()}
+        values['attributes']={k[3:]:v.strip() for k,v in row.items() if k.startswith('参数:') and v.strip()}
+        values['manufacturing_processes']=[v.strip() for v in row.get('制造工艺','').split('、') if v.strip()]
+        rows.append((line,row.get('产品分类路径','').strip(),values))
+    if not rows:raise ValueError('文件没有产品数据')
+    return rows
+
+def check_duplicate(conn,body,*,from_csv=False):
+    schema=None
+    if isinstance(body,ProductEdit) and body.template_signature!='latest':
+        row=conn.execute('SELECT attribute_schema FROM products WHERE product_id=%s AND version::text=%s',
+                         (body.product_id,body.version)).fetchone()
+        if not row:raise ValueError('产品版本已变化，请刷新后重试')
+        schema=row['attribute_schema']
+    if schema is None:
+        schema=conn.execute("SELECT public.compose_product_schema(%s,%s::text[])->'attribute_schema' AS fields",
+                            (body.category_id,body.manufacturing_processes)).fetchone()['fields']
+    if from_csv:
+        for field in schema:
+            key=field['key']
+            if field['type']=='boolean' and key in body.attributes:
+                value=body.attributes[key]
+                if value not in ('是','否'):raise ValueError(field['label']+'请填写是或否')
+                body.attributes[key]=value=='是'
+    if body.lifecycle_status!='启用' or not body.category_id:
+        schema=[{**{k:v for k,v in f.items() if k!='required_when'},'required':False} for f in schema]
+    attrs=conn.execute('SELECT public.normalize_product_attributes(%s,%s) AS attrs',
+                       (Jsonb(schema),Jsonb(body.attributes))).fetchone()['attrs']
+    duplicate=conn.execute("""SELECT product_code FROM public.products
+        WHERE product_id IS DISTINCT FROM %s::uuid AND product_name=%s AND product_model=%s AND unit=%s
+        AND category_id IS NOT DISTINCT FROM %s::uuid AND attributes=%s LIMIT 1""",
+        (getattr(body,'product_id',None),body.product_name,body.product_model,body.unit,body.category_id,Jsonb(attrs))).fetchone()
+    return attrs,duplicate['product_code'] if duplicate else None
+
 class CategoryForm(BaseModel):
     model_config=ConfigDict(extra='forbid',str_strip_whitespace=True)
     category_id:UUID|None=None
@@ -204,6 +267,12 @@ def register_product_routes(mcp,get_connection,register_response,register_filter
     async def listing(request):
         return await register_response(request,query=COLUMNS,source=SOURCE,key='p.product_id::text',sort='p.updated_at DESC,p.product_id',search=SEARCH,equals=EQUALS,choices={},filter_builder=product_filters)
 
+    def insert_product(conn,values):
+        for key in ('attributes','retired_attributes'):
+            values[key]=Jsonb(values[key])
+        return conn.execute(sql.SQL('INSERT INTO public.products ({}) VALUES ({}) RETURNING *').format(
+            sql.SQL(',').join(map(sql.Identifier,values)),sql.SQL(',').join([sql.Placeholder()]*len(values))),list(values.values())).fetchone()
+
     def mutate(method,body,actor):
         with get_connection() as conn:
             conn.execute('SELECT public.inventory_lock_for_write()')
@@ -215,12 +284,12 @@ def register_product_routes(mcp,get_connection,register_response,register_filter
                 if not row or str(row['version'])!=body.version:raise ValueError('产品已被修改或删除，请刷新后重试')
             if method in ('POST','PUT'):
                 values=body.model_dump(exclude={'product_id','version'},exclude_unset=method=='PUT')
-                for field in ('attributes','retired_attributes'):
-                    if field in values:values[field]=Jsonb(values[field])
-                if method=='PUT' and not body.change_reason.strip():raise ValueError('请填写产品修改原因')
                 if method=='POST':
-                    result=conn.execute(sql.SQL('INSERT INTO public.products ({}) VALUES ({}) RETURNING *').format(sql.SQL(',').join(map(sql.Identifier,values)),sql.SQL(',').join([sql.Placeholder()]*len(values))),list(values.values())).fetchone()
+                    result=insert_product(conn,values)
                 else:
+                    if not body.change_reason.strip():raise ValueError('请填写产品修改原因')
+                    for field in ('attributes','retired_attributes'):
+                        if field in values:values[field]=Jsonb(values[field])
                     assignments=sql.SQL(',').join(sql.SQL('{}=%s').format(sql.Identifier(k)) for k in values)
                     result=conn.execute(sql.SQL('UPDATE public.products SET {} WHERE product_id=%s RETURNING *').format(assignments),[*values.values(),body.product_id]).fetchone()
             elif method=='PATCH':
@@ -246,6 +315,68 @@ def register_product_routes(mcp,get_connection,register_response,register_filter
         except psycopg.DataError:return JSONResponse({'error':'产品字段类型或长度无效，请核对输入'},status_code=422)
         except psycopg.Error:return JSONResponse({'error':'产品操作失败，请检查连接及迁移022'},status_code=503)
 
+    def batch(method,body,actor):
+        with get_connection() as conn:
+            if method=='check':
+                return {'duplicate':check_duplicate(conn,body)[1]}
+            if method=='edit' or body.commit:
+                conn.execute('SELECT public.inventory_lock_for_write()')
+                conn.execute("SELECT set_config('app.actor',%s,true),set_config('app.product_reason',%s,true)",
+                             (actor,body.reason if method=='edit' else '批量导入产品'))
+            if method=='edit':
+                fields=body.model_dump(exclude={'records','reason'},exclude_none=True)
+                if not fields:raise ValueError('请选择需要修改的字段')
+                if len({r.product_id for r in body.records})!=len(body.records):raise ValueError('请勿重复选择同一产品')
+                assignments=sql.SQL(',').join(sql.SQL('{}=%s').format(sql.Identifier(k)) for k in fields)
+                statement=sql.SQL('UPDATE public.products SET {},change_reason=%s WHERE product_id=%s AND version::text=%s').format(assignments)
+                for record in sorted(body.records,key=lambda r:r.product_id):
+                    if conn.execute(statement,[*fields.values(),body.reason,record.product_id,record.version]).rowcount!=1:
+                        raise ValueError('产品已修改或删除，整批未保存，请刷新后重新选择')
+                return {'count':len(body.records)}
+            parsed=import_rows(body.content)
+            units={r['code'] for r in conn.execute("SELECT code FROM auth.base_data WHERE category='unit' AND is_active")}
+            processes={r['name']:r['code'] for r in conn.execute('SELECT name,code FROM product_manufacturing_processes WHERE is_active')}
+            categories={}
+            for row in conn.execute('SELECT category_id,public.product_category_path(category_id) AS path FROM product_categories WHERE public.product_category_available(category_id,TRUE)'):
+                categories.setdefault(row['path'],[]).append(row['category_id'])
+            preview=[];seen=set()
+            for line,path,values in parsed:
+                try:
+                    if path and len(categories.get(path,[]))!=1:raise ValueError('分类路径无效或不唯一')
+                    if values.get('unit') not in units:raise ValueError('请使用已启用的基本单位编码')
+                    category=categories[path][0] if path else None
+                    codes=[processes.get(p,p) for p in values['manufacturing_processes']]
+                    if any(c not in processes.values() for c in codes):raise ValueError('制造工艺无效')
+                    values['manufacturing_processes']=codes
+                    item=ProductForm(**values,category_id=category,lifecycle_status='开发中',is_active=False,change_reason='批量导入产品')
+                    attrs,code=check_duplicate(conn,item,from_csv=True)
+                    identity=(item.product_name,item.product_model,item.unit,category,tuple(sorted(attrs.items())))
+                    if code:raise ValueError('与产品 '+code+' 重复')
+                    if identity in seen:raise ValueError('文件内存在重复产品')
+                    seen.add(identity)
+                    if body.commit:insert_product(conn,item.model_dump())
+                    preview.append({'line':line,'name':item.product_name,'model':item.product_model,'unit':item.unit,'category':path,'attributes':attrs,'processes':values['manufacturing_processes'],'supply_mode':item.supply_mode,'delivery_state':item.delivery_state,'product_type':item.product_type,'remark':item.remark,'technical_requirements':item.technical_requirements})
+                except ValidationError as exc:raise ValueError(f'第 {line} 行字段无效：'+str(exc.errors()[0]['loc'][0])) from exc
+                except psycopg.errors.CheckViolation as exc:raise ValueError(f'第 {line} 行：'+exc.diag.message_primary) from exc
+                except ValueError as exc:raise ValueError(f'第 {line} 行：{exc}') from exc
+            return {'rows':preview,'count':len(preview)}
+
+    @mcp.custom_route('/api/products/batch',methods=['POST'])
+    async def product_batch(request):
+        try:
+            method=request.query_params.get('action')
+            if method not in ('edit','import','check'):raise ValueError('未知产品操作')
+            data=await request.json()
+            if not isinstance(data,dict):raise ValueError('产品参数无效')
+            model={'edit':BulkEdit,'import':ImportSheet,'check':ProductEdit if 'product_id' in data else ProductForm}[method]
+            body=model.model_validate(data)
+            return JSONResponse(await run_in_threadpool(batch,method,body,request.state.user['username']))
+        except ValidationError as exc:return JSONResponse({'error':'请检查字段：'+'.'.join(map(str,exc.errors()[0]['loc']))},status_code=422)
+        except (ValueError,csv.Error) as exc:return JSONResponse({'error':str(exc)},status_code=422)
+        except psycopg.errors.CheckViolation as exc:return JSONResponse({'error':exc.diag.message_primary},status_code=409)
+        except psycopg.IntegrityError:return JSONResponse({'error':'数据冲突，整批未保存，请刷新核对'},status_code=409)
+        except psycopg.Error:return JSONResponse({'error':'产品校验或批量操作失败，请刷新后核对'},status_code=503)
+
     def workspace(params):
         identifier=UUID(params.get('product_id',''))
         pages={name:max(1,int(params.get(name+'_page','1'))) for name in ('boms','quotes','orders','changes')}
@@ -258,7 +389,10 @@ def register_product_routes(mcp,get_connection,register_response,register_filter
             conn.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
             if not conn.execute('SELECT 1 FROM public.products WHERE product_id=%s',(identifier,)).fetchone():raise ValueError('产品不存在或已删除')
             result={}
+            section=params.get('section','')
+            if section and section not in sources:raise ValueError('关联资料类型无效')
             for name,(source,columns,sort) in sources.items():
+                if section and name!=section:continue
                 field='i.product_id' if name=='quotes' else 'b.product_id' if name=='boms' else 'product_id'
                 total=conn.execute(f'SELECT count(*) AS n FROM {source} WHERE {field}=%s',(identifier,)).fetchone()['n']
                 page=min(pages[name],max(1,(total+19)//20))

@@ -11,7 +11,7 @@ export async function confirmPendingEdits() {
 
 // Drafts stay in this tab, isolated by account, entity and record. They are never
 // submitted automatically; stale edit drafts cannot overwrite a newer server version.
-export function useEditProtection({ key, version = '', state, restore, busy, close, transientState = () => null, persistDraft = true, numbering }) {
+export function useEditProtection({ key, version = '', state, restore, busy, close, transientState = () => null, persistDraft = true, discardMessage, numbering }) {
   const storageKey = 'industrial.draft.' + JSON.stringify([currentUser.value?.username, key])
   const fingerprint = () => JSON.stringify({state:state(),transient:transientState()})
   const baseline = ref(fingerprint())
@@ -57,7 +57,7 @@ export function useEditProtection({ key, version = '', state, restore, busy, clo
     if (confirming) return confirming
     persist()
     confirming = ElMessageBox.confirm(
-      stored.value ? '修改尚未保存。关闭后可在本标签页重新打开表单恢复草稿。' : persistDraft ? '修改尚未保存，当前浏览器无法保存草稿。离开会丢失修改。' : '密码等未保存输入不会存入草稿。离开会丢失当前修改。',
+      stored.value ? '修改尚未保存。关闭后可在本标签页重新打开表单恢复草稿。' : persistDraft ? '修改尚未保存，当前浏览器无法保存草稿。离开会丢失修改。' : discardMessage || '密码等未保存输入不会存入草稿。离开会丢失当前修改。',
       '离开未保存的表单？',
       { confirmButtonText: stored.value ? '保留草稿并离开' : '放弃修改并离开', cancelButtonText: '继续编辑', type: 'warning', closeOnHashChange: false }
     ).then(() => { approved = fingerprint(); return true }).catch(() => false).finally(() => { confirming = null })

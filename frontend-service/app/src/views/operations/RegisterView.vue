@@ -1,4 +1,5 @@
 <script setup>
+import AppliedFilters from '../../components/common/AppliedFilters.vue'
 import ResetFiltersButton from '../../components/common/ResetFiltersButton.vue'
 import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
 import PageHeading from '../../components/common/PageHeading.vue'
@@ -36,6 +37,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category})
     <ResetFiltersButton :active="filtersActive" :action="resetFilters" />
     <small class="result-count">{{ rows.length }} 条记录</small>
   </div>
+  <AppliedFilters/>
   <el-table row-key="id" highlight-current-row :current-row-key="selectedId" :data="rows" empty-text="没有匹配的示例记录" @row-click="show">
     <el-table-column :label="quality ? '检验单号' : '工单号'" min-width="108">
       <template #default="{row}"><el-button link type="primary" @click.stop="show(row)"><span class="object-id">{{ row.id }}</span></el-button></template>

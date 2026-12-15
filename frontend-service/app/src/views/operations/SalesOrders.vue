@@ -1,4 +1,7 @@
 <script setup>
+import RowActions from '../../components/common/RowActions.vue'
+import AppliedFilters from '../../components/common/AppliedFilters.vue'
+import WorkspaceCreate from '../../components/common/WorkspaceCreate.vue'
 import ResetFiltersButton from '../../components/common/ResetFiltersButton.vue'
 import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
 import TableToolbar from '../../components/common/TableToolbar.vue'
@@ -77,7 +80,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
 <template>
   <div class="crm-workspace sales-orders-workspace">
   <header class="crm-heading">
-    <div><h1>销售订单</h1></div>
+    <h1>销售订单</h1><WorkspaceCreate  label="新增订单" @create="openEditor()"/>
   </header>
   <OrderEditor v-if="editorOpen" :order="editing" @close="editorOpen = false" @saved="saved" />
   <div class="crm-layout">
@@ -93,7 +96,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
         </el-select></div>
         <ResetFiltersButton :active="filtersActive" :action="resetFilters" />
       <span v-if="data" class="crm-result-count" role="status">{{ keyword || category ? '筛选结果' : '共' }} <b>{{ data.total }}</b> 条订单</span>
-        </TableToolbar>
+        </TableToolbar><AppliedFilters/>
       <RequestState :loading="loading" :error="error" :has-data="Boolean(data)" @retry="refresh()">
         <el-table :data="data?.items" row-key="order_id" :row-class-name="({row}) => row.order_id === order ? 'crm-row-selected' : ''"
           @row-click="row => order = row.order_id">
@@ -112,10 +115,12 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
           <el-table-column label="货款（元）" min-width="130" align="right"><template #default="{row}"><span class="sales-amount">{{ row.amount ?? '未定价' }}</span></template></el-table-column>
           <el-table-column prop="due_date" label="承诺交付" min-width="120" />
           <el-table-column label="销售负责人" min-width="110"><template #default="{row}">{{ row.owner_name || '未分配' }}</template></el-table-column>
-          <el-table-column v-if="canWrite" label="操作" width="124" fixed="right"><template #default="{row}">
-            <el-button link type="primary" :disabled="writing" @click.stop="openEditor(row)">编辑</el-button>
-            <el-button link type="danger" :disabled="writing" @click.stop="changeOrder(row, true)">删除</el-button>
-          </template></el-table-column>
+          <el-table-column v-if="canWrite" label="操作" width="114" fixed="right"><template #default="{row}">
+              <RowActions :label="String(row.order_id || row.product)" :disabled="writing" @command="changeOrder(row,true)">
+                <el-button link type="primary" :disabled="writing" @click="openEditor(row)">编辑</el-button>
+                <template #menu><el-dropdown-item command="delete"><span class="danger">删除订单</span></el-dropdown-item></template>
+              </RowActions>
+            </template></el-table-column>
           <template #empty><div class="crm-empty"><h3>{{ keyword || category ? '没有找到匹配的订单' : '还没有销售订单' }}</h3><p>{{ keyword || category ? '试试其他关键词，或重置筛选条件。' : '从下方新增订单，开始维护订单资料。' }}</p></div></template>
         </el-table>
       </RequestState>

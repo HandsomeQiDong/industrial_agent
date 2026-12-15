@@ -1,4 +1,5 @@
 <script setup>
+import AppliedFilters from '../../components/common/AppliedFilters.vue'
 import ResetFiltersButton from '../../components/common/ResetFiltersButton.vue'
 import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
 import TableToolbar from '../../components/common/TableToolbar.vue'
@@ -61,7 +62,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,or
       <el-input v-model="keyword" :prefix-icon="Search" clearable placeholder="搜索事件或订单" aria-label="搜索事件" />
       <ResetFiltersButton :active="filtersActive" :action="resetFilters" />
       <small v-if="data" class="result-count">{{ data.total }} 条事件</small>
-    </TableToolbar>
+    </TableToolbar><AppliedFilters/>
     <RequestState :loading="loading" :error="error" @retry="refresh()">
       <el-table v-if="route.name === 'events.feed'" :data="data?.items" row-key="event_id"
         empty-text="无匹配事件" @row-click="row => selectEvent(row.event_id)">
