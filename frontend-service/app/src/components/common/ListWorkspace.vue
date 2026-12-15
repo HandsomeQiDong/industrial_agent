@@ -26,6 +26,7 @@ defineProps({
   createLabel: String,
   detailActive: Boolean,
   resizableDetail: Boolean,
+  stackedDetail: Boolean,
   tableHint: { type: String, default: '左右滑动表格，查看完整资料与操作' }
 })
 defineEmits(['create', 'page-change'])
@@ -35,11 +36,11 @@ defineExpose({ registerElement })
 
 // Keep the standard DOM unchanged; wide business details can reuse SplitPane.
 const WorkspaceLayout = defineComponent({
-  props: { active: Boolean, resizable: Boolean },
+  props: { active: Boolean, resizable: Boolean, stacked: Boolean },
   setup(props, { slots }) {
     return () => props.resizable
       ? h(SplitPane, { active: props.active }, slots)
-      : h('div', { class: ['crm-layout', { 'with-selection': props.active }] }, [slots.default?.(), props.active ? slots.detail?.() : null])
+      : h('div', { class: ['crm-layout', { 'with-selection': props.active && !props.stacked }] }, [slots.default?.(), props.active ? slots.detail?.() : null])
   }
 })
 </script>
@@ -48,7 +49,7 @@ const WorkspaceLayout = defineComponent({
   <div class="crm-workspace list-workspace">
     <header class="crm-heading"><h1>{{ title }}</h1><slot name="heading-actions" /></header>
     <slot name="dialogs" />
-    <WorkspaceLayout :active="detailActive" :resizable="resizableDetail">
+    <WorkspaceLayout :active="detailActive" :resizable="resizableDetail" :stacked="stackedDetail">
       <section ref="registerElement" class="crm-register" :aria-label="registerLabel">
         <TableToolbar class="crm-filters" :loading="loading" :refresh="refresh" :export-action="exportAction" :disabled="disabled" :export-disabled="exportDisabled">
           <slot name="filters" />
