@@ -155,3 +155,25 @@
 @media (prefers-reduced-motion: reduce) {
   .crm-workspace *, .crm-editor-dialog * { transition: none !important; }
 }
+
+/* Opt in at the workspace root. Keep detail overflow visible for sticky totals. */
+.business-area:has(> .list-workspace--cards) { background: var(--canvas); }
+.list-workspace--cards > .crm-layout {
+  --card-inset: var(--s4);
+  gap: var(--s4);
+}
+.list-workspace--cards > .crm-layout > :is(.crm-register, .crm-detail) {
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  padding: var(--card-inset);
+}
+.list-workspace--cards .crm-register > .crm-filters { padding-top: 0; }
+.list-workspace--cards .crm-register > .crm-register-footer { padding: 0; }
+.list-workspace--cards .crm-register > .add-record-row { border-bottom: 0; }
+.list-workspace--cards .crm-register:has(> .add-record-row):not(:has(.el-pagination)) { padding-bottom: var(--s1); }
+.list-workspace--cards .crm-detail:has(> .sales-totals:last-child) { padding-bottom: var(--s1); }
+@container (max-width: 700px) {
+  .list-workspace--cards > .crm-layout { --card-inset: var(--s3); gap: var(--s3); }
+  .list-workspace--cards .crm-table-hint { margin-block: var(--s2); }
+}

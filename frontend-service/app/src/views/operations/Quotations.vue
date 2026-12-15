@@ -137,7 +137,7 @@ function showHistory() {
 const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,customer,owner,date_from:dateFrom,date_to:dateTo})
 </script>
 <template>
-  <ListWorkspace title="产品报价" register-label="报价档案" :loading="loading" :error="error"
+  <ListWorkspace class="list-workspace--cards" title="产品报价" register-label="报价档案" :loading="loading" :error="error"
     :has-data="Boolean(data)" :total="data?.total" count-unit="条报价版本" :page="data?.page" :page-size="data?.page_size"
     :refresh="()=>refresh()" :disabled="busy" :filters-active="filtersActive" :reset-filters="resetFilters"
     create-label="新建报价" :detail-active="Boolean(selectedId)" stacked-detail table-hint="左右滑动表格，查看完整报价资料"
