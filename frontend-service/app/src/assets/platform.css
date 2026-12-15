@@ -105,7 +105,7 @@
 .analysis-result { white-space: pre-wrap; }
 .equipment-layout { display: flex; gap: var(--s4); }
 .equipment-body { flex: 1; min-width: 0; }
-.equipment-layout .valve-nav { flex-basis: 184px; border: 0; border-right: 1px solid var(--edge); border-radius: 0; }
+.equipment-layout .valve-nav { flex-basis: 184px; }
 .factory-screen { max-width: 1920px; margin-inline: auto; }
 .wall .business-area { padding: clamp(24px,3vw,64px); }
 .factory-screen .operations-chart { height: clamp(240px,36vh,570px); }
@@ -136,5 +136,28 @@
   .platform-footer span:last-child { display: none; }
 }
 
-/* Analytics may group independent plots; operational pages stay continuous. */
-.business-area[data-layout="analytics"] .overview-charts > .panel { padding:var(--s4); border:1px solid var(--edge); border-radius:var(--radius-control); }
+/* The full-screen display retains its own chart treatment. */
+.wall .overview-charts > .panel { padding:var(--s4); border:1px solid var(--edge); border-radius:var(--radius-control); }
+
+/* Shared card surfaces are confined to the business pane, outside the wall and AI sidebar. */
+.platform:not(.wall) .business-area {
+  --workspace-spacing: var(--s4);
+  background: var(--canvas);
+}
+@container (max-width: 700px) {
+  .business-area > * { --workspace-spacing: var(--s3); }
+}
+.platform:not(.wall) .business-area :where(
+  .workspace-card, .crm-register, .crm-detail, .valve-nav, .equipment-body > .el-empty,
+  .panel:not(.workspace-card *, .crm-detail *, .panel *)
+) {
+  min-width: 0;
+  padding: var(--workspace-spacing);
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-workspace);
+}
+.business-area .accent-panel.panel { border-inline-start: 2px solid var(--accent); }
+.business-area :is(.kpi-strip, .summary-grid) { border-radius: var(--radius-workspace); }
+.business-area :is(.register-layout, .equipment-layout, .chart-grid) { gap: var(--workspace-spacing); }
+.alarm-strip + .equipment-layout { margin-top: var(--workspace-spacing); }

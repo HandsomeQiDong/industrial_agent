@@ -83,10 +83,13 @@ function showPatrol() { patrolOpen.value = true; if (apiEnabled) inspect() }
           :training="page === 'training'" :assets="assets" @register="router.push({ name: 'equipment.assets' })" @refresh="list()" />
       </KeepAlive>
       <template v-if="page === 'patrol'">
-        <h1>AI 巡检</h1><el-empty v-if="!apiEnabled" description="接入设备巡检服务后可生成报告" />
-        <RequestState v-else :loading="inspecting" :error="patrolError" @retry="inspect()">
-          <PatrolReport v-if="patrol" :report="patrol" @select="diagnose" />
-        </RequestState>
+        <h1>AI 巡检</h1>
+        <section class="workspace-card" aria-label="巡检报告">
+          <el-empty v-if="!apiEnabled" description="接入设备巡检服务后可生成报告" />
+          <RequestState v-else :loading="inspecting" :error="patrolError" @retry="inspect()">
+            <PatrolReport v-if="patrol" :report="patrol" @select="diagnose" />
+          </RequestState>
+        </section>
       </template>
       <RequestState v-if="!assetPage && page !== 'patrol'" :loading="loading" :error="error" @retry="loadScene">
         <template v-if="scene || !apiEnabled">
@@ -105,11 +108,13 @@ function showPatrol() { patrolOpen.value = true; if (apiEnabled) inspect() }
             @select="diagnose" @patrol="showPatrol" @retry="inspect()" />
           <template v-if="page === 'health'">
             <h1>设备健康诊断</h1>
-            <el-select v-model="selected" filterable placeholder="选择在役设备" :disabled="!scene?.valves.length">
-              <el-option v-for="v in scene?.valves || []" :key="v.tag" :value="v.tag" :label="v.tag + ' · ' + v.name" />
-            </el-select>
-            <ValveDetail v-if="apiEnabled && selected" :key="selected" :tag="selected" @locate="locate" />
-            <el-empty v-else description="选择在役设备后查看健康评分、寿命与诊断问答" />
+            <section class="workspace-card" aria-label="设备健康诊断">
+              <el-select v-model="selected" filterable placeholder="选择在役设备" :disabled="!scene?.valves.length">
+                <el-option v-for="v in scene?.valves || []" :key="v.tag" :value="v.tag" :label="v.tag + ' · ' + v.name" />
+              </el-select>
+              <ValveDetail v-if="apiEnabled && selected" :key="selected" :tag="selected" @locate="locate" />
+              <el-empty v-else description="选择在役设备后查看健康评分、寿命与诊断问答" />
+            </section>
           </template>
           <TrendView v-if="page === 'trend'" :valves="scene?.valves || []" :selected="selected" @select="selected = $event" @diagnose="diagnose" />
         </template>

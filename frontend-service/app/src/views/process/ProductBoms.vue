@@ -92,7 +92,6 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
   </ListWorkspace>
 </template>
 <style scoped>
-.bom-detail { min-width:0; padding:0; border:0; }
 .bom-detail .crm-detail-toolbar { justify-content:flex-start; flex-wrap:wrap; gap:var(--s2); min-height:var(--control-height); margin-bottom:var(--s2); }
 .crm-detail-toolbar h2 { overflow-wrap:anywhere; }
 .crm-detail-toolbar .el-button { margin-left:auto; }

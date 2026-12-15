@@ -85,11 +85,11 @@ onBeforeUnmount(() => request?.abort())
   <div class="service-status-page">
     <PageHeading title="服务连接状态" />
     <p class="status-intro">查看服务验证结果与依据。服务地址统一在系统配置中维护。</p>
-    <section class="connection-overview" aria-label="业务连接检查结果" aria-live="polite" :aria-busy="checking">
+    <section class="connection-overview workspace-card" aria-label="业务连接检查结果" aria-live="polite" :aria-busy="checking">
       <div class="overview-message"><StatusLabel :tone="businessState.tone">{{businessState.label}}</StatusLabel><h2>{{summary.title}}</h2><p>{{summary.description}}</p></div>
       <dl class="connection-meta"><div><dt>最近检查 · 北京时间</dt><dd><time v-if="checkedAt" :datetime="checkedAt.toISOString()">{{checkedTime}}</time><span v-else>{{checkedTime}}</span></dd></div><div><dt>请求耗时</dt><dd>{{checking?'等待响应…':duration===null?'':duration+' ms'}}</dd></div></dl>
     </section>
-    <section class="service-directory" aria-label="服务组件">
+    <section class="service-directory workspace-card" aria-label="服务组件">
       <TableToolbar as="header" class="directory-heading" :loading="checking" :refresh="checkConnection"><h2>服务组件</h2><span>{{services.length}} 项服务 · 展开查看详情</span></TableToolbar>
       <ul class="service-list">
         <li v-for="service in services" :key="service.id" :class="{'is-expanded':expanded===service.id}" :data-service="service.id">
@@ -113,14 +113,14 @@ onBeforeUnmount(() => request?.abort())
 <style scoped>
 .service-status-page{container-type:inline-size;min-width:0}
 .status-intro{color:var(--muted);margin:0 0 var(--s5)}
-.connection-overview{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:var(--s4) var(--s6);padding:var(--s4) 0;border-block:1px solid var(--edge)}
+.connection-overview{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:var(--s4) var(--s6)}
 .overview-message{flex:1 1 360px;min-width:0}
 .overview-message h2{font-size:14px;margin:var(--s2) 0 var(--s1)}
 .overview-message p{color:var(--muted);font-size:13px;line-height:1.7;margin:0;max-width:76ch}
 .connection-meta{display:flex;flex-wrap:wrap;gap:var(--s5);margin:0;font-size:12px}
 .connection-meta dt{color:var(--muted);margin-bottom:var(--s1)}
 .connection-meta dd{margin:0;min-height:18px}.connection-meta time{font:inherit}
-.service-directory{margin-top:var(--s5)}
+.service-directory{margin-top:var(--workspace-spacing)}
 .directory-heading{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:var(--s2);padding-bottom:var(--s3);border-bottom:1px solid var(--edge)}
 .directory-heading h2{font-size:14px;margin:0}.directory-heading span{color:var(--muted);font-size:12px}
 .service-list{list-style:none;padding:0;margin:0}.service-list>li{border-bottom:1px solid var(--edge)}
