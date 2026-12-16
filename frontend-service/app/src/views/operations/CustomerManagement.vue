@@ -4,7 +4,8 @@ import ListWorkspace from '../../components/common/ListWorkspace.vue'
 import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
 import ColumnFilter from '../../components/common/ColumnFilter.vue'
 import { canWrite } from '../../stores/auth.js'
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
+import DocumentWorkspace from '../../components/common/DocumentWorkspace.vue'
 import { Search } from '@element-plus/icons-vue'
 import axios from 'axios'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -18,7 +19,7 @@ const category = usePageQuery('category')
 const industry = usePageQuery('industry'), industryEmpty = usePageQuery('industry_empty')
 const contact = usePageQuery('contact'), contactEmpty = usePageQuery('contact_empty')
 const owner = usePageQuery('owner'), ownerEmpty = usePageQuery('owner_empty')
-const customerId = usePageQuery('customer')
+const customerId = usePageQuery('customer', { record:true })
 const route = useRoute()
 const router = useRouter()
 const filters=()=>({keyword:keyword.value,category:category.value,industry:industry.value,industry_empty:industryEmpty.value,
@@ -34,8 +35,10 @@ function applyColumnFilter(key,{value,empty}){
 const editorOpen = ref(false)
 const editing = ref(null)
 const deleting = ref(false)
-const registerPanel = ref(null)
-const detailPanel = ref(null)
+const detail = computed(() => data.value?.selected?.customer_id === customerId.value ? data.value.selected : null)
+const groups = customerGroups.map(group => ({
+  ...group, fields: group.fields.filter(field => !['customer_code','customer_name','status'].includes(field.key))
+}))
 const exporting = ref(false)
 let exportRequest
 onBeforeUnmount(() => exportRequest?.abort())
@@ -71,15 +74,6 @@ async function exportCustomers() {
     ElMessage.error(message)
   } finally { exporting.value = false }
 }
-watch(customerId, async id => {
-  if (!id) return
-  await nextTick()
-  const detail = detailPanel.value
-  const register = registerPanel.value?.registerElement
-  if (detail && register && detail.getBoundingClientRect().top > register.getBoundingClientRect().bottom) {
-    detail.scrollIntoView({ block: 'start' })
-  }
-}, { immediate: true })
 function edit(row = null) { editing.value = row; editorOpen.value = true }
 async function saved() {
   editorOpen.value = false
@@ -109,13 +103,15 @@ function statusTone(status) {
 const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,industry,industry_empty:industryEmpty,contact,contact_empty:contactEmpty,owner,owner_empty:ownerEmpty})
 </script>
 <template>
-  <ListWorkspace ref="registerPanel" title="客户管理" register-label="客户档案"
+  <CustomerEditor v-if="editorOpen" :customer="editing" @close="editorOpen = false" @saved="saved" />
+  <DocumentWorkspace record label="客户管理" :selected="customerId" :rows="data?.items" id-key="customer_id"
+  :ready="Boolean(detail)" :loading="loading" :error="error" :busy="deleting" @select="customerId=$event" @retry="refresh()">
+  <ListWorkspace title="客户管理" register-label="客户档案"
     :loading="loading" :error="error" :has-data="Boolean(data)" :total="data?.total" count-unit="位客户"
     :page="data?.page" :page-size="data?.page_size" :refresh="()=>refresh()"
     :export-action="exportCustomers" :disabled="exporting" :export-disabled="!data || Boolean(error)"
-    :filters-active="filtersActive" :reset-filters="resetFilters" create-label="新增客户" :detail-active="Boolean(customerId)"
+    :filters-active="filtersActive" :reset-filters="resetFilters" create-label="新增客户"
     @create="edit()" @page-change="refresh">
-    <template #dialogs><CustomerEditor v-if="editorOpen" :customer="editing" @close="editorOpen = false" @saved="saved" /></template>
     <template #filters>
           <div class="crm-search-field">
             <label for="crm-search">搜索客户</label>
@@ -150,32 +146,31 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,in
               </div>
             </template>
           </el-table>
-    <template #detail>
-      <section v-if="customerId" ref="detailPanel" class="crm-detail" aria-label="客户详情">
-        <div class="crm-detail-toolbar"><h2>客户详情</h2><el-button text @click="customerId = ''">收起</el-button></div>
-        <template v-if="data?.selected">
-          <div class="crm-detail-identity">
-            <div><h3>{{ data.selected.customer_name }}</h3><span class="crm-secondary">{{ data.selected.customer_code }}</span></div>
-            <el-button v-if="canWrite" @click="edit(data.selected)">编辑客户</el-button>
-          </div>
-          <div class="crm-detail-groups">
-            <p><router-link :to="{name:'sales.quotes',query:{customer:data.selected.customer_id}}">关联报价 →</router-link> · <router-link :to="{name:'sales.orders',query:{customer:data.selected.customer_id}}">关联订单 →</router-link></p>
-            <section v-for="group in customerGroups" :key="group.title" class="crm-detail-group">
-              <h3>{{ group.title }}</h3>
-              <dl>
-                <div v-for="field in group.fields" :key="field.key"><dt>{{ field.label }}</dt><dd>{{ data.selected[field.key] === '' || data.selected[field.key] == null ? '—' : data.selected[field.key] }}</dd></div>
-              </dl>
-            </section>
-          </div>
-          <div class="crm-detail-meta">
-            <span v-if="data.selected.created_at">创建于 {{ time(data.selected.created_at) }}</span>
-            <span v-if="data.selected.updated_at">更新于 {{ time(data.selected.updated_at) }}</span>
-          </div>
-        </template>
-        <el-skeleton v-else-if="loading" :rows="3" animated aria-label="正在读取客户详情" />
-        <el-alert v-else-if="error" :title="error" type="error" :closable="false" />
-        <el-empty v-else-if="data" description="未找到该客户" />
-      </section>
-    </template>
   </ListWorkspace>
+  <template #document>
+    <header class="document-title">
+      <h2>{{ detail.customer_name }}</h2>
+      <span class="crm-status" :data-tone="statusTone(detail.status)">{{ detail.status }}</span>
+      <span class="crm-secondary">{{ detail.customer_code }}</span>
+      <div class="workspace-actions">
+        <router-link :to="{name:'sales.quotes',query:{customer:customerId}}">关联报价 →</router-link>
+        <router-link :to="{name:'sales.orders',query:{customer:customerId}}">关联订单 →</router-link>
+        <el-button v-if="canWrite" :disabled="loading || !!error" @click="edit(detail)">编辑客户</el-button>
+      </div>
+    </header>
+    <section v-for="group in groups" :key="group.title" class="document-group">
+      <h3>{{ group.title }}</h3>
+      <dl class="document-facts">
+        <div v-for="field in group.fields" :key="field.key" :class="{wide: field.key==='remark'}">
+          <dt>{{ field.label }}</dt>
+          <dd>{{ detail[field.key] === '' || detail[field.key] == null ? '—' : detail[field.key] }}</dd>
+        </div>
+      </dl>
+    </section>
+    <footer class="crm-detail-meta">
+      <span v-if="detail.created_at">创建于 {{ time(detail.created_at) }}</span>
+      <span v-if="detail.updated_at">更新于 {{ time(detail.updated_at) }}</span>
+    </footer>
+  </template>
+  </DocumentWorkspace>
 </template>

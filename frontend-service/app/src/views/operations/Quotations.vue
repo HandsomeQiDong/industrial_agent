@@ -27,7 +27,7 @@ const customer = usePageQuery('customer')
 const owner = usePageQuery('owner')
 const dateFrom = usePageQuery('date_from')
 const dateTo = usePageQuery('date_to')
-const selectedId = usePageQuery('quote')
+const selectedId = usePageQuery('quote', { record:true })
 const {data,loading,error,refresh} = useRegister('/api/quotations',
   () => ({keyword:keyword.value,category:category.value,customer:customer.value,owner:owner.value,
     date_from:dateFrom.value,date_to:dateTo.value}),selectedId,{retainData:true})

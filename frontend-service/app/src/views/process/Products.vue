@@ -1,5 +1,5 @@
 <script setup>
-import { computed,ref,watch,nextTick,onMounted,onBeforeUnmount } from 'vue'
+import { computed,ref,watch,onMounted,onBeforeUnmount } from 'vue'
 import axios from 'axios'
 import {useRoute,useRouter} from 'vue-router'
 import ColumnFilter from '../../components/common/ColumnFilter.vue'
@@ -13,13 +13,14 @@ import { keySpecs,specText,purposes } from '../../utils/productWorkspace.js'
 import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
 import { loadProductOptions,productOptions,categoryLabel } from '../../stores/productCatalog.js'
 import ListWorkspace from '../../components/common/ListWorkspace.vue'
+import DocumentWorkspace from '../../components/common/DocumentWorkspace.vue'
 import ProductBatch from '../../components/ProductBatch.vue'
 import ProductDetail from '../../components/ProductDetail.vue'
 import ProductEditor from '../../components/ProductEditor.vue'
 import RowActions from '../../components/common/RowActions.vue'
 import {Setting} from '@element-plus/icons-vue'
 import ProductCategorySelect from '../../components/common/ProductCategorySelect.vue'
-const keyword=usePageQuery('keyword'),category=usePageQuery('category'),kind=usePageQuery('kind'),active=usePageQuery('active'),selectedId=usePageQuery('product')
+const keyword=usePageQuery('keyword'),category=usePageQuery('category'),kind=usePageQuery('kind'),active=usePageQuery('active'),selectedId=usePageQuery('product', { record:true })
 const usage=usePageQuery('usage'),scope=usePageQuery('scope'),process=usePageQuery('process'),material=usePageQuery('material'),deliveryState=usePageQuery('delivery_state')
 const model=usePageQuery('model'),unit=usePageQuery('unit'),route=useRoute(),router=useRouter()
 const lifecycle=usePageQuery('lifecycle_status')
@@ -46,45 +47,12 @@ function startBatch(mode){
   batchRows.value=[...selectedRows.value]
   batch.value=mode
 }
-const registerPanel=ref(null),detailPanel=ref(null),expanded=ref(false),narrow=ref(false)
-const only=computed(()=>!!selectedId.value&&(expanded.value||narrow.value))
-let observer,position
-onMounted(()=>{
-  const root=registerPanel.value.registerElement.closest('.list-workspace')
-  const measure=()=>{narrow.value=root.clientWidth<1180}
-  measure();observer=new ResizeObserver(measure);observer.observe(root)
-})
-onBeforeUnmount(()=>observer?.disconnect())
-function open(row,target){
-  if(target){tab.value=target;if(target==='business')section.value='boms'}
+function open(row,target='basic'){
+  tab.value=target
+  if(target==='business')section.value='boms'
   selectedId.value=row.product_id
 }
-watch(selectedId,async(id,old)=>{
-  const el=registerPanel.value?.registerElement
-  const area=el?.closest('.business-area')
-  if(id&&!old)position={origin:el?.contains(document.activeElement)?document.activeElement:null,top:area?.scrollTop||0,left:el?.querySelector('.el-table__body-wrapper .el-scrollbar__wrap')?.scrollLeft||0}
-  if(id&&!narrow.value&&!old){
-    await nextTick()
-    if(area)area.scrollTop=0
-    table.value?.setScrollLeft(0)
-    el?.querySelector('.crm-row-selected')?.scrollIntoView({block:'nearest'})
-  }
-  if(!id){
-    expanded.value=false
-    await nextTick()
-    if(position&&area){
-      await new Promise(resolve=>requestAnimationFrame(resolve))
-      if(!selectedId.value){
-        area.scrollTop=position.top
-        table.value?.setScrollLeft(position.left)
-        if(position.origin?.isConnected)position.origin.focus({preventScroll:true})
-      }
-    }
-  }
-})
-watch(only,async value=>{
-  if(value){await nextTick();detailPanel.value?.scrollIntoView({block:'start'});detailPanel.value?.focus({preventScroll:true})}
-},{immediate:true})
+watch(selectedId,(id,previous)=>{if(previous)tab.value='basic'})
 function copy(row){editing.value=null;copySource.value=row;editorOpen.value=true}
 function closeEditor(){editorOpen.value=false;copySource.value=null}
 const columnLabels={model:'规格型号',spec:'关键规格',category:'分类 / 类型',unit:'基本单位',usage:'业务用途',status:'状态',boms:'启用 BOM',time:'更新时间'}
@@ -99,7 +67,7 @@ function readColumns(){
 }
 const columns=ref(readColumns())
 watch(columns,v=>{try{localStorage.setItem(preferenceKey,JSON.stringify(v))}catch{ElMessage.warning('列设置仅本次有效')}},{deep:true})
-function shown(key){return selectedId.value?['model','status'].includes(key):columns.value.includes(key)}
+function shown(key){return columns.value.includes(key)}
 const tags=computed(()=>{
   const processName=productOptions.value.processes.find(p=>p.code===process.value)?.name
   const categoryRow=productOptions.value.category_records.find(c=>c.category_id===category.value)
@@ -113,11 +81,6 @@ const tags=computed(()=>{
 })
 function clearSelection(){table.value?.clearSelection();selectedRows.value=[]}
 watch(()=>data.value?.items,clearSelection)
-watch(()=>data.value?.selected?.product_id,async id=>{
-  if(!id||id!==selectedId.value||only.value)return
-  await nextTick()
-  registerPanel.value?.registerElement?.querySelector('.crm-row-selected')?.scrollIntoView({block:'nearest'})
-})
 function batchSaved(){batch.value='';clearSelection();refresh()}
 function rowAction(key,row){
   if(key==='copy')copy(row)
@@ -147,18 +110,21 @@ async function exportProducts(){if(exporting.value)return;exporting.value=true;e
 const time=value=>value?new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}):'—'
 </script>
 <template>
-<ListWorkspace ref="registerPanel" title="产品管理" register-label="产品档案"
+  <ProductEditor v-if="editorOpen" :product="editing" :copy-source="copySource" @close="closeEditor" @saved="saved"/>
+  <ProductBatch v-if="batch" :mode="batch" :rows="batchRows" @close="batch=''" @saved="batchSaved"/>
+<DocumentWorkspace record label="产品管理" :selected="selectedId" :rows="data?.items" id-key="product_id"
+  :ready="Boolean(detail)" :loading="loading" :error="error" :busy="busy" @select="selectedId=$event" @retry="refresh()">
+<ListWorkspace title="产品管理" register-label="产品档案"
   :loading="loading" :error="error" :has-data="Boolean(data)" :total="data?.total" count-unit="项产品"
   :page="data?.page" :page-size="data?.page_size" :refresh="()=>refresh()"
   :export-action="exportProducts" :disabled="busy||exporting" :export-disabled="!data||Boolean(error)"
-  :filters-active="filtersActive" :reset-filters="resetFilters" create-label="新增产品" resizable-detail :initial-ratio="45" :detail-only="only" :detail-active="Boolean(selectedId)"
+  :filters-active="filtersActive" :reset-filters="resetFilters" create-label="新增产品"
   @create="edit()" @page-change="refresh">
 <template #heading-actions>
-  <router-link v-if="isAdmin && !only" :to="{name:'system.product-categories'}">分类与参数模板</router-link>
+  <router-link v-if="isAdmin" :to="{name:'system.product-categories'}">分类与参数模板</router-link>
 </template>
 <template #toolbar-actions>
-  <template v-if="!only">
-    <el-popover v-if="!selectedId" trigger="click" width="210" placement="bottom-end">
+    <el-popover trigger="click" width="210" placement="bottom-end">
       <template #reference><el-button :icon="Setting" text>显示列</el-button></template>
       <el-checkbox-group v-model="columns" class="column-choices">
         <el-checkbox v-for="(label,key) in columnLabels" :key="key" :value="key">{{label}}</el-checkbox>
@@ -166,11 +132,6 @@ const time=value=>value?new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/S
       <el-button text type="primary" @click="columns=[...defaults]">恢复默认列</el-button>
     </el-popover>
     <el-button v-if="canWrite" :disabled="busy || exporting" @click="startBatch('import')">批量导入</el-button>
-  </template>
-</template>
-<template #dialogs>
-  <ProductEditor v-if="editorOpen" :product="editing" :copy-source="copySource" @close="closeEditor" @saved="saved"/>
-  <ProductBatch v-if="batch" :mode="batch" :rows="batchRows" @close="batch=''" @saved="batchSaved"/>
 </template>
 <template #selection>
   <div v-if="selectedRows.length" class="workspace-selection">
@@ -191,10 +152,10 @@ const time=value=>value?new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/S
 </template>
 
 <p v-if="optionError" role="alert">{{optionError}} <el-button text @click="options">重试</el-button></p>
-<el-table ref="table" :max-height="selectedId?'60vh':''" :data="data?.items" row-key="product_id" :row-class-name="({row})=>row.product_id===selectedId?'crm-row-selected':''"
+<el-table ref="table" :data="data?.items" row-key="product_id" :row-class-name="({row})=>row.product_id===selectedId?'crm-row-selected':''"
   @selection-change="rows=>selectedRows=rows" @row-click="(row,column)=>{if(column?.type!=='selection'&&column?.label!=='操作')open(row)}">
 <el-table-column type="selection" width="42" :selectable="()=>!loading&&!error"/>
-<el-table-column label="产品名称 / 编号" :min-width="selectedId?155:188"><template #default="{row}"><el-button link class="crm-record-link" @click.stop="open(row)">{{row.product_name}}</el-button><span class="crm-secondary">{{row.product_code}}</span></template></el-table-column>
+<el-table-column label="产品名称 / 编号" min-width="188"><template #default="{row}"><el-button link class="crm-record-link" @click.stop="open(row)">{{row.product_name}}</el-button><span class="crm-secondary">{{row.product_code}}</span></template></el-table-column>
 <el-table-column v-if="shown('model')" prop="product_model" label="规格型号" min-width="122" show-overflow-tooltip><template #header><ColumnFilter label="规格型号" :model-value="model" :allow-empty="false" :maxlength="100" @apply="({value})=>applyFilters({model:value})"/></template></el-table-column>
 <el-table-column v-if="shown('spec')" label="关键规格" min-width="180">
   <template #default="{row}">
@@ -207,7 +168,7 @@ const time=value=>value?new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/S
   <template #default="{row}"><el-button link type="primary" :aria-label="row.product_name+' 的关联 BOM'" @click.stop="open(row,'business')">{{row.active_bom_count}}</el-button></template>
 </el-table-column>
 <el-table-column v-if="shown('time')" label="更新时间" min-width="160"><template #default="{row}">{{time(row.updated_at)}}</template></el-table-column>
-<el-table-column v-if="!selectedId" label="操作" :width="canWrite?114:66" fixed="right">
+<el-table-column label="操作" :width="canWrite?114:66" fixed="right">
   <template #default="{row}">
     <RowActions :label="row.product_name" :disabled="busy||loading||Boolean(error)" @command="cmd=>rowAction(cmd,row)">
       <el-button v-if="canWrite" link type="primary" :disabled="busy||loading||Boolean(error)" @click="edit(row)">编辑</el-button>
@@ -222,21 +183,12 @@ const time=value=>value?new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/S
   </template>
 </el-table-column>
 <template #empty><div class="crm-empty"><h3>{{filtersActive?'没有找到匹配的产品':'还没有产品档案'}}</h3><p>{{filtersActive?'尝试其他关键词，或重置筛选条件。':canWrite?'从下方新增产品，统一维护报价和 BOM 使用的产品资料。':'请联系具有产品维护权限的人员新增产品。'}}</p></div></template></el-table>
-<template #detail>
-<section v-if="selectedId" ref="detailPanel" class="crm-detail product-detail" tabindex="-1" aria-label="产品详情">
-<ProductDetail v-if="detail" v-model:tab="tab" v-model:section="section" :detail="detail" :busy="busy||loading||Boolean(error)"
-  :expanded="expanded" :narrow="narrow" @edit="edit(detail)" @copy="copy(detail)" @expand="expanded=!expanded" @close="selectedId=''"/>
-<template v-else>
-<div class="crm-detail-toolbar"><h2>产品详情</h2><el-button text @click="selectedId=''">返回列表</el-button></div>
-<el-skeleton v-if="loading" :rows="3" animated aria-label="正在读取产品详情" />
-<el-alert v-else-if="error" :title="error" type="error" :closable="false" role="alert">
-  <el-button size="small" @click="refresh()">重新加载</el-button>
-</el-alert>
-<el-empty v-else-if="data" description="未找到该产品" />
-</template>
-</section>
-</template>
 </ListWorkspace>
+<template #document>
+  <ProductDetail v-if="detail" v-model:tab="tab" v-model:section="section" :detail="detail" :busy="busy||loading||Boolean(error)"
+    @edit="edit(detail)" @copy="copy(detail)"/>
+</template>
+</DocumentWorkspace>
 </template>
 <style scoped>
 .product-filter-field{display:flex;flex-direction:column;gap:6px;margin-bottom:12px;font-size:12px;color:var(--muted)}.product-filter-field>input,.product-filter-field>select{box-sizing:border-box;width:100%;min-height:var(--control-height);border:1px solid var(--edge);border-radius:var(--radius-control);background:var(--surface);color:var(--text);padding:0 8px;font:400 var(--type-body) var(--font-ui)}.product-filter-field>input:focus-visible,.product-filter-field>select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
@@ -244,6 +196,4 @@ const time=value=>value?new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/S
 .product-uses {gap:4px}
 .product-uses span {font-size:var(--type-small);background:var(--canvas);padding:0 5px;border-radius:var(--radius-control)}
 .column-choices {display:grid;grid-template-columns:1fr}
-.product-detail {container-type:inline-size;scroll-margin-top:var(--s4)}
-.product-detail:focus {outline:none}
 </style>

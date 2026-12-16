@@ -9,7 +9,7 @@ import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
 
 // 采购尚无后端数据源。只读视图接收完整单据，不从采购入库流水推断订单。
 const props = defineProps({ orders:Array })
-const selected = usePageQuery('purchase')
+const selected = usePageQuery('purchase', { record:true })
 const keyword = usePageQuery('keyword')
 const {filtersActive,resetFilters} = useQueryFilterReset({keyword})
 const historyOpen = ref(false)

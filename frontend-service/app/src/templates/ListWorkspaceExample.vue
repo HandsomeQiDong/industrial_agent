@@ -1,5 +1,6 @@
 <script setup>
 // Reference-only, not registered as a route. Parent supplies real data and actions.
+import DocumentWorkspace from '../components/common/DocumentWorkspace.vue'
 import ListWorkspace from '../components/common/ListWorkspace.vue'
 import ColumnFilter from '../components/common/ColumnFilter.vue'
 import StatusLabel from '../components/common/StatusLabel.vue'
@@ -10,6 +11,7 @@ import { useId } from 'vue'
 defineProps({
   title: { type: String, required: true },
   data: Object,
+  selectedId: String,
   loading: Boolean,
   error: String,
   keyword: String,
@@ -27,6 +29,10 @@ const searchId = useId()
 </script>
 
 <template>
+  <slot name="dialogs" />
+  <DocumentWorkspace record :label="title" :selected="selectedId" id-key="id" :rows="data?.items"
+    :ready="Boolean(selectedId && data?.selected?.id===selectedId)" :loading="loading" :error="error"
+    @select="id=>$emit('select', id ? data.items.find(row=>row.id===id) : null)" @retry="refresh()">
   <ListWorkspace :title="title" :register-label="title+'档案'" :loading="loading" :error="error"
     :has-data="Boolean(data)" :total="data?.total" :page="data?.page" :page-size="data?.page_size"
     :refresh="refresh" :export-action="exportAction" :disabled="exporting" :export-disabled="!data || Boolean(error)"
@@ -56,6 +62,16 @@ const searchId = useId()
         <p>{{filtersActive?'调整条件或重置筛选。':canWrite?'从下方新增记录。':'请联系具有维护权限的人员。'}}</p>
       </div></template>
     </el-table>
-    <template #dialogs><slot name="dialogs" /></template>
   </ListWorkspace>
+  <template #document>
+    <header class="document-title">
+      <h2>{{data.selected.name}}</h2><StatusLabel>{{data.selected.status}}</StatusLabel>
+      <span class="crm-secondary">{{data.selected.code}}</span>
+      <div class="workspace-actions">
+        <el-button v-if="canWrite" :disabled="loading||!!error" @click="$emit('edit',data.selected)">编辑</el-button>
+      </div>
+    </header>
+    <slot name="facts" :record="data.selected" />
+  </template>
+  </DocumentWorkspace>
 </template>

@@ -1,5 +1,5 @@
 <script setup>
-import { defineComponent, h, ref } from 'vue'
+import { defineComponent, h } from 'vue'
 import AppliedFilters from './AppliedFilters.vue'
 import TableToolbar from './TableToolbar.vue'
 import ResetFiltersButton from './ResetFiltersButton.vue'
@@ -27,23 +27,17 @@ defineProps({
   createLabel: String,
   detailActive: Boolean,
   resizableDetail: Boolean,
-  stackedDetail: Boolean,
   initialRatio: {type:Number,default:40},
-  detailOnly: Boolean,
   tableHint: { type: String, default: '左右滑动表格，查看完整资料与操作' }
 })
 defineEmits(['create', 'page-change'])
-// Consumers may preserve their existing narrow-layout detail reveal behavior.
-const registerElement = ref(null)
-defineExpose({ registerElement })
-
-// Keep the standard DOM unchanged; wide business details can reuse SplitPane.
+// 只有需要同时对照列表和树节点的工作区启用分栏。
 const WorkspaceLayout = defineComponent({
-  props: { active: Boolean, resizable: Boolean, stacked: Boolean, initialRatio:Number, detailOnly:Boolean },
+  props: { active: Boolean, resizable: Boolean, initialRatio:Number },
   setup(props, { slots }) {
     return () => props.resizable
-      ? h(SplitPane, { active: props.active, initialRatio:props.initialRatio, detailOnly:props.detailOnly }, slots)
-      : h('div', { class: ['crm-layout', { 'with-selection': props.active && !props.stacked }] }, [slots.default?.(), props.active ? slots.detail?.() : null])
+      ? h(SplitPane, { active: props.active, initialRatio:props.initialRatio }, slots)
+      : h('div', { class: 'crm-layout' }, slots.default?.())
   }
 })
 </script>
@@ -54,8 +48,8 @@ const WorkspaceLayout = defineComponent({
       <slot name="heading-actions" />
     </div></header>
     <slot name="dialogs" />
-    <WorkspaceLayout :active="detailActive" :resizable="resizableDetail" :stacked="stackedDetail" :initial-ratio="initialRatio" :detail-only="detailOnly">
-      <section ref="registerElement" class="crm-register" :aria-label="registerLabel">
+    <WorkspaceLayout :active="detailActive" :resizable="resizableDetail" :initial-ratio="initialRatio">
+      <section class="crm-register" :aria-label="registerLabel">
         <TableToolbar class="crm-filters" :loading="loading" :refresh="refresh" :export-action="exportAction" :disabled="disabled" :export-disabled="exportDisabled">
           <template v-if="$slots['toolbar-actions']" #actions><slot name="toolbar-actions" /></template>
           <slot name="filters" />

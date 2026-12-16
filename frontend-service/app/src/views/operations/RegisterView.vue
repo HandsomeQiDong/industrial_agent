@@ -1,8 +1,8 @@
 <script setup>
-import AppliedFilters from '../../components/common/AppliedFilters.vue'
-import ResetFiltersButton from '../../components/common/ResetFiltersButton.vue'
+import ListWorkspace from '../../components/common/ListWorkspace.vue'
+import ColumnFilter from '../../components/common/ColumnFilter.vue'
+import DocumentWorkspace from '../../components/common/DocumentWorkspace.vue'
 import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
-import PageHeading from '../../components/common/PageHeading.vue'
 import StatusLabel from '../../components/common/StatusLabel.vue'
 import { Search } from '@element-plus/icons-vue'
 import { computed } from 'vue'
@@ -23,43 +23,42 @@ const categories = computed(() => [...new Set(base.value.map(r => r.status))])
 const selectedId = computed(() => quality.value ? route.query.inspection : route.query.workOrder)
 const selected = computed(() => base.value.find(r => r.id === selectedId.value))
 function show(row) {
-  router.replace({ query:{ ...route.query, order:row.order, workOrder:row.workOrder, inspection:quality.value ? row.id : undefined } })
+  router[selectedId.value?'replace':'push']({ query:{ ...route.query, order:row.order, workOrder:row.workOrder, inspection:quality.value ? row.id : undefined } })
 }
 function close() { router.replace({ query:{ ...route.query, order:undefined, workOrder:undefined, inspection:undefined } }) }
 const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category})
 </script>
 <template>
-  <PageHeading :title="route.meta.title" />
-  <div class="register-layout" :class="{'with-selection':selectedId}">
-  <section class="panel"><div class="filter-row">
-    <el-input v-model="keyword" :prefix-icon="Search" clearable placeholder="搜索编号或名称" aria-label="搜索编号或名称" />
-    <el-select v-model="category" clearable placeholder="全部状态" aria-label="状态"><el-option v-for="c in categories" :key="c" :value="c" /></el-select>
-    <ResetFiltersButton :active="filtersActive" :action="resetFilters" />
-    <small class="result-count">{{ rows.length }} 条记录</small>
-  </div>
-  <AppliedFilters/>
+  <DocumentWorkspace record :label="route.meta.title" :selected="selectedId" :rows="rows" id-key="id"
+    :ready="Boolean(selected)" @select="id=>id?show(rows.find(row=>row.id===id)):close()">
+    <ListWorkspace :title="route.meta.title" :register-label="route.meta.title" has-data :total="rows.length"
+      :page-size="0" :filters-active="filtersActive" :reset-filters="resetFilters">
+      <template #filters>
+        <label class="crm-search-field"><span>搜索记录</span><el-input v-model="keyword" :prefix-icon="Search" clearable placeholder="搜索编号或名称" aria-label="搜索编号或名称" /></label>
+      </template>
   <el-table row-key="id" highlight-current-row :current-row-key="selectedId" :data="rows" empty-text="没有匹配的示例记录" @row-click="show">
     <el-table-column :label="quality ? '检验单号' : '工单号'" min-width="108">
       <template #default="{row}"><el-button link type="primary" @click.stop="show(row)"><span class="object-id">{{ row.id }}</span></el-button></template>
     </el-table-column>
     <el-table-column prop="name" :label="quality ? '检验对象' : '阀门产品'" min-width="112" />
-    <el-table-column :label="quality ? '检验结果' : '当前工序'" min-width="100"><template #default="{row}">
+    <el-table-column :label="quality ? '检验结果' : '当前工序'" min-width="120"><template #header><ColumnFilter :label="quality?'检验结果':'当前工序'" :model-value="category" :options="categories" :allow-empty="false" @apply="category=$event.value"/></template><template #default="{row}">
       <StatusLabel :tone="quality ? (row.status === '合格' ? 'success' : 'warning') : 'info'">{{ row.status }}</StatusLabel>
     </template></el-table-column>
     <el-table-column v-if="!quality" label="完成进度" min-width="100"><template #default="{row}"><el-progress :percentage="row.progress" /></template></el-table-column>
     <el-table-column v-if="quality" prop="order" label="关联订单" />
-  </el-table></section>
-  <section v-if="selectedId" class="panel detail-block">
-    <div class="toolbar"><h2>{{ selectedId }} · 记录详情</h2><el-button text @click="close">收起</el-button></div>
-    <el-empty v-if="!selected" description="当前预览中未找到该记录" />
-    <template v-else>
-      <el-descriptions border :column="1"><el-descriptions-item label="对象">{{ selected.name }}</el-descriptions-item>
-        <el-descriptions-item label="状态">{{ selected.status }}</el-descriptions-item>
-        <el-descriptions-item label="关联订单">{{ selected.order }}</el-descriptions-item>
-        <el-descriptions-item v-if="!quality" label="规格 / 数量">{{ selected.spec }} · {{ selected.qty }} 件</el-descriptions-item>
-      </el-descriptions>
-      <router-link class="details-link" :to="{ name:'events.feed',query:{order:selected.order} }">查看关联生产事件 →</router-link>
+    </el-table>
+    </ListWorkspace>
+    <template #document>
+      <header class="document-title">
+        <h2>{{selected.name}}</h2>
+        <StatusLabel :tone="quality ? (selected.status === '合格' ? 'success' : 'warning') : 'info'">{{ selected.status }}</StatusLabel>
+        <span class="crm-secondary">{{selected.id}}</span>
+        <div class="workspace-actions"><router-link class="details-link" :to="{ name:'events.feed',query:{order:selected.order} }">查看关联生产事件 →</router-link></div>
+      </header>
+      <dl class="document-facts">
+        <div><dt>关联订单</dt><dd>{{selected.order}}</dd></div>
+        <div v-if="!quality"><dt>规格 / 数量</dt><dd>{{selected.spec}} · {{selected.qty}} 件</dd></div>
+      </dl>
     </template>
-  </section>
-  </div>
+  </DocumentWorkspace>
 </template>

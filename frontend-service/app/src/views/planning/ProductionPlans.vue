@@ -1,19 +1,16 @@
 <script setup>
-import AppliedFilters from '../../components/common/AppliedFilters.vue'
-import ResetFiltersButton from '../../components/common/ResetFiltersButton.vue'
+import ListWorkspace from '../../components/common/ListWorkspace.vue'
+import ColumnFilter from '../../components/common/ColumnFilter.vue'
 import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
-import TableToolbar from '../../components/common/TableToolbar.vue'
 import { canWrite } from '../../stores/auth.js'
 import {computed,ref,watch} from 'vue'
 import axios from 'axios'
-import {useRoute} from 'vue-router'
+import {useRoute,useRouter} from 'vue-router'
 import {ElMessage,ElMessageBox} from 'element-plus'
 import {Search} from '@element-plus/icons-vue'
 import {useRegister} from '../../composables/useRegister.js'
 import {usePageQuery} from '../../composables/usePageQuery.js'
 import {useResource} from '../../composables/useResource.js'
-import PageHeading from '../../components/common/PageHeading.vue'
-import AddRecordRow from '../../components/common/AddRecordRow.vue'
 import DocumentWorkspace from '../../components/common/DocumentWorkspace.vue'
 import DocumentDrawer from '../../components/common/DocumentDrawer.vue'
 import StatusLabel from '../../components/common/StatusLabel.vue'
@@ -21,7 +18,15 @@ import RequestState from '../../components/RequestState.vue'
 import ProductionPlanEditor from '../../components/ProductionPlanEditor.vue'
 import '../../assets/styles/sales-workspace.css'
 const route=useRoute(),progressOnly=computed(()=>route.name==='production.progress')
-const keyword=usePageQuery('keyword'),category=usePageQuery('category'),selected=usePageQuery('plan'),order=usePageQuery('order'),owner=usePageQuery('owner'),from=usePageQuery('start_from'),to=usePageQuery('start_to')
+const keyword=usePageQuery('keyword'),category=usePageQuery('category'),selected=usePageQuery('plan', { record:true }),order=usePageQuery('order'),owner=usePageQuery('owner'),from=usePageQuery('start_from'),to=usePageQuery('start_to')
+const router=useRouter()
+const dates=ref({from:'',to:''})
+function applyStartDates({clear}) {
+  router.replace({query:{...route.query,
+    start_from:clear ? undefined : dates.value.from || undefined,
+    start_to:clear ? undefined : dates.value.to || undefined
+  }})
+}
 const {data,loading,error,refresh}=useRegister('/api/production-plans',()=>({keyword:keyword.value,category:category.value,order:order.value,owner:owner.value,start_from:from.value,start_to:to.value}),selected,{retainData:true})
 const plan=computed(()=>data.value?.selected?.plan_id===selected.value?data.value.selected:null),editor=ref(false),editing=ref(null),busy=ref(false),tab=ref('info')
 const {data:ownerOptions,error:ownerError,load:loadOwners}=useResource(async(signal)=>(await axios.get('/api/production-plans/options',{signal,timeout:15000})).data.owners)
@@ -53,24 +58,42 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,or
 <ProductionPlanEditor v-if="editor" :plan="editing" :order-id="order" @close="editor=false" @saved="saved"/>
  <DocumentWorkspace :label="progressOnly?'生产进度':'生产计划'" :selected="selected" :rows="data?.items" id-key="plan_id"
   :busy="busy" :ready="Boolean(plan)" :loading="loading" :error="error" @select="selected=$event" @retry="refresh()">
-<PageHeading :title="progressOnly?'生产进度':'生产计划'" />
-<section class="crm-register" aria-label="生产计划列表"><TableToolbar class="crm-filters" :loading="loading" :refresh="()=>refresh()">
- <div class="crm-search-field"><label for="plan-search">搜索计划</label><el-input id="plan-search" v-model="keyword" clearable :prefix-icon="Search" placeholder="计划号、订单、产品、客户或负责人"/></div>
- <div class="crm-status-field"><label for="plan-status">单据状态</label><el-select id="plan-status" v-model="category" clearable placeholder="全部状态"><el-option v-for="s in ['草稿','已确认','已取消','已关闭']" :key="s" :value="s"/></el-select></div>
- <div class="crm-status-field"><label for="plan-owner">负责人</label><el-select id="plan-owner" v-model="owner" clearable placeholder="全部负责人" aria-label="筛选计划负责人"><el-option v-for="user in ownerOptions||[]" :key="user.user_id" :value="user.user_id" :label="user.username"/></el-select></div>
- <label class="plan-date">开工起日<input v-model="from" type="date" aria-label="开工起日"/></label><label class="plan-date">开工止日<input v-model="to" type="date" aria-label="开工止日"/></label>
- <ResetFiltersButton :active="filtersActive" :action="resetFilters" /><span v-if="data" class="crm-result-count">{{data.total}} 份计划</span></TableToolbar><AppliedFilters/>
+<ListWorkspace :title="progressOnly?'生产进度':'生产计划'" register-label="生产计划列表" :loading="loading" :error="error"
+    :has-data="Boolean(data)" :total="data?.total" count-unit="份计划" :page="data?.page" :page-size="data?.page_size"
+    :refresh="()=>refresh()" :disabled="busy || editor" :filters-active="filtersActive" :reset-filters="resetFilters"
+    :create-label="progressOnly?undefined:'新增生产计划'" @create="edit()" @page-change="refresh">
+    <template #filters>
+      <div class="crm-search-field"><label for="plan-search">搜索计划</label><el-input id="plan-search" v-model="keyword" clearable :prefix-icon="Search" placeholder="计划号、订单、产品、客户或负责人"/></div>
+    </template>
+    <template #selection>
  <p v-if="order" class="plan-note">当前订单：{{order}}。</p>
  <el-alert v-if="ownerError" :title="ownerError" type="error" :closable="false"><el-button @click="loadOwners()">重试负责人筛选</el-button></el-alert>
- <RequestState :loading="loading" :error="error" :has-data="Boolean(data)" @retry="refresh()"><el-table :data="data?.items||[]" row-key="plan_id" @row-click="row=>selected=row.plan_id" :row-class-name="({row})=>row.plan_id===selected?'crm-row-selected':''">
- <template #empty><p>暂无匹配的生产计划，从下方新增。</p></template>
+    </template>
+    <el-table :data="data?.items||[]" row-key="plan_id" @row-click="row=>selected=row.plan_id" :row-class-name="({row})=>row.plan_id===selected?'crm-row-selected':''">
+ <template #empty><p>{{filtersActive?'没有匹配的生产计划，请调整筛选条件。':'暂无生产计划'}}</p></template>
  <el-table-column label="计划 / 订单" min-width="190"><template #default="{row}"><el-button link type="primary" @click.stop="selected=row.plan_id">{{row.plan_number}}</el-button><small class="crm-secondary">{{row.sales_order_id||row.order_id}} / 明细{{row.order_line_number||1}}</small></template></el-table-column>
  <el-table-column label="客户 / 产品" min-width="170"><template #default="{row}">{{row.product}} {{row.product_model}}<small class="crm-secondary">{{row.customer}}</small></template></el-table-column>
  <el-table-column label="数量" min-width="90" align="right"><template #default="{row}">{{row.quantity}} {{row.unit}}</template></el-table-column>
- <el-table-column label="计划日期" min-width="150"><template #default="{row}">{{row.start_date}}<small class="crm-secondary">至 {{row.finish_date}}</small></template></el-table-column>
- <el-table-column label="状态 / 风险" min-width="130"><template #default="{row}"><StatusLabel :tone="row.status==='已确认'?'success':'neutral'">{{row.status}}</StatusLabel><small v-if="row.delivery_risk" class="plan-warning">完工晚于交期</small><small v-if="row.overdue" class="plan-warning">已过计划完工日</small></template></el-table-column>
- <el-table-column label="执行进度" min-width="150"><template #default="{row}">{{row.execution_status}} · {{row.completion_percent}}%<small class="crm-secondary">合格 {{row.good_quantity}} / 报废 {{row.scrap_quantity}}</small></template></el-table-column><el-table-column prop="owner_name" label="负责人" min-width="100"/><el-table-column prop="priority" label="优先级" width="85"/></el-table></RequestState>
- <AddRecordRow :disabled="busy || editor" v-if="!progressOnly" label="新增生产计划" @create="edit()"/><div class="crm-register-footer"><el-pagination v-if="data?.total>data?.page_size" :total="data.total" :page-size="data.page_size" :current-page="data.page" layout="prev,pager,next" @current-change="refresh"/></div></section>
+ <el-table-column label="计划日期" min-width="150">
+   <template #header>
+     <ColumnFilter label="计划日期" :active-override="Boolean(from||to)" :width="280"
+       :summary="from||to?'开工日期：'+(from||'不限')+' 至 '+(to||'不限'):'筛选开工日期'"
+       @open="dates={from,to}" @apply="applyStartDates">
+       <template #fields>
+         <label class="column-filter-field">开工起日<input v-model="dates.from" type="date" :max="dates.to||undefined"/></label>
+         <label class="column-filter-field">开工止日<input v-model="dates.to" type="date" :min="dates.from||undefined"/></label>
+       </template>
+     </ColumnFilter>
+   </template>
+   <template #default="{row}">{{row.start_date}}<small class="crm-secondary">至 {{row.finish_date}}</small></template></el-table-column>
+ <el-table-column label="状态 / 风险" min-width="130">
+          <template #header><ColumnFilter label="状态 / 风险" :model-value="category" :options="['草稿','已确认','已取消','已关闭']" :allow-empty="false" @apply="category=$event.value"/></template><template #default="{row}"><StatusLabel :tone="row.status==='已确认'?'success':'neutral'">{{row.status}}</StatusLabel><small v-if="row.delivery_risk" class="plan-warning">完工晚于交期</small><small v-if="row.overdue" class="plan-warning">已过计划完工日</small></template></el-table-column>
+ <el-table-column label="执行进度" min-width="150"><template #default="{row}">{{row.execution_status}} · {{row.completion_percent}}%<small class="crm-secondary">合格 {{row.good_quantity}} / 报废 {{row.scrap_quantity}}</small></template></el-table-column>
+ <el-table-column prop="owner_name" label="负责人" min-width="115">
+   <template #header><ColumnFilter label="负责人" :model-value="owner" :options="(ownerOptions||[]).map(user=>({value:user.user_id,label:user.username}))" :allow-empty="false" @apply="owner=$event.value"/></template>
+ </el-table-column>
+        <el-table-column prop="priority" label="优先级" width="85"/></el-table>
+  </ListWorkspace>
  <template #document>
 <template v-if="plan">
   <header class="document-title">
@@ -90,4 +113,4 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,or
  </DocumentDrawer>
 </template></template></DocumentWorkspace></div>
 </template>
-<style scoped>.plan-date{font-size:12px;color:var(--muted);display:grid;gap:8px}.plan-date input{min-height:40px;max-width:160px;font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--edge);padding:8px;border-radius:6px}.plan-actions{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}.plan-actions .el-button+.el-button{margin-left:0}.plan-note{color:var(--muted);font-size:13px;line-height:1.8;margin:12px 0}.plan-warning{display:block;color:var(--warning);font-size:12px}.plan-change{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}.sales-info-grid dd{overflow-wrap:anywhere}</style>
+<style scoped>.plan-actions{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}.plan-actions .el-button+.el-button{margin-left:0}.plan-note{color:var(--muted);font-size:13px;line-height:1.8;margin:12px 0}.plan-warning{display:block;color:var(--warning);font-size:12px}.plan-change{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}.sales-info-grid dd{overflow-wrap:anywhere}</style>

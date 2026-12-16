@@ -1,6 +1,6 @@
 <script setup>
-import AppliedFilters from '../../components/common/AppliedFilters.vue'
-import ResetFiltersButton from '../../components/common/ResetFiltersButton.vue'
+import ListWorkspace from '../../components/common/ListWorkspace.vue'
+import ColumnFilter from '../../components/common/ColumnFilter.vue'
 import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
 import TableToolbar from '../../components/common/TableToolbar.vue'
 import { canWrite } from '../../stores/auth.js'
@@ -12,8 +12,6 @@ import {Search} from '@element-plus/icons-vue'
 import {usePageQuery} from '../../composables/usePageQuery.js'
 import {useRegister} from '../../composables/useRegister.js'
 import {useResource} from '../../composables/useResource.js'
-import PageHeading from '../../components/common/PageHeading.vue'
-import AddRecordRow from '../../components/common/AddRecordRow.vue'
 import DocumentWorkspace from '../../components/common/DocumentWorkspace.vue'
 import DocumentDrawer from '../../components/common/DocumentDrawer.vue'
 import StatusLabel from '../../components/common/StatusLabel.vue'
@@ -21,7 +19,7 @@ import RequestState from '../../components/RequestState.vue'
 import WorkOrderEditor from '../../components/WorkOrderEditor.vue'
 import ProductionReportEditor from '../../components/ProductionReportEditor.vue'
 import '../../assets/styles/sales-workspace.css'
-const route=useRoute(),keyword=usePageQuery('keyword'),category=usePageQuery('category'),plan=usePageQuery('plan'),order=usePageQuery('order'),selected=usePageQuery('workOrder'),mine=usePageQuery('mine')
+const route=useRoute(),keyword=usePageQuery('keyword'),category=usePageQuery('category'),plan=usePageQuery('plan'),order=usePageQuery('order'),selected=usePageQuery('workOrder', { record:true }),mine=usePageQuery('mine')
 const onlyMine=computed({get:()=>mine.value?mine.value==='1':route.name==='production.tasks',set:v=>mine.value=v?'1':'0'})
 const todo=usePageQuery('todo'),onlyTodo=computed({get:()=>todo.value?todo.value==='1':route.name==='production.tasks',set:v=>todo.value=v?'1':'0'})
 const title=computed(()=>route.name==='production.tasks'?'生产任务':route.name==='production.reporting'?'生产报工':'生产工单')
@@ -60,12 +58,26 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,pl
 <WorkOrderEditor v-if="editor" :record="editing" :plan-id="plan" @close="editor=false" @saved="saved"/><ProductionReportEditor v-if="reporting" :work-order="row" :reversal="reversal" @close="reporting=false" @saved="reported"/>
 <DocumentWorkspace :label="title" :selected="selected" :rows="data?.items" id-key="work_order_id"
   :busy="busy" :ready="Boolean(row)" :loading="loading" :error="error" @select="selected=$event" @retry="refresh()">
-<PageHeading :title="title" />
-<section class="crm-register" aria-label="生产工单列表"><TableToolbar class="crm-filters" :loading="loading" :refresh="()=>refresh()"><div class="crm-search-field"><label for="wo-search">搜索工单</label><el-input id="wo-search" v-model="keyword" :prefix-icon="Search" clearable placeholder="工单、计划、订单、产品或负责人"/></div><div class="crm-status-field"><label for="wo-status">工单状态</label><el-select id="wo-status" v-model="category" clearable placeholder="全部状态"><el-option v-for="s in ['草稿','已下达','生产中','已暂停','已完工','已取消']" :key="s" :value="s"/></el-select></div><el-checkbox v-model="onlyMine">仅看我的工单</el-checkbox><el-checkbox v-model="onlyTodo">仅看未结工单</el-checkbox><ResetFiltersButton :active="filtersActive" :action="resetFilters" /><span v-if="data" class="crm-result-count">{{data.total}} 份</span></TableToolbar><AppliedFilters/>
+<ListWorkspace :title="title" register-label="生产工单列表" :loading="loading" :error="error"
+    :has-data="Boolean(data)" :total="data?.total" count-unit="份工单" :page="data?.page" :page-size="data?.page_size"
+    :refresh="()=>refresh()" :disabled="busy || editor || reporting" :filters-active="filtersActive" :reset-filters="resetFilters"
+    :create-label="'新增生产工单'" @create="edit()" @page-change="refresh">
+    <template #filters>
+      <div class="crm-search-field"><label for="wo-search">搜索工单</label><el-input id="wo-search" v-model="keyword" :prefix-icon="Search" clearable placeholder="工单、计划、订单、产品或负责人"/></div>
+      <el-checkbox v-model="onlyMine">仅看我的工单</el-checkbox><el-checkbox v-model="onlyTodo">仅看未结工单</el-checkbox>
+    </template>
+    <template #selection>
 <p v-if="plan||order" class="execution-note">当前按{{plan?'来源计划':'来源订单'}}筛选。<router-link :to="{name:'planning.work-orders'}">查看全部工单</router-link></p>
-<RequestState :loading="loading" :error="error" :has-data="Boolean(data)" @retry="refresh()"><el-table :data="data?.items||[]" row-key="work_order_id" :row-class-name="({row})=>row.work_order_id===selected?'crm-row-selected':''" @row-click="w=>selected=w.work_order_id"><template #empty><p>暂无匹配的生产工单</p></template>
-<el-table-column label="工单 / 计划" min-width="190"><template #default="{row:w}"><el-button link type="primary" @click.stop="selected=w.work_order_id">{{w.work_order_number}}</el-button><small class="crm-secondary">{{w.plan_number}}</small></template></el-table-column><el-table-column label="产品 / 订单" min-width="170"><template #default="{row:w}">{{w.product}} {{w.product_model}}<small class="crm-secondary">{{w.sales_order_id||w.order_id}} / 明细{{w.order_line_number||1}}</small></template></el-table-column><el-table-column label="执行数量" min-width="150" align="right"><template #default="{row:w}">{{w.good_quantity}} 合格 / {{w.scrap_quantity}} 报废<small class="crm-secondary">本批 {{w.quantity}} {{w.unit}}</small></template></el-table-column><el-table-column label="状态" min-width="115"><template #default="{row:w}"><StatusLabel :tone="w.status==='已完工'?'success':w.status==='已暂停'?'warning':'neutral'">{{w.status}}</StatusLabel><small v-if="w.correction_only" class="crm-secondary">更正模式</small><small v-if="w.schedule_risk" class="execution-warning">完工晚于计划</small><small v-if="w.overdue" class="execution-warning">已过计划完工日</small></template></el-table-column><el-table-column prop="owner_name" label="负责人" min-width="105"/><el-table-column prop="finish_date" label="计划完工" min-width="120"/></el-table></RequestState>
-<AddRecordRow :disabled="busy || editor || reporting" label="新增生产工单" @create="edit()"/><div class="crm-register-footer"><el-pagination v-if="data?.total>data?.page_size" :total="data.total" :page-size="data.page_size" :current-page="data.page" layout="prev,pager,next" @current-change="refresh"/></div></section>
+    </template>
+    <el-table :data="data?.items||[]" row-key="work_order_id" :row-class-name="({row})=>row.work_order_id===selected?'crm-row-selected':''" @row-click="w=>selected=w.work_order_id"><template #empty><p>暂无匹配的生产工单</p></template>
+<el-table-column label="工单 / 计划" min-width="190"><template #default="{row:w}"><el-button link type="primary" @click.stop="selected=w.work_order_id">{{w.work_order_number}}</el-button><small class="crm-secondary">{{w.plan_number}}</small></template></el-table-column>
+        <el-table-column label="产品 / 订单" min-width="170"><template #default="{row:w}">{{w.product}} {{w.product_model}}<small class="crm-secondary">{{w.sales_order_id||w.order_id}} / 明细{{w.order_line_number||1}}</small></template></el-table-column>
+        <el-table-column label="执行数量" min-width="150" align="right"><template #default="{row:w}">{{w.good_quantity}} 合格 / {{w.scrap_quantity}} 报废<small class="crm-secondary">本批 {{w.quantity}} {{w.unit}}</small></template></el-table-column>
+        <el-table-column label="状态" min-width="115">
+          <template #header><ColumnFilter label="状态" :model-value="category" :options="['草稿','已下达','生产中','已暂停','已完工','已取消']" :allow-empty="false" @apply="category=$event.value"/></template><template #default="{row:w}"><StatusLabel :tone="w.status==='已完工'?'success':w.status==='已暂停'?'warning':'neutral'">{{w.status}}</StatusLabel><small v-if="w.correction_only" class="crm-secondary">更正模式</small><small v-if="w.schedule_risk" class="execution-warning">完工晚于计划</small><small v-if="w.overdue" class="execution-warning">已过计划完工日</small></template></el-table-column>
+        <el-table-column prop="owner_name" label="负责人" min-width="105"/>
+        <el-table-column prop="finish_date" label="计划完工" min-width="120"/></el-table>
+  </ListWorkspace>
 <template #document>
 <template v-if="row">
   <header class="document-title">

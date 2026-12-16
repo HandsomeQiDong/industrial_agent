@@ -1,7 +1,8 @@
 <script setup>
+import ListWorkspace from '../../components/common/ListWorkspace.vue'
+import ColumnFilter from '../../components/common/ColumnFilter.vue'
 import DocumentWorkspace from '../../components/common/DocumentWorkspace.vue'
 import DocumentDrawer from '../../components/common/DocumentDrawer.vue'
-import AppliedFilters from '../../components/common/AppliedFilters.vue'
 import {computed,ref,watch,onBeforeUnmount} from 'vue'
 import {useRouter} from 'vue-router'
 import axios from 'axios'
@@ -12,10 +13,6 @@ import {useRegister} from '../../composables/useRegister.js'
 import {usePageQuery} from '../../composables/usePageQuery.js'
 import {useQueryFilterReset} from '../../composables/useQueryFilterReset.js'
 import {useResource} from '../../composables/useResource.js'
-import TableToolbar from '../../components/common/TableToolbar.vue'
-import ResetFiltersButton from '../../components/common/ResetFiltersButton.vue'
-import AddRecordRow from '../../components/common/AddRecordRow.vue'
-import RequestState from '../../components/RequestState.vue'
 import ProductEditor from '../../components/ProductEditor.vue'
 import InventoryMasterEditor from '../../components/inventory/InventoryMasterEditor.vue'
 import InventoryDocumentEditor from '../../components/inventory/InventoryDocumentEditor.vue'
@@ -23,11 +20,11 @@ import InventoryPicker from '../../components/inventory/InventoryPicker.vue'
 import ProductCategorySelect from '../../components/common/ProductCategorySelect.vue'
 const props=defineProps({page:Object}),router=useRouter()
 const pageKey=props.page.id.split('.')[1],resource=['items','racks','batches','ledger'].includes(pageKey)?pageKey:pageKey==='trace'?'batches':['movements','moves','counts'].includes(pageKey)?'documents':'balances'
-const keyword=usePageQuery('keyword'),category=usePageQuery('category'),status=usePageQuery('status'),kind=usePageQuery('kind'),rack=usePageQuery('rack'),active=usePageQuery('active'),selected=usePageQuery('record'),item=usePageQuery('item'),batch=usePageQuery('batch')
+const keyword=usePageQuery('keyword'),category=usePageQuery('category'),status=usePageQuery('status'),kind=usePageQuery('kind'),rack=usePageQuery('rack'),active=usePageQuery('active'),selected=usePageQuery('record', { record:true }),item=usePageQuery('item'),batch=usePageQuery('batch')
 const productCategory=usePageQuery('product_category')
 const fixedKind=pageKey==='moves'?'货架移位':pageKey==='counts'?'盘点调整':'',legacyCategory={raw:'原材料',wip:'半成品',finished:'成品'}[pageKey]||''
 const filters=()=>({keyword:keyword.value,category:category.value||legacyCategory,status:status.value,kind:fixedKind||kind.value,rack:rack.value,active:active.value,item:item.value,batch:batch.value,product_category_id:resource==='items'?productCategory.value:undefined})
-const {data,loading,error,refresh}=useRegister('/api/inventory/'+resource,filters,selected,{retainData:['documents','batches'].includes(resource) ? true : undefined})
+const {data,loading,error,refresh}=useRegister('/api/inventory/'+resource,filters,selected,{retainData:true})
 const {filtersActive,resetFilters}=useQueryFilterReset({keyword,category,status,kind,rack,active,item,batch,product_category:productCategory})
 const editor=ref(false),editing=ref(null),busy=ref(false),exporting=ref(false),detailTab=ref('ledger'),attachmentBusy=ref(false)
 const workspace=useResource(async(identifier,signal)=>{const {data}=await axios.get('/api/inventory/workspace',{params:{[resource==='documents'?'document_id':'batch_id']:identifier},signal,timeout:15000});return data})
@@ -38,7 +35,9 @@ const detail=computed(()=>{
   return id && id===selected.value ? result : null
 })
 const master=computed(()=>['items','racks','batches'].includes(resource)),isStock=resource==='balances'
-const activeId=computed(()=>['documents','batches'].includes(resource)?selected.value:'')
+const isArchive=['items','racks'].includes(resource)
+const activeId=computed(()=>isArchive || ['documents','batches'].includes(resource) ? selected.value : '')
+const archive=computed(()=>isArchive && data.value?.selected?.[keys[resource]]===selected.value ? data.value.selected : null)
 const record=computed(()=>detail.value?.document)
 const auxiliary=ref('')
 const allocation=ref(null)
@@ -49,7 +48,7 @@ const names={items:'物料',racks:'货架',batches:'批次',documents:'库存单
 const format=value=>value==null?'—':String(value).replace(/(\.\d*?[1-9])0+$|\.0+$/,'$1')
 const time=value=>value?new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}):'—'
 function edit(row=null){editing.value=row;editor.value=true}
-function open(row){if(resource==='documents'||resource==='batches')selected.value=row[keys[resource]];else if(isStock){router.push({name:'inventory.ledger',query:{item:row.item_id,batch:row.batch_id||undefined}})}}
+function open(row){if(resource==='documents'||master.value)selected.value=row[keys[resource]];else if(isStock){router.push({name:'inventory.ledger',query:{item:row.item_id,batch:row.batch_id||undefined}})}}
 async function saved(result){editor.value=false;await refresh();if(['documents','batches'].includes(resource)){const id=typeof result==='string'?result:result[keys[resource]];if(id===selected.value)await workspace.load(id);else selected.value=id}ElMessage.success('库存资料已保存')}
 function editDocument(identifier=selected.value){if(typeof identifier!=='string')identifier=selected.value;const record=detail.value?.document?.document_id===identifier?detail.value.document:data.value?.items?.find(r=>r.document_id===identifier);if(record?.status==='草稿'){editing.value=record;editor.value=true}else ElMessage.warning('草稿已发生变化，请刷新列表后编辑')}
 async function action(row,name){if(busy.value)return;busy.value=true
@@ -68,37 +67,99 @@ onBeforeUnmount(()=>exportRequest?.abort())
 <ProductEditor v-if="editor&&resource==='items'&&!editing" force-stock initial-stock-category="原材料" @close="editor=false" @saved="saved"/>
 <InventoryMasterEditor v-if="editor&&master&&(resource!=='items'||editing)" :resource="resource" :record="editing" @close="editor=false" @saved="saved"/>
 <InventoryDocumentEditor v-if="editor&&resource==='documents'" :document="editing" :initial-kind="fixedKind||'采购入库'" :catalog="detail||undefined" @close="editor=false" @saved="saved"/>
-<DocumentWorkspace :label="page.title" :selected="activeId" :rows="data?.items" :id-key="keys[resource]"
-  :ready="Boolean(record || detail?.batch)" :loading="workspace.loading.value" :error="workspace.error.value"
-  :busy="busy || attachmentBusy" @select="selected=$event" @retry="workspace.load(selected)">
-<header class="crm-heading">
-  <h1>{{page.title}}</h1>
-  <span class="inventory-hint">主仓库<span v-if="isStock"> · 现存数量按物料、货架和批次统计</span></span>
-</header>
-<el-tabs v-if="isStock&&!legacyCategory" :model-value="category||'全部'" @update:model-value="v=>category=v==='全部'?'':v"><el-tab-pane v-for="name in ['全部','原材料','半成品','成品']" :key="name" :name="name" :label="name"/></el-tabs>
-<section class="crm-register" :aria-label="page.title"><TableToolbar class="crm-filters inventory-filters" :refresh="refresh" :loading="loading" :disabled="busy||exporting" :export-action="exportData"><label class="crm-filter-field crm-search-field"><span>搜索{{names[resource]||'库存'}}</span><el-input v-model="keyword" clearable :prefix-icon="Search" placeholder="名称、编号、型号或批次" :aria-label="'搜索'+page.title"/></label>
-<label v-if="isStock" class="crm-filter-field"><span>货架</span><InventoryPicker v-model="rack" resource="racks" label="筛选货架"/></label>
-<label v-if="resource==='items'" class="crm-filter-field"><span>库存属性</span><el-select v-model="category" clearable aria-label="筛选库存属性" placeholder="全部库存属性"><el-option v-for="value in ['原材料','半成品','成品']" :key="value" :value="value"/></el-select></label>
-<label v-if="resource==='items'" class="crm-filter-field"><span>产品分类</span><ProductCategorySelect v-model="productCategory" filter unclassified label="筛选物料产品分类" placeholder="全部产品及物料分类"/></label>
-<label v-if="resource==='items'||resource==='racks'" class="crm-filter-field"><span>启用状态</span><el-select v-model="active" clearable aria-label="筛选启用状态" placeholder="全部状态"><el-option value="1" label="启用"/><el-option value="0" label="停用"/></el-select></label>
-<label v-if="resource==='documents'&&!fixedKind" class="crm-filter-field"><span>业务类型</span><el-select v-model="kind" clearable aria-label="筛选业务类型" placeholder="全部类型"><el-option v-for="value in ['期初入库','采购入库','生产入库','其他入库','生产领料','生产退料','销售出库','其他出库','货架移位','盘点调整']" :key="value" :value="value"/></el-select></label>
-<label v-if="resource==='documents'" class="crm-filter-field"><span>单据状态</span><el-select v-model="status" clearable aria-label="筛选单据状态" placeholder="全部状态"><el-option v-for="value in ['草稿','已过账','已冲销']" :key="value" :value="value"/></el-select></label>
-<ResetFiltersButton :active="filtersActive" :action="resetFilters" :disabled="busy||exporting"/><span class="crm-filter-count">共 {{data?.total??'—'}} 条</span></TableToolbar><AppliedFilters/>
-<RequestState :loading="loading" :error="error" :has-data="Boolean(data)" @retry="refresh"><el-table :data="data?.items||[]" :row-key="keys[resource]" highlight-current-row @row-click="open">
-<template v-if="resource==='items'||isStock||resource==='batches'||resource==='ledger'"><el-table-column label="物料 / 型号" min-width="210"><template #default="{row}"><strong><router-link v-if="isStock" @click.stop :to="{name:'inventory.ledger',query:{item:row.item_id,batch:row.batch_id||undefined}}" :aria-label="'查看'+row.item_name+'的库存流水'">{{row.item_name}}</router-link><template v-else>{{row.item_name}}</template></strong><span class="crm-secondary">{{row.model||'—'}}<template v-if="row.item_code"> · {{row.item_code}}</template></span></template></el-table-column></template>
-<template v-if="resource==='items'"><el-table-column prop="product_category_path" label="产品分类" min-width="200" show-overflow-tooltip/><el-table-column prop="category" label="库存属性" width="90"/><el-table-column prop="sourcing" label="取得方式" width="100"/><el-table-column prop="unit" label="基本单位" width="90"/><el-table-column label="批次管理" width="100"><template #default="{row}">{{row.batch_tracked?'启用':'不启用'}}</template></el-table-column><el-table-column prop="rack_name" label="默认货架" min-width="110"/></template>
-<template v-if="resource==='racks'"><el-table-column label="货架名称 / 编号" min-width="230"><template #default="{row}"><strong>{{row.rack_name}}</strong><span class="crm-secondary">{{row.rack_code}}</span></template></el-table-column><el-table-column prop="remark" label="备注" min-width="220"/></template>
-<el-table-column v-if="resource==='items'||resource==='racks'" label="状态" width="90"><template #default="{row}"><span class="crm-status" :data-tone="row.is_active?'success':'neutral'">{{row.is_active?'启用':'停用'}}</span></template></el-table-column>
-<template v-if="resource==='batches'"><el-table-column label="系统批次号" min-width="175"><template #default="{row}"><el-button link type="primary" @click.stop="selected=row.batch_id">{{row.batch_code}}</el-button></template></el-table-column><el-table-column prop="supplier_name" label="来源单位" min-width="140"/><el-table-column prop="supplier_batch" label="供应商批号" min-width="130"/><el-table-column prop="furnace_number" label="炉号" min-width="110"/><el-table-column prop="received_date" label="收货日期" width="120"/></template>
-<template v-if="isStock"><el-table-column prop="category" label="类别" width="90"/><el-table-column prop="rack_name" label="货架" min-width="100"/><el-table-column label="批次" min-width="170"><template #default="{row}"><router-link @click.stop v-if="row.batch_id" :to="{name:'inventory.trace',query:{record:row.batch_id}}">{{row.batch_code}}</router-link><span v-else>不管理批次</span></template></el-table-column><el-table-column label="现存数量" min-width="110" align="right"><template #default="{row}">{{format(row.quantity)}}</template></el-table-column><el-table-column prop="unit" label="单位" width="75"/></template>
-<template v-if="resource==='documents'"><el-table-column label="单据编号" min-width="180"><template #default="{row}"><el-button link type="primary" @click.stop="selected=row.document_id">{{row.document_number}}</el-button></template></el-table-column><el-table-column prop="kind" label="业务类型" width="110"/><el-table-column prop="business_date" label="业务日期" width="120"/><el-table-column label="状态" width="100"><template #default="{row}"><span class="crm-status" :data-tone="row.status==='已过账'?'success':'neutral'">{{row.status}}</span></template></el-table-column><el-table-column label="来源" min-width="160"><template #default="{row}"><router-link @click.stop v-if="row.work_order_id" :to="{name:'planning.work-orders',query:{workOrder:row.work_order_id}}">{{row.work_order_number}}</router-link><router-link @click.stop v-else-if="row.order_id" :to="{name:'sales.orders',query:{order:row.order_id}}">{{row.order_id}}</router-link><span v-else>—</span></template></el-table-column><el-table-column prop="created_by" label="制单人" width="110"/></template>
-<template v-if="resource==='ledger'"><el-table-column label="单据 / 类型" min-width="180"><template #default="{row}"><router-link @click.stop :to="{name:'inventory.movements',query:{record:row.document_id}}">{{row.document_number}}</router-link><span class="crm-secondary">{{row.kind}}{{row.reverses_id?' · 冲销流水':''}}</span></template></el-table-column><el-table-column prop="rack_name" label="货架" width="100"/><el-table-column prop="batch_code" label="批次" min-width="160"/><el-table-column label="变动数量" min-width="100" align="right"><template #default="{row}">{{Number(row.quantity)>0?'+':''}}{{format(row.quantity)}} {{row.unit}}</template></el-table-column><el-table-column label="变动后数量" min-width="110" align="right"><template #default="{row}">{{format(row.balance_after)}}</template></el-table-column><el-table-column label="实际记账时间" min-width="170"><template #default="{row}">{{time(row.created_at)}}</template></el-table-column></template>
+<DocumentWorkspace :label="page.title" :record="master" :selected="activeId" :rows="data?.items" :id-key="keys[resource]"
+  :ready="Boolean(archive || record || detail?.batch)" :loading="isArchive?loading:workspace.loading.value"
+  :error="isArchive?error:workspace.error.value" :busy="busy || attachmentBusy"
+  @select="selected=$event" @retry="isArchive?refresh():workspace.load(selected)">
+<ListWorkspace :title="page.title" :register-label="page.title" :loading="loading" :error="error"
+  :has-data="Boolean(data)" :total="data?.total" :page="data?.page" :page-size="data?.page_size"
+  :refresh="()=>refresh()" :disabled="busy||exporting||editor" :export-action="exportData"
+  :filters-active="filtersActive" :reset-filters="resetFilters" @page-change="refresh"
+  :create-label="canWrite&&(master||resource==='documents')?'新增'+(fixedKind||names[resource]):undefined" @create="edit()">
+  <template #heading-actions>
+    <span class="inventory-hint">主仓库<span v-if="isStock"> · 现存数量按物料、货架和批次统计</span></span>
+  </template>
+  <template #filters>
+    <label class="crm-filter-field crm-search-field"><span>搜索{{names[resource]||'库存'}}</span><el-input v-model="keyword" clearable :prefix-icon="Search" placeholder="名称、编号、型号或批次" :aria-label="'搜索'+page.title"/></label>
+    <label v-if="isStock" class="crm-filter-field"><span>货架</span><InventoryPicker v-model="rack" resource="racks" label="筛选货架"/></label>
+    <label v-if="resource==='items'" class="crm-filter-field"><span>产品分类</span><ProductCategorySelect v-model="productCategory" filter unclassified label="筛选物料产品分类" placeholder="全部产品及物料分类"/></label>
+  </template>
+  <template #selection><el-tabs v-if="isStock&&!legacyCategory" :model-value="category||'全部'" @update:model-value="v=>category=v==='全部'?'':v"><el-tab-pane v-for="name in ['全部','原材料','半成品','成品']" :key="name" :name="name" :label="name"/></el-tabs></template>
+<el-table :data="data?.items||[]" :row-key="keys[resource]" highlight-current-row @row-click="open">
+<template v-if="resource==='items'||isStock||resource==='batches'||resource==='ledger'">
+  <el-table-column label="物料 / 型号" min-width="210"><template #default="{row}"><strong><router-link v-if="isStock" @click.stop :to="{name:'inventory.ledger',query:{item:row.item_id,batch:row.batch_id||undefined}}" :aria-label="'查看'+row.item_name+'的库存流水'">{{row.item_name}}</router-link><el-button v-else-if="resource==='items'" link class="crm-record-link" @click.stop="open(row)">{{row.item_name}}</el-button><template v-else>{{row.item_name}}</template></strong><span class="crm-secondary">{{row.model||'—'}}<template v-if="row.item_code"> · {{row.item_code}}</template></span></template></el-table-column></template>
+<template v-if="resource==='items'">
+  <el-table-column prop="product_category_path" label="产品分类" min-width="200" show-overflow-tooltip/>
+  <el-table-column prop="category" label="库存属性" min-width="120"><template #header><ColumnFilter label="库存属性" :model-value="category" :options="['原材料','半成品','成品']" :allow-empty="false" @apply="category=$event.value"/></template></el-table-column>
+  <el-table-column prop="sourcing" label="取得方式" width="100"/>
+  <el-table-column prop="unit" label="基本单位" width="90"/>
+  <el-table-column label="批次管理" width="100"><template #default="{row}">{{row.batch_tracked?'启用':'不启用'}}</template></el-table-column>
+  <el-table-column prop="rack_name" label="默认货架" min-width="110"/></template>
+<template v-if="resource==='racks'">
+  <el-table-column label="货架名称 / 编号" min-width="230"><template #default="{row}"><el-button link class="crm-record-link" @click.stop="open(row)">{{row.rack_name}}</el-button><span class="crm-secondary">{{row.rack_code}}</span></template></el-table-column>
+  <el-table-column prop="remark" label="备注" min-width="220"/></template>
+<el-table-column v-if="resource==='items'||resource==='racks'" label="状态" min-width="100"><template #header><ColumnFilter label="状态" :model-value="active" :options="[{value:'1',label:'启用'},{value:'0',label:'停用'}]" :allow-empty="false" @apply="active=$event.value"/></template><template #default="{row}"><span class="crm-status" :data-tone="row.is_active?'success':'neutral'">{{row.is_active?'启用':'停用'}}</span></template></el-table-column>
+<template v-if="resource==='batches'">
+  <el-table-column label="系统批次号" min-width="175"><template #default="{row}"><el-button link type="primary" @click.stop="selected=row.batch_id">{{row.batch_code}}</el-button></template></el-table-column>
+  <el-table-column prop="supplier_name" label="来源单位" min-width="140"/>
+  <el-table-column prop="supplier_batch" label="供应商批号" min-width="130"/>
+  <el-table-column prop="furnace_number" label="炉号" min-width="110"/>
+  <el-table-column prop="received_date" label="收货日期" width="120"/></template>
+<template v-if="isStock">
+  <el-table-column prop="category" label="类别" width="90"/>
+  <el-table-column prop="rack_name" label="货架" min-width="100"/>
+  <el-table-column label="批次" min-width="170"><template #default="{row}"><router-link @click.stop v-if="row.batch_id" :to="{name:'inventory.trace',query:{record:row.batch_id}}">{{row.batch_code}}</router-link><span v-else>不管理批次</span></template></el-table-column>
+  <el-table-column label="现存数量" min-width="110" align="right"><template #default="{row}">{{format(row.quantity)}}</template></el-table-column>
+  <el-table-column prop="unit" label="单位" width="75"/></template>
+<template v-if="resource==='documents'">
+  <el-table-column label="单据编号" min-width="180"><template #default="{row}"><el-button link type="primary" @click.stop="selected=row.document_id">{{row.document_number}}</el-button></template></el-table-column>
+  <el-table-column prop="kind" label="业务类型" min-width="120"><template v-if="!fixedKind" #header><ColumnFilter label="业务类型" :model-value="kind" :options="['期初入库','采购入库','生产入库','其他入库','生产领料','生产退料','销售出库','其他出库','货架移位','盘点调整']" :allow-empty="false" @apply="kind=$event.value"/></template></el-table-column>
+  <el-table-column prop="business_date" label="业务日期" width="120"/>
+  <el-table-column label="状态" width="100"><template #header><ColumnFilter label="状态" :model-value="status" :options="['草稿','已过账','已冲销']" :allow-empty="false" @apply="status=$event.value"/></template><template #default="{row}"><span class="crm-status" :data-tone="row.status==='已过账'?'success':'neutral'">{{row.status}}</span></template></el-table-column>
+  <el-table-column label="来源" min-width="160"><template #default="{row}"><router-link @click.stop v-if="row.work_order_id" :to="{name:'planning.work-orders',query:{workOrder:row.work_order_id}}">{{row.work_order_number}}</router-link><router-link @click.stop v-else-if="row.order_id" :to="{name:'sales.orders',query:{order:row.order_id}}">{{row.order_id}}</router-link><span v-else>—</span></template></el-table-column>
+  <el-table-column prop="created_by" label="制单人" width="110"/></template>
+<template v-if="resource==='ledger'">
+  <el-table-column label="单据 / 类型" min-width="180"><template #default="{row}"><router-link @click.stop :to="{name:'inventory.movements',query:{record:row.document_id}}">{{row.document_number}}</router-link><span class="crm-secondary">{{row.kind}}{{row.reverses_id?' · 冲销流水':''}}</span></template></el-table-column>
+  <el-table-column prop="rack_name" label="货架" width="100"/>
+  <el-table-column prop="batch_code" label="批次" min-width="160"/>
+  <el-table-column label="变动数量" min-width="100" align="right"><template #default="{row}">{{Number(row.quantity)>0?'+':''}}{{format(row.quantity)}} {{row.unit}}</template></el-table-column>
+  <el-table-column label="变动后数量" min-width="110" align="right"><template #default="{row}">{{format(row.balance_after)}}</template></el-table-column>
+  <el-table-column label="实际记账时间" min-width="170"><template #default="{row}">{{time(row.created_at)}}</template></el-table-column></template>
 <el-table-column v-if="canWrite&&master" label="操作" width="85" fixed="right"><template #default="{row}"><el-button link type="primary" :disabled="busy" @click.stop="edit(row)">编辑</el-button></template></el-table-column>
 <el-table-column v-if="canWrite&&resource==='documents'" label="操作" width="175" fixed="right"><template #default="{row}"><template v-if="row.status==='草稿'"><el-button link type="primary" :disabled="busy" @click.stop="editDocument(row.document_id)">编辑</el-button><el-button link type="primary" :disabled="busy" @click.stop="action(row,'post')">确认</el-button><el-button link type="danger" :disabled="busy" @click.stop="action(row,'delete')">删除</el-button></template><el-button v-else-if="row.status==='已过账'" link :disabled="busy" @click.stop="action(row,'reverse')">冲销</el-button></template></el-table-column>
 <template #empty><div class="crm-empty"><h3>{{filtersActive?'没有找到匹配的记录':'还没有'+(names[resource]||'库存记录')}}</h3><p>{{filtersActive?'尝试其他关键词，或重置筛选。':isStock?'先维护物料与货架，再通过期初或入库单建立库存。':resource==='ledger'?'单据确认后，系统会在这里记录实际库存变动。':'从下方新增，开始登记真实业务资料。'}}</p></div></template>
-</el-table></RequestState><AddRecordRow :disabled="busy || exporting || editor" v-if="canWrite&&(master||resource==='documents')" :label="'新增'+(fixedKind||names[resource])" @create="edit()"/><div class="crm-register-footer"><span v-if="isStock" class="inventory-hint">不同物料和单位分别统计；点击记录查看流水。</span><el-pagination v-if="data?.total>data?.page_size" :current-page="data.page" :total="data.total" :page-size="data.page_size" layout="prev,pager,next" @current-change="refresh"/></div></section>
+</el-table>
+</ListWorkspace>
 <template #document>
-<template v-if="record">
+<template v-if="archive">
+  <header class="document-title">
+    <h2>{{archive.item_name || archive.rack_name}}</h2>
+    <span class="crm-status" :data-tone="archive.is_active?'success':'neutral'">{{archive.is_active?'启用':'停用'}}</span>
+    <span class="crm-secondary">{{archive.item_code || archive.rack_code}}</span>
+    <div class="workspace-actions">
+      <router-link v-if="archive.product_id" :to="{name:'process.products',query:{product:archive.product_id}}">产品档案 →</router-link>
+      <router-link v-if="archive.item_id" :to="{name:'inventory.ledger',query:{item:archive.item_id}}">库存流水 →</router-link>
+      <el-button v-if="canWrite" :disabled="loading||!!error" @click="edit(archive)">编辑{{names[resource]}}</el-button>
+    </div>
+  </header>
+  <section class="document-group">
+    <h3>{{names[resource]}}资料</h3>
+    <dl class="document-facts">
+      <template v-if="resource==='items'">
+        <div><dt>规格型号</dt><dd>{{archive.model||'—'}}</dd></div>
+        <div><dt>产品分类</dt><dd>{{archive.product_category_path}}</dd></div>
+        <div><dt>库存属性</dt><dd>{{archive.category}}</dd></div>
+        <div><dt>取得方式</dt><dd>{{archive.sourcing}}</dd></div>
+        <div><dt>基本单位</dt><dd>{{archive.unit}}</dd></div>
+        <div><dt>数量小数位</dt><dd>{{archive.quantity_precision}}</dd></div>
+        <div><dt>批次管理</dt><dd>{{archive.batch_tracked?'启用':'不启用'}}</dd></div>
+        <div><dt>默认货架</dt><dd>{{archive.rack_name||'—'}}</dd></div>
+      </template>
+      <div class="wide"><dt>备注</dt><dd>{{archive.remark||'—'}}</dd></div>
+    </dl>
+  </section>
+</template>
+<template v-else-if="record">
   <header class="document-title">
     <h2>{{record.kind}} · {{record.document_number}}</h2>
     <span class="crm-status" :data-tone="record.status==='已过账'?'success':'neutral'">{{record.status}}</span>

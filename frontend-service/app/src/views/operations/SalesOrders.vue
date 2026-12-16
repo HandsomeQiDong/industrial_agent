@@ -1,10 +1,9 @@
 <script setup>
+import ListWorkspace from '../../components/common/ListWorkspace.vue'
+import ColumnFilter from '../../components/common/ColumnFilter.vue'
 import DocumentWorkspace from '../../components/common/DocumentWorkspace.vue'
 import RowActions from '../../components/common/RowActions.vue'
-import AppliedFilters from '../../components/common/AppliedFilters.vue'
-import ResetFiltersButton from '../../components/common/ResetFiltersButton.vue'
 import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
-import TableToolbar from '../../components/common/TableToolbar.vue'
 import { canWrite } from '../../stores/auth.js'
 import { Search, Star, StarFilled } from '@element-plus/icons-vue'
 import { computed, ref, watch } from 'vue'
@@ -14,14 +13,12 @@ import OrderEditor from '../../components/OrderEditor.vue'
 import OrderWorkspace from '../../components/OrderWorkspace.vue'
 import { useRoute, useRouter } from 'vue-router'
 import '../../assets/styles/sales-workspace.css'
-import AddRecordRow from '../../components/common/AddRecordRow.vue'
-import RequestState from '../../components/RequestState.vue'
 import { usePageQuery } from '../../composables/usePageQuery.js'
 import { useRegister } from '../../composables/useRegister.js'
 
 const keyword = usePageQuery('keyword')
 const category = usePageQuery('category')
-const order = usePageQuery('order')
+const order = usePageQuery('order', { record:true, clear:['line','tab'] })
 const customer = usePageQuery('customer')
 const route = useRoute()
 const router = useRouter()
@@ -39,7 +36,7 @@ watch(data, result => {
   }
 })
 function selectOrder(id) {
-  router.replace({query:{...route.query,order:id || undefined,line:undefined,tab:undefined}})
+  order.value = id
 }
 function statusTone(status) {
   return { '待生产': 'neutral', '生产中': 'info', '待发运': 'warning', '已交付': 'success', '已取消': 'neutral' }[status] || 'neutral'
@@ -81,25 +78,17 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
   <div class="crm-workspace sales-orders-workspace">
   <DocumentWorkspace label="销售订单" :selected="order" :rows="data?.items" id-key="order_id"
     :ready="Boolean(current)" :busy="writing" :loading="loading" :error="error" @select="selectOrder" @retry="refresh()">
-  <header class="crm-heading">
-    <h1>销售订单</h1>
-  </header>
-  <div class="crm-layout">
-    <section class="crm-register" aria-label="订单档案">
-
-      <TableToolbar class="crm-filters" :loading="loading" :refresh="()=>refresh()">
-        <div v-if="customer" class="crm-search-field"><span>正在查看关联客户的订单</span><el-button text size="small" @click="customer = ''">显示全部客户</el-button></div>
+<ListWorkspace title="销售订单" register-label="订单档案" :loading="loading" :error="error"
+    :has-data="Boolean(data)" :total="data?.total" count-unit="条订单" :page="data?.page" :page-size="data?.page_size"
+    :refresh="()=>refresh()" :disabled="writing || editorOpen" :filters-active="filtersActive" :reset-filters="resetFilters"
+    :create-label="'新增订单'" @create="openEditor()" @page-change="refresh">
+    <template #filters>
+      <div v-if="customer" class="crm-search-field"><span>正在查看关联客户的订单</span><el-button text size="small" @click="customer = ''">显示全部客户</el-button></div>
         <div class="crm-search-field"><label for="sales-order-search">搜索订单</label>
         <el-input id="sales-order-search" v-model="keyword" :prefix-icon="Search" clearable placeholder="订单号、客户或产品" aria-label="搜索订单" /></div>
-        <div class="crm-status-field"><label for="sales-order-status">订单状态</label>
-        <el-select id="sales-order-status" v-model="category" clearable placeholder="全部状态" aria-label="订单状态">
-          <el-option v-for="item in data?.categories" :key="item" :value="item" />
-        </el-select></div>
-        <ResetFiltersButton :active="filtersActive" :action="resetFilters" />
-      <span v-if="data" class="crm-result-count" role="status">{{ keyword || category ? '筛选结果' : '共' }} <b>{{ data.total }}</b> 条订单</span>
-        </TableToolbar><AppliedFilters/>
-      <RequestState :loading="loading" :error="error" :has-data="Boolean(data)" @retry="refresh()">
-        <el-table :data="data?.items" row-key="order_id" :row-class-name="({row}) => row.order_id === order ? 'crm-row-selected' : ''"
+    </template>
+
+    <el-table :data="data?.items" row-key="order_id" :row-class-name="({row}) => row.order_id === order ? 'crm-row-selected' : ''"
           @row-click="row => selectOrder(row.order_id)">
           <el-table-column label="重点" width="64" align="center"><template #default="{row}">
             <button type="button" class="order-star" :aria-label="'重点订单 ' + row.order_id" :aria-pressed="row.is_key_order"
@@ -111,7 +100,8 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
             <span class="crm-secondary">{{ row.customer }}</span>
           </template></el-table-column>
           <el-table-column label="产品 / 规格" min-width="140"><template #default="{row}"><span>{{ row.product }}</span><span class="crm-secondary">{{ row.product_model || '—' }}</span></template></el-table-column>
-          <el-table-column label="订单状态" min-width="110"><template #default="{row}"><span class="crm-status" :data-tone="statusTone(row.status)">{{ row.status }}</span></template></el-table-column>
+          <el-table-column label="订单状态" min-width="110">
+          <template #header><ColumnFilter label="订单状态" :model-value="category" :options="data?.categories||[]" :allow-empty="false" @apply="category=$event.value"/></template><template #default="{row}"><span class="crm-status" :data-tone="statusTone(row.status)">{{ row.status }}</span></template></el-table-column>
           <el-table-column label="数量" min-width="90" align="right"><template #default="{row}">{{ row.quantity==null?row.items_count+'项产品':row.quantity+' '+row.unit }}</template></el-table-column>
           <el-table-column label="货款（元）" min-width="130" align="right"><template #default="{row}"><span class="sales-amount">{{ row.amount ?? '未定价' }}</span></template></el-table-column>
           <el-table-column prop="due_date" label="承诺交付" min-width="120" />
@@ -124,16 +114,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
             </template></el-table-column>
           <template #empty><div class="crm-empty"><h3>{{ keyword || category ? '没有找到匹配的订单' : '还没有销售订单' }}</h3><p>{{ keyword || category ? '试试其他关键词，或重置筛选条件。' : '从下方新增订单，开始维护订单资料。' }}</p></div></template>
         </el-table>
-      </RequestState>
-      <AddRecordRow :disabled="writing || editorOpen" label="新增订单" @create="openEditor()" />
-        <div class="crm-register-footer">
-      <p class="crm-table-hint">左右滑动表格，查看完整资料与操作</p>
-
-      <el-pagination v-if="data && data.total > data.page_size" layout="prev, pager, next"
-        :current-page="data.page" :page-size="data.page_size" :total="data.total" @current-change="refresh" />
-      </div>
-    </section>
-  </div>
+  </ListWorkspace>
   <template #document>
     <OrderWorkspace v-if="current" :key="current.order_id" :order="current" :disabled="loading || writing || Boolean(error)" @edit="openEditor" />
   </template>
