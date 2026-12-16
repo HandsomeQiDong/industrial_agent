@@ -51,7 +51,7 @@ async function save() {
 }
 </script>
 <template>
-  <el-dialog class="crm-editor-dialog activity-editor-dialog" :model-value="true" :title="milestone ? '更新履约节点 · '+record.stage_name : record ? '编辑跟进记录' : '新增跟进记录'"
+  <el-dialog append-to-body class="crm-editor-dialog activity-editor-dialog" :model-value="true" :title="milestone ? '更新履约节点 · '+record.stage_name : record ? '编辑跟进记录' : '新增跟进记录'"
     width="min(800px,95vw)" top="6vh" :before-close="guard.requestClose">
     <form class="activity-form" @submit.prevent="save">
       <EditorDraftNotice :guard="guard" />

@@ -32,14 +32,14 @@
 | hasData / loading / error | 是否已成功取得列表响应、请求中、错误字符串；不能用 items.length 判断 hasData，否则空列表会丢失反馈 |
 | total / countUnit | 后端真实总数、业务计数单位，默认“条记录” |
 | page / pageSize | 后端返回的当前页/页大小，超出一页时显示分页 |
-| refresh | 必填回调，用于刷新按钮与失败重试；传 `()=>refresh()`，避免把点击参数误作页码 |
+| refresh | 远程列表传入刷新与失败重试回调，本地只读数据源可省略。传 `()=>refresh()`，避免把点击参数误作页码 |
 | exportAction | 真实导出回调；没有则不传，模板不会模拟导出 |
 | disabled / exportDisabled | 操作忙碌时禁用重置/数据按钮；仅禁用导出可使用 exportDisabled |
 | filtersActive / resetFilters | 当前是否筛选、一次重置回调；没有筛选时可不传 resetFilters |
 | createLabel | 新增行文案；不传则隐藏。AddRecordRow 保留全局 canWrite 权限控制；更细权限可由页面决定是否传文案 |
 | initialRatio | 可调分栏的列表初始占比，默认 40，产品管理传 45。范围 36 至 52 |
 | detailOnly | 可调分栏只展示详情，保留原列表实例和筛选条件。页面提供返回入口 |
-| stackedDetail | 默认 false；报价等宽明细场景设为 true，详情始终位于列表下方，避免压缩到360px侧栏；不与 resizableDetail 同时启用 |
+| stackedDetail | 默认 false；只需在列表下展示补充内容时设为 true，详情始终位于列表下方，避免压缩到360px侧栏；不与 resizableDetail 同时启用 |
 | detailActive | 有详情时为 true；模板只组织布局，详情内容与业务状态由页面控制 |
 | resizableDetail | 默认 false；宽表详情可启用，复用 SplitPane，至少1180px容器宽度时左右可调，较窄时上下排列，不改变普通客户列表的布局 |
 | tableHint | 窄屏滚动提示，传空字符串可隐藏 |
@@ -86,10 +86,30 @@ BOM 启用 resizable-detail，保留原 SplitPane 的拖动、方向键/Home/End
 
 部署后人工检查：状态筛选确定/取消/重置、客户限定条件、分页、URL直达详情、空/错/加载状态、分栏拖动与键盘、AI展开适配、只读权限及全部状态操作，核对四个标签页和明细CSV。此轮仅完成静态检查，不代表上述运行验收已通过。
 
+## 单据视图与辅助抽屉
+
+`DocumentWorkspace` 的默认插槽放列表（含标题、筛选和分页），`#document` 放单据正文。编辑器留在组件外，列表隐藏时仍可打开。沿用 URL 的选择字段，切换单据只替换选择值，关闭时清除当前单据专属的行号及抽屉参数。传入本页 `rows` 和 `id-key`，仅在能定位当前记录时显示本页相邻单据。外部链接可以直接打开不在本页的单据。
+
+```vue
+<DocumentWorkspace label="产品报价" :selected="selectedId" id-key="quotation_id"
+  :rows="data?.items" :ready="Boolean(detail)" :busy="busy"
+  :loading="loading" :error="error" @select="selectedId=$event" @retry="refresh()">
+  <ListWorkspace ... />
+  <template #document>
+    <!-- 主信息、明细与汇总直接呈现 -->
+    <DocumentDrawer :open="historyOpen" title="报价历史版本" @close="historyOpen=false">
+      <!-- 历史版本读独立资源，不能重写主表筛选 -->
+    </DocumentDrawer>
+  </template>
+</DocumentWorkspace>
+```
+
+保留列表数据时，`ready` 必须检查已返回的单据 ID 与当前选择一致。切换时关闭原抽屉，忽略已取消的请求。宽表格抽屉使用 `wide`。抽屉触发的编辑窗口挂到 body，保留权限和未保存保护。采购订单通过 `orders` 接收只读数据，缺少数据源时明确提示待接入，不展示虚构记录。
+
 ## 报价列表与详情
 
-产品报价使用 ListWorkspace 的 stacked-detail，顶部仅保留搜索、重置、结果数和刷新。客户/负责人、状态、报价日期在对应表头通过 ColumnFilter 筛选；客户与日期使用缓冲值，应用后更新原 URL 条件，取消不提交。日期允许单边范围，原生日期约束保留，重置全部条件但保留详情选择。
+产品报价使用 DocumentWorkspace 包裹 ListWorkspace，顶部仅保留搜索、重置、结果数和刷新。客户/负责人、状态、报价日期在对应表头通过 ColumnFilter 筛选；客户与日期使用缓冲值，应用后更新原 URL 条件，取消不提交。日期允许单边范围，原生日期约束保留，重置全部条件但保留详情选择。
 
-详情标题直接显示单号/版本、报价状态与转单结果；客户和主题紧随标题。基本信息用紧凑网格，商务条款、修订原因、反馈与备注按需展开，原字段全部保留。操作沿用状态及权限条件，读取中/失败时禁用旧详情动作。产品表格的技术参数默认收起，展开只优先显示已有值；缺失字段可继续展开查看，0/false视为已填写，不修改档案或单据快照。切换报价重置展开状态。
+标题区展示主题、状态、操作、客户、单号、版本与含税总额。商务条款与反馈只显示已填写内容。历史版本在独立抽屉按单号精确匹配，按版本倒序排列。DocumentSpecs 对短规格直接展示，长规格及说明放入抽屉，保留数值 0 和布尔值 false，跳过空字段。所有操作沿用原有状态与权限条件。
 
 金额直接读取原未税/税额/运费/总额字段，产品明细后紧接汇总；桌面汇总使用底部 sticky、窄容器恢复普通文档流。打印使用原 printQuotation，不因屏幕收起字段而删减打印数据。部署后需人工验证长表、深浅主题、AI展开、筛选键盘焦点、客户选项加载失败、金额栏不遮挡滚动末行和六种报价状态下的原操作。

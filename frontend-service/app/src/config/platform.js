@@ -40,7 +40,7 @@ export const modules = [
   section('procurement', '采购管理', 'Van', [
     ['suppliers', '供应商管理'],
     ['requests', '采购申请'],
-    ['orders', '采购订单'],
+    ['orders', '采购订单', 'purchaseOrders'],
     ['arrivals', '到货管理']
   ]),
   section('inventory', '库存管理', 'Box', [

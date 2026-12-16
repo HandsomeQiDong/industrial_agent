@@ -19,7 +19,7 @@ defineProps({
   countUnit: { type: String, default: '条记录' },
   page: { type: Number, default: 1 },
   pageSize: { type: Number, default: 20 },
-  refresh: { type: Function, required: true },
+  refresh: Function,
   exportAction: Function,
   disabled: Boolean,
   exportDisabled: Boolean,
@@ -65,7 +65,7 @@ const WorkspaceLayout = defineComponent({
         </TableToolbar>
         <AppliedFilters :disabled="disabled"/>
         <slot name="selection" />
-        <RequestState :loading="loading" :error="error" :has-data="hasData" @retry="refresh()"><slot /></RequestState>
+        <RequestState :loading="loading" :error="error" :has-data="hasData" @retry="refresh?.()"><slot /></RequestState>
         <AddRecordRow v-if="createLabel" :label="createLabel" @create="$emit('create')" />
         <div class="crm-register-footer">
           <p v-if="tableHint" class="crm-table-hint">{{ tableHint }}</p>

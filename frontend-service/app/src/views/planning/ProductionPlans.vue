@@ -5,7 +5,7 @@ import ResetFiltersButton from '../../components/common/ResetFiltersButton.vue'
 import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
 import TableToolbar from '../../components/common/TableToolbar.vue'
 import { canWrite } from '../../stores/auth.js'
-import {computed,ref,watch,nextTick} from 'vue'
+import {computed,ref,watch} from 'vue'
 import axios from 'axios'
 import {useRoute} from 'vue-router'
 import {ElMessage,ElMessageBox} from 'element-plus'
@@ -15,22 +15,23 @@ import {usePageQuery} from '../../composables/usePageQuery.js'
 import {useResource} from '../../composables/useResource.js'
 import PageHeading from '../../components/common/PageHeading.vue'
 import AddRecordRow from '../../components/common/AddRecordRow.vue'
-import SplitPane from '../../components/common/SplitPane.vue'
+import DocumentWorkspace from '../../components/common/DocumentWorkspace.vue'
+import DocumentDrawer from '../../components/common/DocumentDrawer.vue'
 import StatusLabel from '../../components/common/StatusLabel.vue'
 import RequestState from '../../components/RequestState.vue'
 import ProductionPlanEditor from '../../components/ProductionPlanEditor.vue'
 import '../../assets/styles/sales-workspace.css'
 const route=useRoute(),progressOnly=computed(()=>route.name==='production.progress')
 const keyword=usePageQuery('keyword'),category=usePageQuery('category'),selected=usePageQuery('plan'),order=usePageQuery('order'),owner=usePageQuery('owner'),from=usePageQuery('start_from'),to=usePageQuery('start_to')
-const {data,loading,error,refresh}=useRegister('/api/production-plans',()=>({keyword:keyword.value,category:category.value,order:order.value,owner:owner.value,start_from:from.value,start_to:to.value}),selected)
-const plan=computed(()=>data.value?.selected),editor=ref(false),editing=ref(null),busy=ref(false),tab=ref('info'),panel=ref(null)
+const {data,loading,error,refresh}=useRegister('/api/production-plans',()=>({keyword:keyword.value,category:category.value,order:order.value,owner:owner.value,start_from:from.value,start_to:to.value}),selected,{retainData:true})
+const plan=computed(()=>data.value?.selected?.plan_id===selected.value?data.value.selected:null),editor=ref(false),editing=ref(null),busy=ref(false),tab=ref('info')
 const {data:ownerOptions,error:ownerError,load:loadOwners}=useResource(async(signal)=>(await axios.get('/api/production-plans/options',{signal,timeout:15000})).data.owners)
 loadOwners()
 const unavailable=computed(()=>busy.value||loading.value||Boolean(error.value)),time=x=>x?new Date(x).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}):'—'
 const {data:materials,loading:materialLoading,error:materialError,load:loadMaterials}=useResource(async(id,signal)=>(await axios.get('/api/production-plans/materials',{params:{plan_id:id},signal,timeout:15000})).data)
 watch(()=>plan.value?.version,()=>{if(plan.value?.bom_id&&tab.value==='materials')loadMaterials(plan.value.plan_id)})
 watch(tab,value=>{if(value==='materials'&&plan.value?.bom_id)loadMaterials(plan.value.plan_id)})
-watch(selected,async()=>{tab.value='info';await nextTick();panel.value?.scrollIntoView({block:'nearest'})})
+watch([selected,()=>route.name],()=>{tab.value='info'})
 function edit(row=null){editing.value=row;editor.value=true}
 async function saved(id){editor.value=false;if(selected.value===id)await refresh();else selected.value=id;ElMessage.success('生产计划草稿已保存')}
 async function act(action,label){if(unavailable.value||!plan.value)return;const record=plan.value;busy.value=true;try{
@@ -49,8 +50,12 @@ function describe(event){if(!event.before)return '创建草稿';const fields=cha
 const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,order,owner,start_from:from,start_to:to})
 </script>
 <template>
- <div class="crm-workspace"><PageHeading :title="progressOnly?'生产进度':'生产计划'"><WorkspaceCreate v-if="!progressOnly" label="新增生产计划" @create="edit()"/></PageHeading><ProductionPlanEditor v-if="editor" :plan="editing" :order-id="order" @close="editor=false" @saved="saved"/>
- <SplitPane :active="Boolean(selected)"><section class="crm-register" aria-label="生产计划列表"><TableToolbar class="crm-filters" :loading="loading" :refresh="()=>refresh()">
+ <div class="crm-workspace">
+<ProductionPlanEditor v-if="editor" :plan="editing" :order-id="order" @close="editor=false" @saved="saved"/>
+ <DocumentWorkspace :label="progressOnly?'生产进度':'生产计划'" :selected="selected" :rows="data?.items" id-key="plan_id"
+  :busy="busy" :ready="Boolean(plan)" :loading="loading" :error="error" @select="selected=$event" @retry="refresh()">
+<PageHeading :title="progressOnly?'生产进度':'生产计划'"><WorkspaceCreate v-if="!progressOnly" label="新增生产计划" @create="edit()"/></PageHeading>
+<section class="crm-register" aria-label="生产计划列表"><TableToolbar class="crm-filters" :loading="loading" :refresh="()=>refresh()">
  <div class="crm-search-field"><label for="plan-search">搜索计划</label><el-input id="plan-search" v-model="keyword" clearable :prefix-icon="Search" placeholder="计划号、订单、产品、客户或负责人"/></div>
  <div class="crm-status-field"><label for="plan-status">单据状态</label><el-select id="plan-status" v-model="category" clearable placeholder="全部状态"><el-option v-for="s in ['草稿','已确认','已取消','已关闭']" :key="s" :value="s"/></el-select></div>
  <div class="crm-status-field"><label for="plan-owner">负责人</label><el-select id="plan-owner" v-model="owner" clearable placeholder="全部负责人" aria-label="筛选计划负责人"><el-option v-for="user in ownerOptions||[]" :key="user.user_id" :value="user.user_id" :label="user.username"/></el-select></div>
@@ -67,13 +72,23 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,or
  <el-table-column label="状态 / 风险" min-width="130"><template #default="{row}"><StatusLabel :tone="row.status==='已确认'?'success':'neutral'">{{row.status}}</StatusLabel><small v-if="row.delivery_risk" class="plan-warning">完工晚于交期</small><small v-if="row.overdue" class="plan-warning">已过计划完工日</small></template></el-table-column>
  <el-table-column label="执行进度" min-width="150"><template #default="{row}">{{row.execution_status}} · {{row.completion_percent}}%<small class="crm-secondary">合格 {{row.good_quantity}} / 报废 {{row.scrap_quantity}}</small></template></el-table-column><el-table-column prop="owner_name" label="负责人" min-width="100"/><el-table-column prop="priority" label="优先级" width="85"/></el-table></RequestState>
  <AddRecordRow v-if="!progressOnly" label="新增生产计划" @create="edit()"/><div class="crm-register-footer"><el-pagination v-if="data?.total>data?.page_size" :total="data.total" :page-size="data.page_size" :current-page="data.page" layout="prev,pager,next" @current-change="refresh"/></div></section>
- <template #detail><section ref="panel" class="crm-detail" aria-label="生产计划详情"><div class="crm-detail-toolbar"><h2>{{plan?.plan_number||'计划详情'}}</h2><el-button text @click="selected=''">收起</el-button></div><template v-if="plan">
+ <template #document>
+<template v-if="plan">
+  <header class="document-title">
+    <h2>{{plan.plan_number}} · {{plan.product}}</h2>
+    <StatusLabel :tone="plan.status==='已确认'?'success':'neutral'">{{plan.status}}</StatusLabel>
+    <div class="workspace-actions">
+      <el-button @click="tab='materials'">理论用料</el-button>
+      <el-button @click="tab='history'">变更记录</el-button>
+    </div>
+  </header>
  <div v-if="!progressOnly&&canWrite" class="plan-actions"><el-button v-if="plan.status==='已关闭'" :disabled="unavailable" @click="act('reopen','重新打开')">重新打开</el-button><el-button v-if="plan.status==='草稿'" :disabled="unavailable" @click="edit(plan)">编辑草稿</el-button><el-button v-if="plan.status==='草稿'" type="primary" :disabled="unavailable" @click="act('confirm','确认')">确认计划</el-button><el-button v-if="plan.status==='已确认'" :disabled="unavailable" @click="act('revoke','撤销确认')">撤销确认</el-button><el-button v-if="['草稿','已确认'].includes(plan.status)" :disabled="unavailable" @click="act('cancel','取消')">取消计划</el-button><el-button v-if="plan.status==='已确认'" :disabled="unavailable" @click="act('close','关闭')">关闭计划</el-button><el-button v-if="plan.status==='草稿'" text type="danger" :disabled="unavailable" @click="act('delete','删除')">删除草稿</el-button></div>
  <p><router-link :to="{name:'planning.work-orders',query:{plan:plan.plan_id}}">查看 / 下达生产工单 →</router-link></p><p><router-link :to="{name:'sales.orders',query:{order:plan.order_id}}">订单 {{plan.sales_order_id||plan.order_id}} / 明细{{plan.order_line_number||1}}</router-link><span v-if="plan.bom_id"> · <router-link :to="{name:'process.bom',query:{bom:plan.bom_id}}">{{plan.bom_code}} / V{{plan.bom_revision}}</router-link></span></p>
- <el-tabs v-model="tab"><el-tab-pane name="info" label="计划资料"/><el-tab-pane name="materials" label="理论用料"/><el-tab-pane name="history" label="变更记录"/></el-tabs>
- <template v-if="tab==='info'"><dl class="sales-info-grid"><div v-for="(label,key) in {execution_status:'执行进度',good_quantity:'有效合格数量',scrap_quantity:'有效报废数量',completion_percent:'完成率（%）',pending_quantity:'未完工目标占用',work_order_count:'工单数量',status:'单据状态',customer:'订单客户',product:'产品',product_model:'规格',quantity:'计划数量',unit:'单位',start_date:'计划开工',finish_date:'计划完工',owner_name:'负责人',priority:'优先级',order_quantity:'当前订单数量',order_due_date:'当前订单交期',delay_reason:'延期风险原因',remark:'备注',created_by:'创建人',updated_by:'最近修改人'}" :key="key"><dt>{{label}}</dt><dd>{{plan[key]===''||plan[key]==null?'—':plan[key]}}</dd></div><div><dt>计划记录的订单交期</dt><dd>{{plan.order_snapshot?.due_date||'尚未确认'}}</dd></div><div><dt>最近确认时间</dt><dd>{{time(plan.confirmed_at)}}</dd></div></dl><p class="plan-note">订单已安排 {{plan.reserved_quantity}} {{plan.unit}}，剩余可安排 {{Math.max(0,plan.order_quantity-Number(plan.reserved_quantity))}} {{plan.unit}}。</p><p v-if="plan.delivery_risk" class="plan-warning">计划完工晚于当前订单交期，请核对延期原因；订单交期不会被计划修改。</p><p class="plan-note">草稿不占用订单数量；已确认和已关闭计划计入已安排数量。关闭仅结束计划管理，执行进度来自有效报工合格数量，不改写订单交付状态。</p></template>
- <template v-else-if="tab==='materials'"><p class="plan-note">按此计划数量与关联BOM版本展开，仅为理论物料需求，不扣减库存。</p><RequestState v-if="plan.bom_id" :loading="materialLoading" :error="materialError" @retry="loadMaterials(plan.plan_id)"><el-table v-if="materials" :data="materials.materials"><el-table-column prop="material_code" label="物料编码" min-width="130"/><el-table-column prop="material_name" label="名称" min-width="130"/><el-table-column prop="model" label="规格" min-width="90"/><el-table-column prop="required_quantity" label="含损耗需求" min-width="130" align="right"/><el-table-column prop="unit" label="单位" width="75"/></el-table></RequestState><p v-else>尚未关联BOM，请编辑草稿选择。</p></template>
- <el-timeline v-else><el-timeline-item v-for="(event,index) in [...plan.history].reverse().slice(0,50)" :key="index" :timestamp="time(event.at)"><strong>{{event.by}}</strong><p class="plan-change">{{describe(event)}}</p><p v-if="event.reason">原因：{{event.reason}}</p></el-timeline-item></el-timeline>
- </template><el-skeleton v-else-if="loading" :rows="4" animated/><el-alert v-else-if="error" :title="error" type="error" :closable="false"/><p v-else>计划已删除或不存在。</p></section></template></SplitPane></div>
+ <dl class="document-facts"><div v-for="(label,key) in {execution_status:'执行进度',good_quantity:'有效合格数量',scrap_quantity:'有效报废数量',completion_percent:'完成率（%）',pending_quantity:'未完工目标占用',work_order_count:'工单数量',customer:'订单客户',product_model:'规格',quantity:'计划数量',unit:'单位',start_date:'计划开工',finish_date:'计划完工',owner_name:'负责人',priority:'优先级',order_quantity:'当前订单数量',order_due_date:'当前订单交期',delay_reason:'延期风险原因',remark:'备注',created_by:'创建人',updated_by:'最近修改人'}" :key="key"><dt>{{label}}</dt><dd>{{plan[key]===''||plan[key]==null?'—':plan[key]}}</dd></div><div><dt>计划记录的订单交期</dt><dd>{{plan.order_snapshot?.due_date||'尚未确认'}}</dd></div><div><dt>最近确认时间</dt><dd>{{time(plan.confirmed_at)}}</dd></div></dl><p class="plan-note">订单已安排 {{plan.reserved_quantity}} {{plan.unit}}，剩余可安排 {{Math.max(0,plan.order_quantity-Number(plan.reserved_quantity))}} {{plan.unit}}。</p><p v-if="plan.delivery_risk" class="plan-warning">计划完工晚于当前订单交期，请核对延期原因；订单交期不会被计划修改。</p><p class="plan-note">草稿不占用订单数量；已确认和已关闭计划计入已安排数量。关闭仅结束计划管理，执行进度来自有效报工合格数量，不改写订单交付状态。</p>
+ <DocumentDrawer :open="tab!=='info'" :wide="tab==='materials'" :title="(tab==='materials'?'理论用料':'变更记录')+' · '+plan.plan_number" @close="tab='info'">
+ <template v-if="tab==='materials'"><p class="plan-note">按此计划数量与关联BOM版本展开，仅为理论物料需求，不扣减库存。</p><RequestState v-if="plan.bom_id" :loading="materialLoading" :error="materialError" @retry="loadMaterials(plan.plan_id)"><el-table v-if="materials" :data="materials.materials"><el-table-column prop="material_code" label="物料编码" min-width="130"/><el-table-column prop="material_name" label="名称" min-width="130"/><el-table-column prop="model" label="规格" min-width="90"/><el-table-column prop="required_quantity" label="含损耗需求" min-width="130" align="right"/><el-table-column prop="unit" label="单位" width="75"/></el-table></RequestState><p v-else>尚未关联BOM，请编辑草稿选择。</p></template>
+ <el-timeline v-else-if="tab==='history'"><el-timeline-item v-for="(event,index) in [...plan.history].reverse().slice(0,50)" :key="index" :timestamp="time(event.at)"><strong>{{event.by}}</strong><p class="plan-change">{{describe(event)}}</p><p v-if="event.reason">原因：{{event.reason}}</p></el-timeline-item></el-timeline>
+ </DocumentDrawer>
+</template></template></DocumentWorkspace></div>
 </template>
 <style scoped>.plan-date{font-size:12px;color:var(--muted);display:grid;gap:8px}.plan-date input{min-height:40px;max-width:160px;font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--edge);padding:8px;border-radius:6px}.plan-actions{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}.plan-actions .el-button+.el-button{margin-left:0}.plan-note{color:var(--muted);font-size:13px;line-height:1.8;margin:12px 0}.plan-warning{display:block;color:var(--warning);font-size:12px}.plan-change{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}.sales-info-grid dd{overflow-wrap:anywhere}</style>

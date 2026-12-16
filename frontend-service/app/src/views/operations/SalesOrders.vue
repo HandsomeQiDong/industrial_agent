@@ -1,4 +1,5 @@
 <script setup>
+import DocumentWorkspace from '../../components/common/DocumentWorkspace.vue'
 import RowActions from '../../components/common/RowActions.vue'
 import AppliedFilters from '../../components/common/AppliedFilters.vue'
 import WorkspaceCreate from '../../components/common/WorkspaceCreate.vue'
@@ -7,7 +8,7 @@ import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
 import TableToolbar from '../../components/common/TableToolbar.vue'
 import { canWrite } from '../../stores/auth.js'
 import { Search, Star, StarFilled } from '@element-plus/icons-vue'
-import { nextTick, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import axios from 'axios'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import OrderEditor from '../../components/OrderEditor.vue'
@@ -26,21 +27,21 @@ const customer = usePageQuery('customer')
 const route = useRoute()
 const router = useRouter()
 const { data, loading, error, refresh } = useRegister('/api/sales-orders',
-  () => ({ keyword: keyword.value, category: category.value, customer: customer.value }), order)
+  () => ({ keyword: keyword.value, category: category.value, customer: customer.value }), order, {retainData:true})
 const editorOpen = ref(false)
 const editing = ref(null)
 const writing = ref(false)
-const detailPanel = ref(null)
-let revealedOrder = ''
-watch([order, () => data.value?.selected], async ([id, selected]) => {
-  if (!id) { revealedOrder = ''; return }
-  if (!selected || revealedOrder === id) return
-  if(selected.order_id!==id){router.replace({query:{...route.query,order:selected.order_id,line:id}});return}
-  await nextTick()
-  if (order.value !== id) return
-  detailPanel.value?.scrollIntoView({ block: 'start' })
-  revealedOrder = id
-}, { immediate: true })
+const current = computed(() => data.value?.selected?.order_id === order.value ? data.value.selected : null)
+// 历史链接可能使用订单明细 ID，等本次查询完成后再定位所属订单。
+watch(data, result => {
+  const selected = result?.selected
+  if (order.value && selected && selected.order_id !== order.value) {
+    router.replace({query:{...route.query,order:selected.order_id,line:order.value}})
+  }
+})
+function selectOrder(id) {
+  router.replace({query:{...route.query,order:id || undefined,line:undefined,tab:undefined}})
+}
 function statusTone(status) {
   return { '待生产': 'neutral', '生产中': 'info', '待发运': 'warning', '已交付': 'success', '已取消': 'neutral' }[status] || 'neutral'
 }
@@ -51,8 +52,8 @@ async function openEditor(row = null) {
 }
 function saved(id) {
   editorOpen.value = false
-  if(id)order.value=id
-  refresh(editing.value ? data.value?.page : 1)
+  if (id && id !== order.value) selectOrder(id)
+  else refresh()
   ElMessage.success(id ? '订单已保存：' + id : '订单已保存')
 }
 async function changeOrder(row, remove = false) {
@@ -79,10 +80,11 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
 </script>
 <template>
   <div class="crm-workspace sales-orders-workspace">
+  <DocumentWorkspace label="销售订单" :selected="order" :rows="data?.items" id-key="order_id"
+    :ready="Boolean(current)" :busy="writing" :loading="loading" :error="error" @select="selectOrder" @retry="refresh()">
   <header class="crm-heading">
     <h1>销售订单</h1><WorkspaceCreate  label="新增订单" @create="openEditor()"/>
   </header>
-  <OrderEditor v-if="editorOpen" :order="editing" @close="editorOpen = false" @saved="saved" />
   <div class="crm-layout">
     <section class="crm-register" aria-label="订单档案">
 
@@ -99,14 +101,14 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
         </TableToolbar><AppliedFilters/>
       <RequestState :loading="loading" :error="error" :has-data="Boolean(data)" @retry="refresh()">
         <el-table :data="data?.items" row-key="order_id" :row-class-name="({row}) => row.order_id === order ? 'crm-row-selected' : ''"
-          @row-click="row => order = row.order_id">
+          @row-click="row => selectOrder(row.order_id)">
           <el-table-column label="重点" width="64" align="center"><template #default="{row}">
             <button type="button" class="order-star" :aria-label="'重点订单 ' + row.order_id" :aria-pressed="row.is_key_order"
               :disabled="writing||!canWrite" :title="row.is_key_order ? '取消重点订单' : '设为重点订单'"
               @click.stop="changeOrder(row)"><el-icon aria-hidden="true"><component :is="row.is_key_order ? StarFilled : Star" /></el-icon></button>
           </template></el-table-column>
           <el-table-column label="订单号 / 客户" min-width="210"><template #default="{row}">
-            <el-button class="crm-record-link" link type="primary" @click.stop="order = row.order_id">{{ row.order_id }}</el-button>
+            <el-button class="crm-record-link" link type="primary" @click.stop="selectOrder(row.order_id)">{{ row.order_id }}</el-button>
             <span class="crm-secondary">{{ row.customer }}</span>
           </template></el-table-column>
           <el-table-column label="产品 / 规格" min-width="140"><template #default="{row}"><span>{{ row.product }}</span><span class="crm-secondary">{{ row.product_model || '—' }}</span></template></el-table-column>
@@ -132,16 +134,12 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
         :current-page="data.page" :page-size="data.page_size" :total="data.total" @current-change="refresh" />
       </div>
     </section>
-    <section v-if="order" ref="detailPanel" class="crm-detail sales-detail" aria-label="订单详情">
-      <div class="crm-detail-toolbar"><h2>订单详情</h2><el-button text @click="order = ''">收起</el-button></div>
-      <template v-if="data?.selected">
-        <OrderWorkspace :key="data.selected.order_id" :order="data.selected" @edit="openEditor" />
-      </template>
-      <el-skeleton v-else-if="loading" :rows="3" animated aria-label="正在读取订单详情" />
-      <el-alert v-else-if="error" :title="error" type="error" :closable="false" />
-      <el-empty v-else-if="data" description="未找到该订单" />
-    </section>
   </div>
+  <template #document>
+    <OrderWorkspace v-if="current" :key="current.order_id" :order="current" :disabled="loading || writing || Boolean(error)" @edit="openEditor" />
+  </template>
+  </DocumentWorkspace>
+  <OrderEditor v-if="editorOpen" :order="editing" @close="editorOpen = false" @saved="saved" />
   </div>
 </template>
 <style scoped>

@@ -7,6 +7,7 @@ const views = {
   dashboard: () => import('../views/dashboard/DashboardView.vue'),
   screen: () => import('../views/dashboard/FactoryScreen.vue'),
   records: () => import('../views/operations/RegisterView.vue'),
+  purchaseOrders: () => import('../views/procurement/PurchaseOrders.vue'),
   salesOrders: () => import('../views/operations/SalesOrders.vue'),
   customers: () => import('../views/operations/CustomerManagement.vue'),
   quotations: () => import('../views/operations/Quotations.vue'),

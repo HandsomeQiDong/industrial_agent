@@ -1,10 +1,15 @@
 <script setup>
 import ListWorkspace from '../../components/common/ListWorkspace.vue'
-import QuotationTechnicalDetails from '../../components/QuotationTechnicalDetails.vue'
+import DocumentWorkspace from '../../components/common/DocumentWorkspace.vue'
+import DocumentDrawer from '../../components/common/DocumentDrawer.vue'
+import DocumentSpecs from '../../components/common/DocumentSpecs.vue'
+import RequestState from '../../components/RequestState.vue'
+import { useResource } from '../../composables/useResource.js'
+import { present, quotationVersions } from '../../utils/documentDetails.js'
 import ColumnFilter from '../../components/common/ColumnFilter.vue'
 import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
 import { canWrite } from '../../stores/auth.js'
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { Search } from '@element-plus/icons-vue'
 import axios from 'axios'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -26,20 +31,18 @@ const selectedId = usePageQuery('quote')
 const {data,loading,error,refresh} = useRegister('/api/quotations',
   () => ({keyword:keyword.value,category:category.value,customer:customer.value,owner:owner.value,
     date_from:dateFrom.value,date_to:dateTo.value}),selectedId,{retainData:true})
-const detail = computed(() => data.value?.selected)
+const detail = computed(() => data.value?.selected?.quotation_id === selectedId.value ? data.value.selected : null)
+const terms = computed(() => Object.entries({
+  付款条件:detail.value?.payment_terms, 交货地点:detail.value?.delivery_address, 修订原因:detail.value?.revision_reason,
+  客户反馈:detail.value?.feedback, 备注:detail.value?.remark
+}).filter(([,value]) => present(value)))
 const editorOpen = ref(false)
 const editing = ref(null)
 const busy = ref(false)
-const detailPanel = ref(null)
-let revealedQuote = ''
-watch([selectedId, () => data.value?.selected], async ([id, selected]) => {
-  if (!id) { revealedQuote = ''; return }
-  if (selected?.quotation_id !== id || revealedQuote === id) return
-  await nextTick()
-  if (selectedId.value !== id) return
-  detailPanel.value?.scrollIntoView({ block: 'start' })
-  revealedQuote = id
-}, { immediate: true })
+const historyOpen = ref(false)
+const versions = useResource((number, signal) => quotationVersions(number, async page =>
+  (await axios.get('/api/quotations',{params:{keyword:number,page}, signal, timeout:15000})).data, signal))
+watch(selectedId, () => { historyOpen.value = false })
 function statusTone(status) {
   return { '草稿': 'neutral', '已报价': 'info', '已接受': 'success', '已拒绝': 'warning', '已作废': 'neutral', '已修订': 'neutral' }[status] || 'neutral'
 }
@@ -132,17 +135,20 @@ async function removeDraft() {
 }
 function print() { try{printQuotation(detail.value)}catch(cause){ElMessage.error(cause.message)} }
 function showHistory() {
-  router.replace({query:{quote:selectedId.value,keyword:detail.value.quotation_number}})
+  historyOpen.value = true
+  versions.load(detail.value.quotation_number)
 }
 const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,customer,owner,date_from:dateFrom,date_to:dateTo})
 </script>
 <template>
+  <QuotationEditor v-if="editorOpen" :quote="editing" @close="editorOpen=false" @saved="saved" />
+  <DocumentWorkspace label="产品报价" :selected="selectedId" :rows="data?.items" id-key="quotation_id"
+    :busy="busy" :ready="Boolean(detail)" :loading="loading" :error="error" @select="selectedId=$event" @retry="refresh()">
   <ListWorkspace title="产品报价" register-label="报价档案" :loading="loading" :error="error"
     :has-data="Boolean(data)" :total="data?.total" count-unit="条报价版本" :page="data?.page" :page-size="data?.page_size"
     :refresh="()=>refresh()" :disabled="busy" :filters-active="filtersActive" :reset-filters="resetFilters"
-    create-label="新建报价" :detail-active="Boolean(selectedId)" stacked-detail table-hint="左右滑动表格，查看完整报价资料"
+    create-label="新建报价" table-hint="左右滑动表格，查看完整报价资料"
     @create="edit()" @page-change="refresh">
-    <template #dialogs><QuotationEditor v-if="editorOpen" :quote="editing" @close="editorOpen=false" @saved="saved" /></template>
     <template #filters>
       <div class="crm-search-field"><label for="quote-search">搜索报价</label><el-input id="quote-search" v-model="keyword" :prefix-icon="Search" clearable placeholder="单号、客户或主题" aria-label="搜索报价" /></div>
     </template>
@@ -181,43 +187,41 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
         <el-table-column prop="valid_until" label="有效期至" min-width="120" />
         <template #empty><div class="crm-empty"><h3>{{ keyword||category||customer||owner||dateFrom||dateTo ? '没有找到匹配的报价' : '还没有产品报价' }}</h3><p>{{ keyword||category||customer||owner||dateFrom||dateTo ? '试试其他关键词，或重置筛选条件。' : canWrite?'从下方新建报价，开始维护报价与产品明细。':'请联系具有报价维护权限的人员新建报价。' }}</p></div></template>
       </el-table>
-    <template #detail>
-  <section v-if="selectedId" ref="detailPanel" class="crm-detail sales-detail quotation-detail" aria-label="报价详情">
-    <div class="crm-detail-toolbar quote-detail-heading">
-      <h2>{{detail ? detail.quotation_number+' / V'+detail.revision : '报价详情'}}</h2>
-      <span v-if="detail" class="crm-status" :data-tone="statusTone(detail.status)">{{detail.status}}</span>
-      <span v-if="detail?.converted_at" class="crm-secondary">已转单</span>
-      <el-button text @click="selectedId=''">收起</el-button>
-    </div>
+  </ListWorkspace>
+  <template #document>
     <template v-if="detail">
-      <p class="quote-context">{{quotationCustomer(detail).customer_name}} · {{detail.title}}</p>
-      <div class="quote-actions" role="group" aria-label="报价操作">
+      <header class="document-title">
+        <h2>{{detail.title || '产品报价单'}}</h2>
+        <span class="crm-status" :data-tone="statusTone(detail.status)">{{detail.status}}</span>
+        <span v-if="detail.converted_at" class="muted">已转单</span>
+        <span v-if="detail.expired && ['草稿','已报价'].includes(detail.status)" class="sales-warning">已过期</span>
+        <div class="workspace-actions" role="group" aria-label="报价操作">
         <el-button v-if="canWrite&&detail.status==='草稿'" :disabled="busy || loading || Boolean(error)" @click="edit(detail)">编辑草稿</el-button>
-        <el-button v-for="[action,label] in permittedActions" :key="action" :disabled="busy || loading || Boolean(error)" @click="act(action,label)">{{label}}</el-button>
+        <el-button v-for="([action,label],index) in permittedActions" :type="index===0?'primary':undefined" :key="action" :disabled="busy || loading || Boolean(error)" @click="act(action,label)">{{label}}</el-button>
         <el-button :disabled="loading || Boolean(error)" @click="print">打印 / 保存 PDF</el-button>
         <el-button v-if="canWrite&&detail.status==='草稿'" type="danger" text :disabled="busy || loading || Boolean(error)" @click="removeDraft">删除草稿</el-button>
         <el-button text :disabled="loading || Boolean(error)" @click="showHistory">查看历史版本</el-button>
+        </div>
+      </header>
+      <div class="quote-context">
+        <div><strong>{{quotationCustomer(detail).customer_name}}</strong>
+          <span>{{detail.quotation_number}} / V{{detail.revision}}</span>
+        </div>
+        <div>含税总额（{{detail.currency || 'CNY'}}）<strong class="quote-amount">{{detail.grand_total}}</strong></div>
       </div>
-      <dl class="quote-facts">
+      <dl class="document-facts">
         <div><dt>报价企业</dt><dd>{{detail.seller_name}}</dd></div>
-        <div><dt>联系人</dt><dd>{{quotationCustomer(detail).contact_name || '—'}} / {{quotationCustomer(detail).phone || '—'}}</dd></div>
+        <div><dt>联系人 / 电话</dt><dd>{{[quotationCustomer(detail).contact_name,quotationCustomer(detail).phone].filter(Boolean).join(' / ') || '—'}}</dd></div>
         <div><dt>报价日期</dt><dd>{{detail.quote_date}}</dd></div>
         <div><dt>有效期至</dt><dd>{{detail.valid_until}}</dd></div>
         <div><dt>计划交付</dt><dd>{{detail.delivery_date}}</dd></div>
         <div><dt>销售负责人</dt><dd>{{detail.owner_name || '未分配'}}</dd></div>
       </dl>
-      <details :key="detail.quotation_id" class="quote-commercial"><summary>商务条款与反馈</summary>
-        <dl class="quote-facts">
-          <div><dt>付款条件</dt><dd>{{detail.payment_terms || '—'}}</dd></div>
-          <div><dt>交货地点</dt><dd>{{detail.delivery_address || '—'}}</dd></div>
-          <div><dt>修订原因</dt><dd>{{detail.revision_reason || '—'}}</dd></div>
-          <div><dt>客户反馈</dt><dd>{{detail.feedback || '—'}}</dd></div>
-          <div><dt>备注</dt><dd>{{detail.remark || '—'}}</dd></div>
-        </dl>
-      </details>
-      <el-table :key="detail.quotation_id" :data="detail.items" :default-expand-all="false" class="quote-items">
-        <el-table-column type="expand" width="44"><template #default="{row}"><QuotationTechnicalDetails :item="row" /></template></el-table-column>
-        <el-table-column label="产品" min-width="140"><template #default="{row}"><router-link v-if="row.product_id" :to="{name:'process.products',query:{product:row.product_id}}">{{row.product}}</router-link><span v-else>{{row.product}}<small class="crm-secondary">未关联产品档案</small></span></template></el-table-column><el-table-column prop="product_model" label="型号" />
+      <h3 class="quote-section">产品明细 · {{detail.items?.length || 0}} 项</h3>
+      <el-table :key="detail.quotation_id" :data="detail.items || []" class="quote-items">
+        <el-table-column label="产品" min-width="140"><template #default="{row}"><router-link v-if="row.product_id" :to="{name:'process.products',query:{product:row.product_id}}">{{row.product}}</router-link><span v-else>{{row.product}}<small class="crm-secondary">未关联产品档案</small></span></template></el-table-column><el-table-column label="型号 / 技术规格" min-width="190"><template #default="{row}">
+          {{row.product_model || '—'}}<div><DocumentSpecs :item="row" /></div>
+        </template></el-table-column>
         <el-table-column label="数量" align="right"><template #default="{row}">{{row.quantity}} {{row.unit}}</template></el-table-column>
         <el-table-column prop="unit_price" label="未税单价" align="right" min-width="110" />
         <el-table-column prop="discount_percent" label="折扣 %" align="right" />
@@ -231,13 +235,28 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
       <p v-if="detail.currency && detail.currency!=='CNY'" class="sales-remark">报价币种：{{detail.currency}}，不自动换汇；销售订单当前仅支持人民币，外币报价暂不可转单。</p>
       <dl class="sales-totals quote-totals" aria-label="报价金额汇总"><div><dt>未税金额</dt><dd>{{detail.net_total}}</dd></div><div><dt>税额</dt><dd>{{detail.tax_total}}</dd></div><div><dt>运费（含税）</dt><dd>{{detail.shipping_fee}}</dd></div><div class="sales-total-final"><dt>含税总额（{{detail.currency || 'CNY'}}）</dt><dd>{{detail.grand_total}}</dd></div></dl>
 
+      <template v-if="terms.length">
+        <h3 class="quote-section">商务条款与反馈</h3>
+        <dl class="document-facts"><div v-for="[key,value] in terms" :key="key"><dt>{{key}}</dt><dd>{{value}}</dd></div></dl>
+      </template>
+      <DocumentDrawer :open="historyOpen" title="报价历史版本" @close="historyOpen=false">
+        <p class="muted">{{detail.quotation_number}}</p>
+        <RequestState :loading="versions.loading.value" :error="versions.error.value" @retry="showHistory">
+          <div v-for="version in versions.data.value" :key="version.quotation_id" class="version-row">
+            <div>
+              <strong>V{{version.revision}} · {{version.status}}</strong>
+              <span>{{version.quote_date}} · {{version.grand_total}} {{version.currency || 'CNY'}}</span>
+              <span v-if="version.revision_reason">{{version.revision_reason}}</span>
+            </div>
+            <span v-if="version.quotation_id===selectedId" class="muted">当前查看</span>
+            <el-button v-else link type="primary" @click="selectedId=version.quotation_id">查看此版本</el-button>
+          </div>
+          <el-empty v-if="!versions.data.value?.length" description="没有找到报价版本" />
+        </RequestState>
+      </DocumentDrawer>
     </template>
-    <el-skeleton v-else-if="loading" :rows="3" animated aria-label="正在读取报价详情" />
-    <el-alert v-else-if="error" :title="error" type="error" :closable="false" role="alert"><el-button size="small" @click="refresh()">重新加载</el-button></el-alert>
-    <el-empty v-else-if="data" description="未找到该报价" />
-  </section>
-    </template>
-  </ListWorkspace>
+  </template>
+  </DocumentWorkspace>
 </template>
 <style scoped>
 .quote-party-filters { display:inline-flex; align-items:center; gap:4px; }
@@ -246,21 +265,13 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
 .column-filter-field input { box-sizing:border-box; width:100%; min-height:var(--control-height); padding:5px 8px; border:1px solid var(--edge); border-radius:var(--radius-control); background:var(--surface); color:var(--text); font:inherit; }
 .column-filter-field input:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 
-.quote-actions {display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;}
-.quote-actions .el-button {margin-left:0;}
-
-
-.quotation-detail { container-type:inline-size; }
-.quote-detail-heading { justify-content:flex-start; flex-wrap:wrap; gap:var(--s2); margin-bottom:var(--s1); }
-.quote-detail-heading h2 { overflow-wrap:anywhere; }
-.quote-detail-heading .el-button { margin-left:auto; }
-.quote-context { margin:0 0 var(--s3); color:var(--muted); overflow-wrap:anywhere; }
-.quote-facts { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr)); gap:var(--s2) var(--s5); margin:var(--s3) 0; }
-.quote-facts > div { display:grid; grid-template-columns:84px minmax(0,1fr); gap:var(--s2); align-items:baseline; }
-.quote-facts dt { color:var(--muted); }
-.quote-facts dd { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
-.quote-commercial { margin-bottom:var(--s3); }
-.quote-commercial summary { width:fit-content; padding-block:var(--s1); color:var(--muted); cursor:pointer; }
+.quote-context, .version-row { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; border-bottom:1px solid var(--edge); padding-block:var(--s3); color:var(--muted); }
+.quote-context { padding-top:0; }
+.quote-context > div { display:flex; gap:var(--s3); flex-wrap:wrap; align-items:baseline; overflow-wrap:anywhere; }
+.quote-context strong, .version-row strong { color:var(--text); }
+.quote-context .quote-amount { font-size:20px; color:var(--accent); font-variant-numeric:tabular-nums; }
+.version-row > div { display:grid; gap:var(--s1); overflow-wrap:anywhere; }
+.quote-section { font-size:14px; margin:var(--s5) 0 var(--s2); }
 .quote-totals { position:sticky; bottom:0; z-index:2; background:var(--surface); margin-top:0; padding-block:var(--s3); gap:var(--s3) var(--s6); }
 @container (max-width:700px) { .quote-totals { position:static; } }
 </style>

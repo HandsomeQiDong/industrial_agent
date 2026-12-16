@@ -50,7 +50,7 @@ async function save(){if(busy.value||!ready.value)return;busy.value=true;error.v
  const {data}=await axios[props.order?'put':'post']('/api/sales-orders',body);guard.markSaved();emit('saved',data.order_id)
 }catch(cause){error.value=cause.response?.data?.error||'订单保存失败，输入已保留，请重试'}finally{busy.value=false}}
 </script>
-<template><el-dialog v-if="numbering.ready.value" class="crm-editor-dialog business-document order-document-dialog" :class="{'source-document':source||legacy}" data-density="compact" :model-value="true" :title="order?'编辑销售订单':'新增销售订单'" width="min(1440px,96vw)" top="3vh" :before-close="guard.requestClose">
+<template><el-dialog append-to-body v-if="numbering.ready.value" class="crm-editor-dialog business-document order-document-dialog" :class="{'source-document':source||legacy}" data-density="compact" :model-value="true" :title="order?'编辑销售订单':'新增销售订单'" width="min(1440px,96vw)" top="3vh" :before-close="guard.requestClose">
 <template #header="{titleId}"><DocumentHeader :title-id="titleId" :title="order?'编辑销售订单':'新增销售订单'" :identity="'订单编号：'+(order?.order_id||numbering.number.value)"/></template>
 <form @submit.prevent="save"><EditorDraftNotice :guard="guard"/><div class="order-editor-scroll"><fieldset :disabled="busy"><legend>基础信息</legend>
 <label><span>客户档案 <span class="required-mark">*</span></span><CustomerPicker v-model="form.customer_id" :snapshot="order?.customer_snapshot" :disabled="busy||source"/></label>
