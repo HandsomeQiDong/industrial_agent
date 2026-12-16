@@ -1,6 +1,5 @@
 <script setup>
 import { defineComponent, h, ref } from 'vue'
-import WorkspaceCreate from './WorkspaceCreate.vue'
 import AppliedFilters from './AppliedFilters.vue'
 import TableToolbar from './TableToolbar.vue'
 import ResetFiltersButton from './ResetFiltersButton.vue'
@@ -51,14 +50,14 @@ const WorkspaceLayout = defineComponent({
 
 <template>
   <div class="crm-workspace list-workspace">
-    <header class="crm-heading"><h1>{{ title }}</h1><div class="workspace-actions">
+    <header class="crm-heading"><h1>{{ title }}</h1><div v-if="$slots['heading-actions']" class="workspace-actions">
       <slot name="heading-actions" />
-      <WorkspaceCreate v-if="createLabel && !detailOnly" :disabled="disabled" :label="createLabel" @create="$emit('create')"/>
     </div></header>
     <slot name="dialogs" />
     <WorkspaceLayout :active="detailActive" :resizable="resizableDetail" :stacked="stackedDetail" :initial-ratio="initialRatio" :detail-only="detailOnly">
       <section ref="registerElement" class="crm-register" :aria-label="registerLabel">
         <TableToolbar class="crm-filters" :loading="loading" :refresh="refresh" :export-action="exportAction" :disabled="disabled" :export-disabled="exportDisabled">
+          <template v-if="$slots['toolbar-actions']" #actions><slot name="toolbar-actions" /></template>
           <slot name="filters" />
           <ResetFiltersButton v-if="resetFilters" :active="filtersActive" :action="resetFilters" :disabled="disabled" />
           <span v-if="hasData" class="crm-result-count" role="status">{{ filtersActive ? '筛选结果' : '共' }} <b>{{ total }}</b> {{ countUnit }}</span>
@@ -66,7 +65,7 @@ const WorkspaceLayout = defineComponent({
         <AppliedFilters :disabled="disabled"/>
         <slot name="selection" />
         <RequestState :loading="loading" :error="error" :has-data="hasData" @retry="refresh?.()"><slot /></RequestState>
-        <AddRecordRow v-if="createLabel" :label="createLabel" @create="$emit('create')" />
+        <AddRecordRow v-if="createLabel" :disabled="disabled" :label="createLabel" @create="$emit('create')" />
         <div class="crm-register-footer">
           <p v-if="tableHint" class="crm-table-hint">{{ tableHint }}</p>
           <el-pagination v-if="hasData && pageSize > 0 && total > pageSize" layout="prev, pager, next"

@@ -2,7 +2,6 @@
 import DocumentWorkspace from '../../components/common/DocumentWorkspace.vue'
 import RowActions from '../../components/common/RowActions.vue'
 import AppliedFilters from '../../components/common/AppliedFilters.vue'
-import WorkspaceCreate from '../../components/common/WorkspaceCreate.vue'
 import ResetFiltersButton from '../../components/common/ResetFiltersButton.vue'
 import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
 import TableToolbar from '../../components/common/TableToolbar.vue'
@@ -83,7 +82,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
   <DocumentWorkspace label="销售订单" :selected="order" :rows="data?.items" id-key="order_id"
     :ready="Boolean(current)" :busy="writing" :loading="loading" :error="error" @select="selectOrder" @retry="refresh()">
   <header class="crm-heading">
-    <h1>销售订单</h1><WorkspaceCreate  label="新增订单" @create="openEditor()"/>
+    <h1>销售订单</h1>
   </header>
   <div class="crm-layout">
     <section class="crm-register" aria-label="订单档案">
@@ -126,7 +125,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
           <template #empty><div class="crm-empty"><h3>{{ keyword || category ? '没有找到匹配的订单' : '还没有销售订单' }}</h3><p>{{ keyword || category ? '试试其他关键词，或重置筛选条件。' : '从下方新增订单，开始维护订单资料。' }}</p></div></template>
         </el-table>
       </RequestState>
-      <AddRecordRow label="新增订单" @create="openEditor()" />
+      <AddRecordRow :disabled="writing || editorOpen" label="新增订单" @create="openEditor()" />
         <div class="crm-register-footer">
       <p class="crm-table-hint">左右滑动表格，查看完整资料与操作</p>
 

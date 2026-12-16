@@ -154,8 +154,10 @@ const time=value=>value?new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/S
   :filters-active="filtersActive" :reset-filters="resetFilters" create-label="新增产品" resizable-detail :initial-ratio="45" :detail-only="only" :detail-active="Boolean(selectedId)"
   @create="edit()" @page-change="refresh">
 <template #heading-actions>
+  <router-link v-if="isAdmin && !only" :to="{name:'system.product-categories'}">分类与参数模板</router-link>
+</template>
+<template #toolbar-actions>
   <template v-if="!only">
-    <router-link v-if="isAdmin" :to="{name:'system.product-categories'}">分类与参数模板</router-link>
     <el-popover v-if="!selectedId" trigger="click" width="210" placement="bottom-end">
       <template #reference><el-button :icon="Setting" text>显示列</el-button></template>
       <el-checkbox-group v-model="columns" class="column-choices">
@@ -163,7 +165,7 @@ const time=value=>value?new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/S
       </el-checkbox-group>
       <el-button text type="primary" @click="columns=[...defaults]">恢复默认列</el-button>
     </el-popover>
-    <el-button v-if="canWrite" :disabled="busy" @click="startBatch('import')">批量导入</el-button>
+    <el-button v-if="canWrite" :disabled="busy || exporting" @click="startBatch('import')">批量导入</el-button>
   </template>
 </template>
 <template #dialogs>

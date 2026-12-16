@@ -2,7 +2,6 @@
 import DocumentWorkspace from '../../components/common/DocumentWorkspace.vue'
 import DocumentDrawer from '../../components/common/DocumentDrawer.vue'
 import AppliedFilters from '../../components/common/AppliedFilters.vue'
-import WorkspaceCreate from '../../components/common/WorkspaceCreate.vue'
 import {computed,ref,watch,onBeforeUnmount} from 'vue'
 import {useRouter} from 'vue-router'
 import axios from 'axios'
@@ -75,7 +74,6 @@ onBeforeUnmount(()=>exportRequest?.abort())
 <header class="crm-heading">
   <h1>{{page.title}}</h1>
   <span class="inventory-hint">主仓库<span v-if="isStock"> · 现存数量按物料、货架和批次统计</span></span>
-  <div class="workspace-actions"><WorkspaceCreate v-if="master||resource==='documents'" :disabled="busy||exporting" :label="'新增'+(fixedKind||names[resource])" @create="edit()"/></div>
 </header>
 <el-tabs v-if="isStock&&!legacyCategory" :model-value="category||'全部'" @update:model-value="v=>category=v==='全部'?'':v"><el-tab-pane v-for="name in ['全部','原材料','半成品','成品']" :key="name" :name="name" :label="name"/></el-tabs>
 <section class="crm-register" :aria-label="page.title"><TableToolbar class="crm-filters inventory-filters" :refresh="refresh" :loading="loading" :disabled="busy||exporting" :export-action="exportData"><label class="crm-filter-field crm-search-field"><span>搜索{{names[resource]||'库存'}}</span><el-input v-model="keyword" clearable :prefix-icon="Search" placeholder="名称、编号、型号或批次" :aria-label="'搜索'+page.title"/></label>
@@ -98,7 +96,7 @@ onBeforeUnmount(()=>exportRequest?.abort())
 <el-table-column v-if="canWrite&&master" label="操作" width="85" fixed="right"><template #default="{row}"><el-button link type="primary" :disabled="busy" @click.stop="edit(row)">编辑</el-button></template></el-table-column>
 <el-table-column v-if="canWrite&&resource==='documents'" label="操作" width="175" fixed="right"><template #default="{row}"><template v-if="row.status==='草稿'"><el-button link type="primary" :disabled="busy" @click.stop="editDocument(row.document_id)">编辑</el-button><el-button link type="primary" :disabled="busy" @click.stop="action(row,'post')">确认</el-button><el-button link type="danger" :disabled="busy" @click.stop="action(row,'delete')">删除</el-button></template><el-button v-else-if="row.status==='已过账'" link :disabled="busy" @click.stop="action(row,'reverse')">冲销</el-button></template></el-table-column>
 <template #empty><div class="crm-empty"><h3>{{filtersActive?'没有找到匹配的记录':'还没有'+(names[resource]||'库存记录')}}</h3><p>{{filtersActive?'尝试其他关键词，或重置筛选。':isStock?'先维护物料与货架，再通过期初或入库单建立库存。':resource==='ledger'?'单据确认后，系统会在这里记录实际库存变动。':'从下方新增，开始登记真实业务资料。'}}</p></div></template>
-</el-table></RequestState><AddRecordRow v-if="canWrite&&(master||resource==='documents')" :label="'新增'+(fixedKind||names[resource])" @create="edit()"/><div class="crm-register-footer"><span v-if="isStock" class="inventory-hint">不同物料和单位分别统计；点击记录查看流水。</span><el-pagination v-if="data?.total>data?.page_size" :current-page="data.page" :total="data.total" :page-size="data.page_size" layout="prev,pager,next" @current-change="refresh"/></div></section>
+</el-table></RequestState><AddRecordRow :disabled="busy || exporting || editor" v-if="canWrite&&(master||resource==='documents')" :label="'新增'+(fixedKind||names[resource])" @create="edit()"/><div class="crm-register-footer"><span v-if="isStock" class="inventory-hint">不同物料和单位分别统计；点击记录查看流水。</span><el-pagination v-if="data?.total>data?.page_size" :current-page="data.page" :total="data.total" :page-size="data.page_size" layout="prev,pager,next" @current-change="refresh"/></div></section>
 <template #document>
 <template v-if="record">
   <header class="document-title">

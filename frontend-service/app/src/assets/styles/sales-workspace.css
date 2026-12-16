@@ -54,7 +54,10 @@
 .crm-empty h3 { color: var(--text); margin-bottom: 4px; font-size: 15px; font-weight: 550; }
 .crm-empty p { font-size: 13px; color: var(--muted); margin: 0; }
 .crm-register > :is(.el-alert, .el-skeleton) { margin: 0; width: auto; }
-.crm-register > .add-record-row { border-bottom: 0; }
+/* clip 保留卡片圆角，不让 overflow:hidden 截断新增行相对业务滚动区的吸底定位。 */
+.crm-register:has(> .add-record-row) { overflow:clip; }
+.crm-register:has(> .add-record-row) > .el-table { isolation:isolate; }
+.crm-register:has(> .add-record-row) .el-table :focus { scroll-margin-bottom:48px; }
 .business-area .crm-register:has(> .add-record-row + .crm-register-footer):not(:has(.el-pagination)) { padding-bottom: var(--s1); }
 .business-area .crm-detail:has(> .sales-totals:last-child) { padding-bottom: var(--s1); }
 .crm-table-hint { display: none; }

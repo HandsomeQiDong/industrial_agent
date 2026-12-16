@@ -1,6 +1,5 @@
 <script setup>
 import AppliedFilters from '../../components/common/AppliedFilters.vue'
-import WorkspaceCreate from '../../components/common/WorkspaceCreate.vue'
 import ResetFiltersButton from '../../components/common/ResetFiltersButton.vue'
 import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
 import TableToolbar from '../../components/common/TableToolbar.vue'
@@ -54,7 +53,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,or
 <ProductionPlanEditor v-if="editor" :plan="editing" :order-id="order" @close="editor=false" @saved="saved"/>
  <DocumentWorkspace :label="progressOnly?'生产进度':'生产计划'" :selected="selected" :rows="data?.items" id-key="plan_id"
   :busy="busy" :ready="Boolean(plan)" :loading="loading" :error="error" @select="selected=$event" @retry="refresh()">
-<PageHeading :title="progressOnly?'生产进度':'生产计划'"><WorkspaceCreate v-if="!progressOnly" label="新增生产计划" @create="edit()"/></PageHeading>
+<PageHeading :title="progressOnly?'生产进度':'生产计划'" />
 <section class="crm-register" aria-label="生产计划列表"><TableToolbar class="crm-filters" :loading="loading" :refresh="()=>refresh()">
  <div class="crm-search-field"><label for="plan-search">搜索计划</label><el-input id="plan-search" v-model="keyword" clearable :prefix-icon="Search" placeholder="计划号、订单、产品、客户或负责人"/></div>
  <div class="crm-status-field"><label for="plan-status">单据状态</label><el-select id="plan-status" v-model="category" clearable placeholder="全部状态"><el-option v-for="s in ['草稿','已确认','已取消','已关闭']" :key="s" :value="s"/></el-select></div>
@@ -71,7 +70,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,or
  <el-table-column label="计划日期" min-width="150"><template #default="{row}">{{row.start_date}}<small class="crm-secondary">至 {{row.finish_date}}</small></template></el-table-column>
  <el-table-column label="状态 / 风险" min-width="130"><template #default="{row}"><StatusLabel :tone="row.status==='已确认'?'success':'neutral'">{{row.status}}</StatusLabel><small v-if="row.delivery_risk" class="plan-warning">完工晚于交期</small><small v-if="row.overdue" class="plan-warning">已过计划完工日</small></template></el-table-column>
  <el-table-column label="执行进度" min-width="150"><template #default="{row}">{{row.execution_status}} · {{row.completion_percent}}%<small class="crm-secondary">合格 {{row.good_quantity}} / 报废 {{row.scrap_quantity}}</small></template></el-table-column><el-table-column prop="owner_name" label="负责人" min-width="100"/><el-table-column prop="priority" label="优先级" width="85"/></el-table></RequestState>
- <AddRecordRow v-if="!progressOnly" label="新增生产计划" @create="edit()"/><div class="crm-register-footer"><el-pagination v-if="data?.total>data?.page_size" :total="data.total" :page-size="data.page_size" :current-page="data.page" layout="prev,pager,next" @current-change="refresh"/></div></section>
+ <AddRecordRow :disabled="busy || editor" v-if="!progressOnly" label="新增生产计划" @create="edit()"/><div class="crm-register-footer"><el-pagination v-if="data?.total>data?.page_size" :total="data.total" :page-size="data.page_size" :current-page="data.page" layout="prev,pager,next" @current-change="refresh"/></div></section>
  <template #document>
 <template v-if="plan">
   <header class="document-title">
