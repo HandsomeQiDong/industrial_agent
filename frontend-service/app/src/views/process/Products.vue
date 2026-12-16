@@ -9,7 +9,8 @@ import { Search } from '@element-plus/icons-vue'
 import { currentUser,canWrite,isAdmin } from '../../stores/auth.js'
 import { useRegister } from '../../composables/useRegister.js'
 import { usePageQuery } from '../../composables/usePageQuery.js'
-import { keySpecs,specText,purposes } from '../../utils/productWorkspace.js'
+import { keySpecs,specText,purposes,deliveryStates,display } from '../../utils/productWorkspace.js'
+import { productReadiness } from '../../utils/productReadiness.js'
 import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
 import { loadProductOptions,productOptions,categoryLabel } from '../../stores/productCatalog.js'
 import ListWorkspace from '../../components/common/ListWorkspace.vue'
@@ -55,8 +56,12 @@ function open(row,target='basic'){
 watch(selectedId,(id,previous)=>{if(previous)tab.value='basic'})
 function copy(row){editing.value=null;copySource.value=row;editorOpen.value=true}
 function closeEditor(){editorOpen.value=false;copySource.value=null}
-const columnLabels={model:'规格型号',spec:'关键规格',category:'分类 / 类型',unit:'基本单位',usage:'业务用途',status:'状态',boms:'启用 BOM',time:'更新时间'}
-const defaults=['model','spec','category','usage','status','boms']
+const columnLabels={model:'规格型号',drawing:'图号 / 版本',material:'材料牌号',spec:'关键规格',category:'分类 / 类型',delivery:'交付状态',unit:'基本单位',usage:'业务用途',status:'状态',technical:'技术资料',boms:'启用 BOM',time:'更新时间'}
+const defaults=['model','drawing','material','spec','category','delivery','status','technical','boms']
+const readiness=computed(()=>new Map((data.value?.items||[]).map(row=>[row.product_id,productReadiness(row)])))
+function visibleSpecs(row){
+  return keySpecs(row).filter(f=>!(shown('drawing')&&['drawing_number','drawing_revision'].includes(f.key))&&!(shown('material')&&f.key==='material'))
+}
 const preferenceKey='industrial.product.columns.'+currentUser.value?.user_id
 function readColumns(){
   try{
@@ -91,7 +96,8 @@ function rowAction(key,row){
 }
 async function options(){try{await Promise.all([loadProductOptions(),loadBaseData()]);optionError.value=''}catch{optionError.value='筛选选项读取失败，请重试'}}
 onMounted(options)
-function edit(row=null){copySource.value=null;editing.value=row;editorOpen.value=true}
+const editSection=ref('base')
+function edit(row=null,section='base'){editSection.value=section;copySource.value=null;editing.value=row;editorOpen.value=true}
 async function saved(result){closeEditor();if(selectedId.value===result.product_id)await refresh();else selectedId.value=result.product_id
  if(result.duplicate_count)ElMessage.warning('产品已保存；另有 '+result.duplicate_count+' 条相同名称和规格的档案，请核对重复建档。');else ElMessage.success('产品已保存')}
 async function changeState(row){if(busy.value)return;busy.value=true
@@ -110,7 +116,7 @@ async function exportProducts(){if(exporting.value)return;exporting.value=true;e
 const time=value=>value?new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}):'—'
 </script>
 <template>
-  <ProductEditor v-if="editorOpen" :product="editing" :copy-source="copySource" @close="closeEditor" @saved="saved"/>
+  <ProductEditor v-if="editorOpen" :product="editing" :initial-section="editing?editSection:'base'" :copy-source="copySource" @close="closeEditor" @saved="saved"/>
   <ProductBatch v-if="batch" :mode="batch" :rows="batchRows" @close="batch=''" @saved="batchSaved"/>
 <DocumentWorkspace record label="产品管理" :selected="selectedId" :rows="data?.items" id-key="product_id"
   :ready="Boolean(detail)" :loading="loading" :error="error" :busy="busy" @select="selectedId=$event" @retry="refresh()">
@@ -157,13 +163,36 @@ const time=value=>value?new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/S
 <el-table-column type="selection" width="42" :selectable="()=>!loading&&!error"/>
 <el-table-column label="产品名称 / 编号" min-width="188"><template #default="{row}"><el-button link class="crm-record-link" @click.stop="open(row)">{{row.product_name}}</el-button><span class="crm-secondary">{{row.product_code}}</span></template></el-table-column>
 <el-table-column v-if="shown('model')" prop="product_model" label="规格型号" min-width="122" show-overflow-tooltip><template #header><ColumnFilter label="规格型号" :model-value="model" :allow-empty="false" :maxlength="100" @apply="({value})=>applyFilters({model:value})"/></template></el-table-column>
-<el-table-column v-if="shown('spec')" label="关键规格" min-width="180">
-  <template #default="{row}">
-    <span v-if="!keySpecs(row).length">—</span>
-    <div v-else class="product-specs"><span v-for="f in keySpecs(row).slice(0,3)" :key="f.key"><small>{{f.label}}</small> {{specText(f)}}</span><el-tooltip v-if="keySpecs(row).length>3" :content="keySpecs(row).map(f=>f.label+' '+specText(f)).join('，')"><small tabindex="0">另 {{keySpecs(row).length-3}} 项</small></el-tooltip></div>
+<el-table-column v-if="shown('drawing')" label="图号 / 版本" min-width="142">
+  <template #default="{row}">{{display(row.attributes?.drawing_number)}}
+    <span v-if="row.attributes?.drawing_revision" class="crm-secondary">{{row.attributes.drawing_revision}}</span>
   </template>
 </el-table-column>
-<el-table-column v-if="shown('category')" label="分类 / 类型" min-width="132"><template #header><ColumnFilter label="分类 / 类型" :active-override="Boolean(category||kind)" :summary="categorySummary" :width="320" @open="categoryDraft={category,kind}" @apply="applyCategory"><template #fields><div class="product-filter-field"><label>产品分类</label><ProductCategorySelect :teleported="false" v-model="categoryDraft.category" :scope="scope||undefined" filter unclassified label="筛选产品分类" placeholder="全部分类（含下级）"/></div><label class="product-filter-field">产品类型<select v-model="categoryDraft.kind" aria-label="筛选产品类型"><option value="">全部类型</option><option v-for="value in productOptions.types" :key="value" :value="value">{{value}}</option></select></label></template></ColumnFilter></template><template #default="{row}"><span :title="row.category_path">{{row.category}}</span><span v-if="row.classification_pending&&row.legacy_classification" class="crm-secondary">原：{{row.legacy_classification.name}} · 待分类</span><span class="crm-secondary">{{row.product_type}}</span></template></el-table-column><el-table-column v-if="shown('unit')" prop="unit" label="单位" min-width="86"><template #header><ColumnFilter label="单位" :model-value="unit" :options="unitOptions" @apply="({value})=>applyFilters({unit:value})"/></template></el-table-column><el-table-column v-if="shown('usage')" label="业务用途" min-width="124"><template #header><ColumnFilter label="业务用途" :model-value="usage" :options="usageOptions" @apply="({value})=>applyFilters({usage:value})"/></template><template #default="{row}"><div class="product-uses"><span v-for="purpose in purposes(row)" :key="purpose">{{purpose}}</span><template v-if="!purposes(row).length">—</template></div></template></el-table-column><el-table-column v-if="shown('status')" label="状态" min-width="90"><template #header><ColumnFilter label="状态" :model-value="lifecycle" :options="stateOptions" @apply="({value})=>applyFilters({active:'',lifecycle_status:value})"/></template><template #default="{row}"><span class="crm-status" :data-tone="row.is_active?'success':'neutral'">{{row.lifecycle_status||(row.is_active?'启用':'停用')}}</span><span v-if="!row.unit_enabled" class="crm-secondary sales-warning">单位已停用</span></template></el-table-column>
+<el-table-column v-if="shown('material')" label="材料牌号" min-width="115">
+  <template #header><ColumnFilter label="材料牌号" :model-value="material" :allow-empty="false" placeholder="输入完整材料牌号" @apply="applyFilters({material:$event.value})"/></template>
+  <template #default="{row}">{{display(row.attributes?.material)}}</template>
+</el-table-column>
+<el-table-column v-if="shown('spec')" label="关键规格" min-width="158">
+  <template #default="{row}">
+    <span v-if="!visibleSpecs(row).length">—</span>
+    <div v-else class="product-specs"><span v-for="f in visibleSpecs(row).slice(0,3)" :key="f.key"><small>{{f.label}}</small> {{specText(f)}}</span><el-tooltip v-if="visibleSpecs(row).length>3" :content="visibleSpecs(row).map(f=>f.label+' '+specText(f)).join('，')"><small tabindex="0">另 {{visibleSpecs(row).length-3}} 项</small></el-tooltip></div>
+  </template>
+</el-table-column>
+<el-table-column v-if="shown('category')" label="分类 / 类型" min-width="132"><template #header><ColumnFilter label="分类 / 类型" :active-override="Boolean(category||kind)" :summary="categorySummary" :width="320" @open="categoryDraft={category,kind}" @apply="applyCategory"><template #fields><div class="product-filter-field"><label>产品分类</label><ProductCategorySelect :teleported="false" v-model="categoryDraft.category" :scope="scope||undefined" filter unclassified label="筛选产品分类" placeholder="全部分类（含下级）"/></div><label class="product-filter-field">产品类型<select v-model="categoryDraft.kind" aria-label="筛选产品类型"><option value="">全部类型</option><option v-for="value in productOptions.types" :key="value" :value="value">{{value}}</option></select></label></template></ColumnFilter></template><template #default="{row}"><span :title="row.category_path">{{row.category}}</span><span v-if="row.classification_pending&&row.legacy_classification" class="crm-secondary">原：{{row.legacy_classification.name}} · 待分类</span><span class="crm-secondary">{{row.product_type}}</span></template></el-table-column>
+<el-table-column v-if="shown('delivery')" prop="delivery_state" label="交付状态" min-width="116">
+  <template #header><ColumnFilter label="交付状态" :model-value="deliveryState" :options="deliveryStates" :allow-empty="false" @apply="applyFilters({delivery_state:$event.value})"/></template>
+  <template #default="{row}">{{display(row.delivery_state)}}</template>
+</el-table-column>
+<el-table-column v-if="shown('unit')" prop="unit" label="单位" min-width="86"><template #header><ColumnFilter label="单位" :model-value="unit" :options="unitOptions" @apply="({value})=>applyFilters({unit:value})"/></template></el-table-column><el-table-column v-if="shown('usage')" label="业务用途" min-width="124"><template #header><ColumnFilter label="业务用途" :model-value="usage" :options="usageOptions" @apply="({value})=>applyFilters({usage:value})"/></template><template #default="{row}"><div class="product-uses"><span v-for="purpose in purposes(row)" :key="purpose">{{purpose}}</span><template v-if="!purposes(row).length">—</template></div></template></el-table-column><el-table-column v-if="shown('status')" label="状态" min-width="90"><template #header><ColumnFilter label="状态" :model-value="lifecycle" :options="stateOptions" @apply="({value})=>applyFilters({active:'',lifecycle_status:value})"/></template><template #default="{row}"><span class="crm-status" :data-tone="row.is_active?'success':'neutral'">{{row.lifecycle_status||(row.is_active?'启用':'停用')}}</span><span v-if="!row.unit_enabled" class="crm-secondary sales-warning">单位已停用</span></template></el-table-column>
+<el-table-column v-if="shown('technical')" label="技术资料" min-width="112">
+  <template #default="{row}">
+    <span v-if="readiness.has(row.product_id)" :title="readiness.get(row.product_id).note"
+      :class="{'technical-warning':readiness.get(row.product_id).label==='待完善'}">
+      {{readiness.get(row.product_id).label}}
+      <small class="crm-secondary" v-if="readiness.get(row.product_id).total">{{readiness.get(row.product_id).count}} / {{readiness.get(row.product_id).total}} 项</small>
+    </span>
+  </template>
+</el-table-column>
 <el-table-column v-if="shown('boms')" label="启用 BOM" min-width="86" align="right">
   <template #default="{row}"><el-button link type="primary" :aria-label="row.product_name+' 的关联 BOM'" @click.stop="open(row,'business')">{{row.active_bom_count}}</el-button></template>
 </el-table-column>
@@ -186,12 +215,13 @@ const time=value=>value?new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/S
 </ListWorkspace>
 <template #document>
   <ProductDetail v-if="detail" v-model:tab="tab" v-model:section="section" :detail="detail" :busy="busy||loading||Boolean(error)"
-    @edit="edit(detail)" @copy="copy(detail)"/>
+    @edit="edit(detail)" @edit-spec="edit(detail,'spec')" @copy="copy(detail)"/>
 </template>
 </DocumentWorkspace>
 </template>
 <style scoped>
 .product-filter-field{display:flex;flex-direction:column;gap:6px;margin-bottom:12px;font-size:12px;color:var(--muted)}.product-filter-field>input,.product-filter-field>select{box-sizing:border-box;width:100%;min-height:var(--control-height);border:1px solid var(--edge);border-radius:var(--radius-control);background:var(--surface);color:var(--text);padding:0 8px;font:400 var(--type-body) var(--font-ui)}.product-filter-field>input:focus-visible,.product-filter-field>select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.technical-warning{color:var(--el-color-warning-dark-2)}
 .product-specs,.product-uses {display:flex;gap:4px 10px;flex-wrap:wrap;line-height:18px}
 .product-uses {gap:4px}
 .product-uses span {font-size:var(--type-small);background:var(--canvas);padding:0 5px;border-radius:var(--radius-control)}

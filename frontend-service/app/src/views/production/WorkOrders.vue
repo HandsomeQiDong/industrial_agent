@@ -1,5 +1,6 @@
 <script setup>
 import ListWorkspace from '../../components/common/ListWorkspace.vue'
+import { releaseReview } from '../../utils/productReadiness.js'
 import ColumnFilter from '../../components/common/ColumnFilter.vue'
 import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
 import TableToolbar from '../../components/common/TableToolbar.vue'
@@ -43,11 +44,28 @@ const actions=computed(()=>{
  if(w.status==='已暂停')return w.correction_only?[['finish','更正后结案'],['cancel','更正后取消']]:[['resume','恢复生产'],['finish','完工'],['cancel','取消剩余任务']]
  return reports.value?.total>0?[['reopen','重开更正']]:[]
 })
+async function releaseMessage(workOrder){
+  let bom
+  try{
+    if(workOrder.bom_id){
+      const {data}=await axios.get('/api/boms',{params:{selected:workOrder.bom_id},timeout:8000})
+      bom=data.selected
+    }
+  }catch{
+    // 只增加核对提示，仍由原下达接口进行最终校验。
+  }
+  return releaseReview(workOrder,bom)+' 请确认与工单一致后再下达给负责人。系统按计划剩余目标校验，不代表库存齐套。'
+}
 async function act(action,label){if(unavailable.value||!row.value)return;const w=row.value;busy.value=true;try{
  let reason=''
  if(['pause','cancel','reopen'].includes(action)){
  const result=await ElMessageBox.prompt(action==='reopen'?'仅用于冲销与更正已有报工；更正模式不允许恢复生产，完成后须结案。':'请说明原因。取消后已报工产出仍计入计划，释放未完成目标。',label,{inputValidator:x=>Boolean(x?.trim())&&x.length<=2000||'请输入1至2000字的原因',confirmButtonText:label,cancelButtonText:'返回'});reason=result.value
- }else await ElMessageBox.confirm(action==='release'?'将任务下达给负责人，按计划剩余目标校验；不代表库存齐套。':action==='finish'?'依据有效报工结束本批任务。报废未满足的合格产出目标可另建补产工单。':'记录此次执行操作？',label,{confirmButtonText:label,cancelButtonText:'返回'})
+ }else {
+   const message=action==='release'?await releaseMessage(w):action==='finish'?'依据有效报工结束本批任务。报废未满足的合格产出目标可另建补产工单。':'记录此次执行操作？'
+   if(selected.value!==w.work_order_id||row.value?.version!==w.version)return
+   await ElMessageBox.confirm(message,label,{confirmButtonText:label,cancelButtonText:'返回'})
+ }
+ if(selected.value!==w.work_order_id||row.value?.version!==w.version)return
  await axios.patch('/api/work-orders',{work_order_id:w.work_order_id,version:w.version,action,reason});await Promise.all([refresh(),refreshReports()]);ElMessage.success(label+'成功')
  }catch(cause){if(!['cancel','close'].includes(cause))ElMessage.error(cause.response?.data?.error||'操作失败，请刷新后重试')}finally{busy.value=false}}
 async function remove(){if(unavailable.value)return;const w=row.value;busy.value=true;try{await ElMessageBox.confirm('只可删除草稿。','删除工单草稿',{confirmButtonText:'删除',cancelButtonText:'返回'});await axios.delete('/api/work-orders',{data:{work_order_id:w.work_order_id,version:w.version}});selected.value='';await refresh()}catch(cause){if(!['cancel','close'].includes(cause))ElMessage.error(cause.response?.data?.error||'删除失败')}finally{busy.value=false}}

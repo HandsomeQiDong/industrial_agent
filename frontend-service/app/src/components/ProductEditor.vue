@@ -1,6 +1,7 @@
 <script setup>
 import {computed,onMounted,onBeforeUnmount,ref,nextTick} from 'vue'
-import {copyProduct,attributeRequired,filled} from '../utils/productWorkspace.js'
+import {productReadiness,hasValue} from '../utils/productReadiness.js'
+import {copyProduct,attributeRequired} from '../utils/productWorkspace.js'
 import baseAxios from 'axios'
 import {useNumberReservation} from '../composables/useNumberReservation.js'
 import {ElMessageBox} from 'element-plus'
@@ -13,7 +14,7 @@ import {useEditProtection} from '../composables/useEditProtection.js'
 import {loadBaseData,defaultCode,baseData} from '../stores/baseData.js'
 import {loadProductOptions,productOptions} from '../stores/productCatalog.js'
 import '../assets/styles/sales-workspace.css'
-const props=defineProps({product:Object,copySource:Object,forceStock:Boolean,initialStockCategory:{type:String,default:'成品'}})
+const props=defineProps({initialSection:String,product:Object,copySource:Object,forceStock:Boolean,initialStockCategory:{type:String,default:'成品'}})
 const emit=defineEmits(['close','saved'])
 const numbering=useNumberReservation('products',Boolean(props.product),()=>emit('close'))
 const axios=numbering.client(baseAxios)
@@ -23,6 +24,7 @@ const initial=props.copySource?copyProduct(props.copySource):props.product
 const form=ref(Object.fromEntries(Object.keys(defaults).map(k=>[k,k==='change_reason'?'':clone(initial?.[k]??defaults[k])])))
 const busy=ref(false),previewBusy=ref(false),error=ref(''),ready=ref(false),formElement=ref(null)
 const schema=ref(clone(props.product?.attribute_schema||[])),sources=ref(clone(props.product?.template_sources||[])),latest=ref(null)
+const report=computed(()=>productReadiness({...form.value,attribute_schema:schema.value}))
 const locked=computed(()=>Number(props.product?.reference_count||0)>0)
 const lockedKeys=computed(()=>[...(props.product?.attribute_schema||[]).filter(f=>f.identity).map(f=>f.key),...Object.entries(props.product?.retired_attributes||{}).filter(([,entry])=>entry.definition.identity).map(([key])=>key)])
 const selectedCategory=computed(()=>productOptions.value.category_records.find(c=>c.category_id===form.value.category_id))
@@ -68,7 +70,7 @@ const missing=computed(()=>{
    if(!f.category_id)result.base.push('产品分类')
    if(needsModel.value&&!f.product_model.trim())result.base.push('规格型号')
    for(const field of schema.value){
-     if(attributeRequired(field,schema.value,f.attributes)&&!filled(f.attributes[field.key]))result.spec.push(field.label)
+     if(attributeRequired(field,schema.value,f.attributes)&&!hasValue(f.attributes[field.key]))result.spec.push(field.label)
    }
  }
  if(props.product&&!f.change_reason.trim())result.other.push('修改原因')
@@ -128,7 +130,7 @@ async function save(status=form.value.lifecycle_status){
  }finally{busy.value=false}
 }
 </script>
-<template><el-dialog v-if="numbering.ready.value" class="crm-editor-dialog product-editor-dialog" :model-value="true" :title="product?'编辑产品':copySource?'复制新增产品':'新增产品'" width="min(1080px,96vw)" top="4vh" :before-close="guard.requestClose"><form ref="formElement" novalidate @submit.prevent="save(product?form.lifecycle_status:'开发中')"><EditorDraftNotice :guard="guard"/><div class="editor-sections">
+<template><el-dialog @opened="initialSection==='spec' && jump('spec')" v-if="numbering.ready.value" class="crm-editor-dialog product-editor-dialog" :model-value="true" :title="product?'编辑产品':copySource?'复制新增产品':'新增产品'" width="min(1080px,96vw)" top="4vh" :before-close="guard.requestClose"><form ref="formElement" novalidate @submit.prevent="save(product?form.lifecycle_status:'开发中')"><EditorDraftNotice :guard="guard"/><div class="editor-sections">
 <nav aria-label="产品编辑分区">
   <button v-for="[key,label] in sections" :key="key" type="button" :aria-current="key===current?'location':undefined" @click="jump(key)">
     {{label}}<small v-if="missing[key]?.length" :title="missing[key].join('、')">缺 {{missing[key].length}}</small>
@@ -146,7 +148,10 @@ async function save(status=form.value.lifecycle_status){
 </fieldset><fieldset data-section="use" tabindex="-1" :disabled="busy"><legend>业务用途</legend><div class="wide product-purposes"><label v-for="[key,label] in [['can_sell','可销售'],['can_purchase','可采购'],['can_manufacture','可制造'],['can_stock','可库存']]" :key="key"><input class="purpose-check" v-model="form[key]" type="checkbox" :aria-label="label" :disabled="busy||(key==='can_stock'&&(forceStock||Boolean(product?.inventory?.used)))"/>{{label}}</label></div>
 <label v-if="product">生命周期状态<select v-model="form.lifecycle_status" aria-label="产品生命周期"><option>开发中</option><option>启用</option><option>停用</option></select></label>
 <label v-if="form.can_manufacture||form.manufacturing_processes.length">制造工艺<el-select :model-value="form.manufacturing_processes" multiple clearable :disabled="busy||previewBusy||!ready" aria-label="产品制造工艺" placeholder="可同时选择铸造与机加工" @update:model-value="value=>configure(form.category_id,value)"><el-option v-for="process in productOptions.processes" :key="process.code" :value="process.code" :label="process.name" :disabled="!process.is_active"/></el-select></label><label v-if="form.can_sell||form.can_manufacture||form.delivery_state">交付状态<select v-model="form.delivery_state" aria-label="产品交付状态"><option value="">未指定</option><option>毛坯</option><option>粗加工</option><option>精加工</option><option>装配成品</option></select></label><label v-if="form.can_purchase||form.can_manufacture||form.supply_mode">供应方式<select v-model="form.supply_mode" aria-label="产品供应方式"><option value="">按业务用途确定</option><option>自制</option><option>外购</option><option>委外</option><option>外购/自制</option><option>仅存量</option></select></label></fieldset>
-<fieldset data-section="spec" tabindex="-1" :disabled="busy"><legend>技术参数</legend><div class="wide product-template-line"><span>{{previewBusy?'正在组合参数模板…':sources.length+' 项模板／分类定义'}}</span><el-button v-if="product&&latest&&latest.signature!==product.template_signature&&form.template_signature!=='latest'" text :disabled="busy||previewBusy" @click="configure()">应用最新组合模板</el-button></div><p class="wide product-editor-note">{{sources.map(s=>s.name+' V'+s.revision).join(' → ')||'无分类专项模板时仍可填写通用参数。'}}<br>开发中可暂不选择分类，启用前需补齐分类与必填参数。</p><ProductAttributes class="wide" v-model="form.attributes" :schema="schema" :disabled="busy||previewBusy||!ready" :validate-required="form.lifecycle_status==='启用'" :locked="locked" :locked-keys="lockedKeys"/><details v-if="inactiveAttributes.length" class="wide product-attribute-stash"><summary>暂存参数 {{inactiveAttributes.length}} 项（原值保留，不参与当前模板）</summary><dl><template v-for="[key,entry] in inactiveAttributes" :key="key"><dt>{{entry.definition.label}}</dt><dd>{{typeof entry.value==='boolean'?(entry.value?'是':'否'):entry.value}}</dd></template></dl></details><label class="wide">标准技术说明<textarea v-model="form.technical_requirements" aria-label="标准技术说明" rows="2" maxlength="10000"/></label></fieldset>
+<fieldset data-section="spec" tabindex="-1" :disabled="busy"><legend>技术参数</legend>
+<p class="wide product-editor-note" v-if="report.total" role="status">已填写 {{report.count}} / {{report.total}} 项<span v-if="report.note"> · {{report.note}}</span>
+  <span v-if="locked&&report.keyMissing.length">。已引用的关键规格受保护，请核对后按需复制新增。</span>
+</p><div class="wide product-template-line"><span>{{previewBusy?'正在组合参数模板…':sources.length+' 项模板／分类定义'}}</span><el-button v-if="product&&latest&&latest.signature!==product.template_signature&&form.template_signature!=='latest'" text :disabled="busy||previewBusy" @click="configure()">应用最新组合模板</el-button></div><p class="wide product-editor-note">{{sources.map(s=>s.name+' V'+s.revision).join(' → ')||'无分类专项模板时仍可填写通用参数。'}}<br>开发中可暂不选择分类，启用前需补齐分类与必填参数。</p><ProductAttributes class="wide" v-model="form.attributes" :schema="schema" :disabled="busy||previewBusy||!ready" :validate-required="form.lifecycle_status==='启用'" :locked="locked" :locked-keys="lockedKeys"/><details v-if="inactiveAttributes.length" class="wide product-attribute-stash"><summary>暂存参数 {{inactiveAttributes.length}} 项（原值保留，不参与当前模板）</summary><dl><template v-for="[key,entry] in inactiveAttributes" :key="key"><dt>{{entry.definition.label}}</dt><dd>{{typeof entry.value==='boolean'?(entry.value?'是':'否'):entry.value}}</dd></template></dl></details><label class="wide">标准技术说明<textarea v-model="form.technical_requirements" aria-label="标准技术说明" rows="2" maxlength="10000"/></label></fieldset>
 <fieldset v-if="form.can_stock" data-section="stock" tabindex="-1" :disabled="busy"><legend>库存设置</legend>
 <label><span>库存类别 <span class="required-mark">*</span></span><select v-model="form.stock_category" aria-label="库存类别" :disabled="locked"><option>原材料</option><option>半成品</option><option>成品</option></select></label>
 <p class="wide product-editor-note">{{locked?'已被业务引用，库存类别只读。':''}}库存用途自动建立对应物料资料，货架、批次和数量精度在库存物料中维护。</p>
