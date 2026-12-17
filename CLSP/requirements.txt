@@ -1,0 +1,9 @@
+# Python 3.11+。core.py 顶层导入数值及绘图库，需全部安装。
+mcp==1.30.0
+pydantic>=2.11,<3
+uvicorn>=0.31.1,<1
+pyomo==6.11.0
+highspy==1.16.1
+pandas>=2.2,<4
+numpy>=1.26,<3
+matplotlib>=3.8,<4
