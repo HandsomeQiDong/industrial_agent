@@ -49,6 +49,8 @@ services:
 
       - ./migrations/028_technical_costs.sql:/docker-entrypoint-initdb.d/27-technical-costs.sql:ro
 
+      - ./migrations/029_organization.sql:/docker-entrypoint-initdb.d/28-organization.sql:ro
+
     networks:
       - delivery-network
 

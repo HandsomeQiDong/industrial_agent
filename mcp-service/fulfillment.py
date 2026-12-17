@@ -135,6 +135,7 @@ RESOURCES = {
 
 def register_fulfillment_routes(mcp, get_connection, register_response):
     def failure(exc):
+        if isinstance(exc,psycopg.errors.InsufficientPrivilege):return JSONResponse({'error':exc.diag.message_primary},status_code=403)
         if isinstance(exc, ValidationError):
             return JSONResponse({'error': '请核对字段格式和数量范围'}, status_code=422)
         if isinstance(exc, ValueError):

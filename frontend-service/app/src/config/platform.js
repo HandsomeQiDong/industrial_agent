@@ -103,7 +103,7 @@ export const modules = [
     ['knowledge', '企业知识库']
   ]),
   section('system', '系统管理', 'Setting', [
-    ['organization', '组织架构'],
+    ['organization', '组织架构', 'organization'],
     ['users', '用户管理', 'users'],
     ['roles', '角色管理'],
     ['permissions', '权限管理'],

@@ -4,6 +4,7 @@ import { checkSession, currentUser, pageAllowed } from '../stores/auth.js'
 import { preferences } from '../stores/preferences.js'
 
 const views = {
+  organization: () => import('../views/system/OrganizationPage.vue'),
   technicalCost: () => import('../views/operations/TechnicalCostPage.vue'),
   materialDemand: () => import('../views/planning/MaterialDemand.vue'),
   fulfillment: () => import('../views/operations/FulfillmentPage.vue'),

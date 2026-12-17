@@ -112,6 +112,7 @@ def register_execution_routes(mcp,get_connection,register_response):
             return str(body.work_order_id)
 
     def failure(exc):
+        if isinstance(exc,psycopg.errors.InsufficientPrivilege):return JSONResponse({'error':exc.diag.message_primary},status_code=403)
         if isinstance(exc,ValidationError):
             issue=exc.errors()[0];message=str(issue['ctx']['error']) if issue['type']=='value_error' else '字段无效：'+'.'.join(map(str,issue['loc']))
             return JSONResponse({'error':message},status_code=422)

@@ -38,6 +38,7 @@ from inventory import register_inventory_routes, ItemForm, RackForm, BatchForm, 
 from product_bom import BomForm, register_bom_routes
 from notifications import register_notification_routes
 from production_plan import PlanForm, register_plan_routes
+from organization import register_organization_routes
 from fulfillment import register_fulfillment_routes
 from production_execution import WorkOrderForm, ReportForm, register_execution_routes
 from user_management import register_user_routes, audit_context, guard as user_guard
@@ -1437,6 +1438,7 @@ register_notification_routes(mcp, get_connection)
 register_plan_routes(mcp, get_connection, register_response)
 register_execution_routes(mcp, get_connection, register_response)
 register_fulfillment_routes(mcp, get_connection, register_response)
+register_organization_routes(mcp, get_connection, register_response)
 register_user_routes(mcp,get_connection,password_hash,password_matches)
 register_number_routes(mcp,get_connection)
 register_settings_routes(mcp,get_connection)

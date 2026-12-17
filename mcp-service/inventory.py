@@ -133,6 +133,7 @@ def register_inventory_routes(mcp,get_connection,register_response,register_filt
             expression,bound=classification_filter(params['product_category_id']);filters.append(expression);values.extend(bound)
         return filters,values
     def error(exc):
+        if isinstance(exc,psycopg.errors.InsufficientPrivilege):return JSONResponse({'error':exc.diag.message_primary},status_code=403)
         if isinstance(exc,ValidationError):return JSONResponse({'error':'库存字段无效：'+'.'.join(map(str,exc.errors()[0]['loc']))},status_code=422)
         if isinstance(exc,(ValueError,binascii.Error)):return JSONResponse({'error':str(exc)},status_code=409)
         if isinstance(exc,psycopg.errors.CheckViolation):return JSONResponse({'error':exc.diag.message_primary if not exc.diag.constraint_name else '数量、精度或必填资料不符合库存规则'},status_code=409)

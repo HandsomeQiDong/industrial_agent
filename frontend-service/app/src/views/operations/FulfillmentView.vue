@@ -1,4 +1,5 @@
 <script setup>
+import ResponsibilityPanel from '../../components/ResponsibilityPanel.vue'
 import {computed,ref,watch} from 'vue'
 import {useRoute} from 'vue-router'
 import axios from 'axios'
@@ -57,7 +58,7 @@ watch(()=>form.value.status,value=>{if(!inspection&&value==='已发运'){form.va
     <el-button v-if="inspection&&row.status==='已确认'&&Number(row.quantity)>Number(row.accepted)" :disabled="busy" @click="edit(row,true)">建立复检</el-button>
     <el-button v-if="row.status!=='已作废'" :disabled="busy" @click="act('void')">作废</el-button>
    </div></div>
-   <dl class="document-facts"><div v-for="(label,field) in inspection?{work_order_number:'工单',batch_code:'批次',quantity:'检验数量',accepted:'放行数量',unit:'单位',disposition:'不合格处置意见'}:{document_number:'出库单',order_id:'订单明细',customer:'客户',shipped_quantity:'发运数量',signed_quantity:'签收数量',unit:'单位',shipped_date:'发运日期',carrier:'承运人',tracking_number:'物流单号',signed_date:'签收日期',receiver:'签收人',remark:'备注及交付差异'}" :key="field"><dt>{{label}}</dt><dd>{{row[field]??'—'}}</dd></div></dl>
+   <ResponsibilityPanel v-if="inspection" kind="检验" :record-id="row.inspection_id" :editable="row.status==='草稿'"/><dl class="document-facts"><div v-for="(label,field) in inspection?{work_order_number:'工单',batch_code:'批次',quantity:'检验数量',accepted:'放行数量',unit:'单位',disposition:'不合格处置意见'}:{document_number:'出库单',order_id:'订单明细',customer:'客户',shipped_quantity:'发运数量',signed_quantity:'签收数量',unit:'单位',shipped_date:'发运日期',carrier:'承运人',tracking_number:'物流单号',signed_date:'签收日期',receiver:'签收人',remark:'备注及交付差异'}" :key="field"><dt>{{label}}</dt><dd>{{row[field]??'—'}}</dd></div></dl>
    <el-table v-if="inspection" :data="row.checks"><el-table-column prop="name" label="检验项目"/><el-table-column prop="standard" label="检验标准"/><el-table-column prop="actual" label="实测结果"/><el-table-column prop="result" label="结论"/></el-table>
    <p v-if="row.reason">作废原因 {{row.reason}}</p><p class="muted">最近操作 {{row.updated_by}} · {{new Date(row.updated_at).toLocaleString('zh-CN')}}</p>
    <router-link v-if="inspection" :to="{name:'inventory.movements',query:{kind:'生产入库',work_order:row.work_order_id}}">查看生产入库单 →</router-link>
