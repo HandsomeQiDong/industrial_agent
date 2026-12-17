@@ -1,6 +1,7 @@
 <script setup>
 import {computed,ref,watch,onBeforeUnmount,toRaw} from 'vue'
 import baseAxios from 'axios'
+import {useResource} from '../../composables/useResource.js'
 import {useNumberReservation} from '../../composables/useNumberReservation.js'
 import {ElMessageBox} from 'element-plus'
 import {quantityText} from '../../utils/display.js'
@@ -9,7 +10,7 @@ import EditableDocumentTable from '../common/EditableDocumentTable.vue'
 import AutoNumberField from '../AutoNumberField.vue'
 import EditorDraftNotice from '../EditorDraftNotice.vue'
 import {useEditProtection} from '../../composables/useEditProtection.js'
-const props=defineProps({document:Object,initialKind:{type:String,default:'采购入库'},catalog:{type:Object,default:()=>({items:[],racks:[],batches:[]})}})
+const props=defineProps({initialOrder:String,initialPurchase:String,initialWorkOrder:String,document:Object,initialKind:{type:String,default:'采购入库'},catalog:{type:Object,default:()=>({items:[],racks:[],batches:[]})}})
 const emit=defineEmits(['close','saved'])
 const numbering=useNumberReservation('documents',Boolean(props.document),()=>emit('close'))
 const axios=numbering.client(baseAxios)
@@ -17,7 +18,9 @@ const id=()=>{const b=crypto.getRandomValues(new Uint8Array(16));b[6]=b[6]&15|64
 const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date())
 const newLine=()=>({line_id:id(),item_id:null,rack_id:null,batch_id:null,to_rack_id:null,quantity:'1',expected_quantity:null,expected_version:null,source_ledger_id:null,inputs:[],remark:''})
 let documentId=props.document?.document_id||id()
-const form=ref({kind:props.document?.kind||props.initialKind,business_date:props.document?.business_date||today,order_id:props.document?.order_id||null,work_order_id:props.document?.work_order_id||null,remark:props.document?.remark||'',lines:(props.document?.lines||[newLine()]).map(row=>({...newLine(),...structuredClone(toRaw(row)),inputs:Array.isArray(row.inputs)?structuredClone(toRaw(row.inputs)):[]}))})
+const form=ref({purchase_id:props.document?.purchase_id||props.initialPurchase||null,kind:props.document?.kind||props.initialKind,business_date:props.document?.business_date||today,order_id:props.document?.order_id||props.initialOrder||null,work_order_id:props.document?.work_order_id||props.initialWorkOrder||null,remark:props.document?.remark||'',lines:(props.document?.lines||[newLine()]).map(row=>({...newLine(),...structuredClone(toRaw(row)),inputs:Array.isArray(row.inputs)?structuredClone(toRaw(row.inputs)):[]}))})
+const inspectionProgress=useResource(async(identifier,signal)=>(await baseAxios.get('/api/fulfillment/progress',{params:{work_order_id:identifier},signal,timeout:10000})).data)
+watch(()=>[form.value.kind,form.value.work_order_id],([kind,id])=>{if(kind==='生产入库'&&id)inspectionProgress.load(id);else inspectionProgress.data.value=null},{immediate:true})
 const items=ref(Object.fromEntries((props.catalog.items||[]).map(i=>[i.item_id,i]))),stock=ref({}),busy=ref(false),error=ref(''),savedRecord=ref(props.document||null)
 const materialHint=ref('')
 const kinds=['期初入库','采购入库','生产入库','其他入库','生产领料','生产退料','销售出库','其他出库','货架移位','盘点调整']
@@ -28,7 +31,7 @@ function itemFor(row){return items.value[row.item_id]}
 let stopped=false
 watch(()=>form.value.lines.map(l=>l.item_id).filter(Boolean).join(','),async()=>{for(const identifier of [...new Set(form.value.lines.map(l=>l.item_id).filter(Boolean))]){if(items.value[identifier])continue;try{const {data}=await axios.get('/api/inventory/items',{params:{selected:identifier},timeout:10000});if(stopped)return;if(data.selected)items.value[identifier]=data.selected}catch{if(!stopped)error.value='物料资料读取失败，请重新打开后重试'}}},{immediate:true})
 onBeforeUnmount(()=>{stopped=true})
-function resetKind(){form.value.lines=[newLine()];form.value.work_order_id=null;form.value.order_id=null;stock.value={}}
+function resetKind(){form.value.purchase_id=null;form.value.lines=[newLine()];form.value.work_order_id=null;form.value.order_id=null;stock.value={}}
 async function chooseItem(row,item){if(!item)return;items.value[item.item_id]=item;row.batch_id=null;row.source_ledger_id=null;row.inputs=[];row.rack_id=item.default_rack_id||null;await readStock(row)}
 const stockRequests=new Map()
 const readingRows=ref(new Set())
@@ -54,7 +57,7 @@ async function save(post=false){if(busy.value)return;error.value=''
  }catch(cause){error.value=(savedRecord.value?'草稿已保存；':'')+(cause.response?.data?.error||'保存或确认失败，输入已保留')}finally{busy.value=false}}
 watch(()=>form.value.work_order_id,()=>{for(const row of form.value.lines){row.source_ledger_id=null;row.inputs=[]}})
 </script>
-<template><el-dialog v-if="numbering.ready.value" class="crm-editor-dialog inventory-document-editor" :model-value="true" :title="document?'编辑库存草稿':'新增库存单据'" width="min(1300px,97vw)" top="3vh" :before-close="guard.requestClose"><form @submit.prevent="save(false)"><EditorDraftNotice :guard="guard"/><div class="inventory-document-scroll"><fieldset class="inventory-document-head" :disabled="busy"><legend>单据信息</legend><AutoNumberField label="单据编号" :value="savedRecord?.document_number"/><label><span>业务类型 <span class="required-mark">*</span></span><select v-model="form.kind" aria-label="业务类型" :disabled="Boolean(savedRecord)" @change="resetKind"><option v-for="kind in kinds" :key="kind">{{kind}}</option></select></label><label><span>业务日期 <span class="required-mark">*</span></span><input v-model="form.business_date" type="date" required aria-label="业务日期" :max="today"/></label><label>仓库<input value="主仓库" aria-label="仓库" readonly class="system-number"/></label><label v-if="production"><span>生产工单 <span class="required-mark">*</span></span><InventoryPicker v-model="form.work_order_id" resource="work-orders" label="选择生产工单"/></label><label v-if="form.kind==='销售出库'"><span>销售订单 <span class="required-mark">*</span></span><InventoryPicker v-model="form.order_id" resource="orders" label="选择销售订单"/></label></fieldset>
+<template><el-dialog v-if="numbering.ready.value" class="crm-editor-dialog inventory-document-editor" :model-value="true" :title="document?'编辑库存草稿':'新增库存单据'" width="min(1300px,97vw)" top="3vh" :before-close="guard.requestClose"><form @submit.prevent="save(false)"><EditorDraftNotice :guard="guard"/><div class="inventory-document-scroll"><fieldset class="inventory-document-head" :disabled="busy"><legend>单据信息</legend><p v-if="form.kind==='生产入库'&&inspectionProgress.data.value">{{inspectionProgress.data.value.inspection_required?'已启用强制检验，入库数量须在本工单本批次放行范围内。':'当前产品检验仅提示，请确认质量后办理入库。'}}</p><p v-if="form.kind==='生产入库'&&inspectionProgress.error.value" role="alert">检验进度读取失败，可重新选择工单后重试。保存过账时仍会核对放行规则。</p><p v-if="form.purchase_id">已关联采购订单，确认入库时校验订单物料与剩余数量。</p><AutoNumberField label="单据编号" :value="savedRecord?.document_number"/><label><span>业务类型 <span class="required-mark">*</span></span><select v-model="form.kind" aria-label="业务类型" :disabled="Boolean(savedRecord)" @change="resetKind"><option v-for="kind in kinds" :key="kind">{{kind}}</option></select></label><label><span>业务日期 <span class="required-mark">*</span></span><input v-model="form.business_date" type="date" required aria-label="业务日期" :max="today"/></label><label>仓库<input value="主仓库" aria-label="仓库" readonly class="system-number"/></label><label v-if="production"><span>生产工单 <span class="required-mark">*</span></span><InventoryPicker v-model="form.work_order_id" resource="work-orders" label="选择生产工单"/></label><label v-if="form.kind==='销售出库'"><span>销售订单 <span class="required-mark">*</span></span><InventoryPicker v-model="form.order_id" resource="orders" label="选择销售订单"/></label></fieldset>
 <div class="inventory-section-heading"><h3>物料明细 <small>{{form.lines.length}} 行</small></h3><el-button v-if="form.kind==='生产领料'" text type="primary" :disabled="busy||!form.work_order_id" @click="importRequirements">从工单 BOM 带入建议领料</el-button><span>按货架与批次记账 · 基本单位</span></div><p v-if="materialHint" class="inventory-hint">{{materialHint}}</p>
 <EditableDocumentTable v-model:rows="form.lines" :columns="columns" :new-row="newLine" :copy-row="copyRow" :disabled="busy" label="库存物料明细" add-label="添加物料" row-noun="物料" details-label="追溯与备注" :detail-status="r=>r.inputs.length?'已分配 '+r.inputs.length+' 项投入':'展开追溯与备注'" :detail-filled="r=>Boolean(r.inputs.length||r.source_ledger_id||r.remark)">
 <template #cell-source="{row,index}"><InventoryPicker v-model="row.source_ledger_id" resource="ledger" :label="'原领料流水 '+(index+1)" :params="{kind:'生产领料',work_order:form.work_order_id||'未选择'}" :disabled="busy||!form.work_order_id" @select="source=>chooseSource(row,source)"/></template>

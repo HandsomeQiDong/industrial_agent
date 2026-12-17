@@ -62,6 +62,7 @@ class InventoryLine(Form):
     inputs:list[InputAllocation]=Field(default_factory=list,max_length=100)
     remark:str=Field(default='',max_length=500)
 class DocumentForm(Form):
+    purchase_id:UUID|None=None
     kind:Literal['期初入库','采购入库','生产入库','其他入库','生产领料','生产退料','销售出库','其他出库','货架移位','盘点调整']
     business_date:date
     order_id:str|None=Field(default=None,max_length=50)
@@ -84,7 +85,7 @@ SOURCES={
  'items':("inventory_items i JOIN products p USING(product_id) LEFT JOIN inventory_racks r ON r.rack_id=i.default_rack_id", "i.*,p.category_id AS product_category_id,COALESCE(public.product_category_path(p.category_id),'未分类') AS product_category_path,i.is_active AS stock_is_active,(i.is_active AND p.is_active AND p.can_stock) AS is_active,i.version::text AS version,r.rack_name,public.inventory_item_used(i.item_id) AS used",'i.item_id','i.item_code,i.item_name,i.model',{'category':'i.category','active':"CASE WHEN i.is_active AND p.is_active AND p.can_stock THEN '1' ELSE '0' END",'tracked':"CASE WHEN i.batch_tracked THEN '1' ELSE '0' END"}),
  'racks':('inventory_racks r','r.*,r.version::text AS version','r.rack_id','r.rack_code,r.rack_name',{'active':"CASE WHEN r.is_active THEN '1' ELSE '0' END"}),
  'batches':('inventory_batches b JOIN inventory_items i USING(item_id)','b.*,b.version::text AS version,i.item_name,i.model,i.unit,EXISTS(SELECT 1 FROM inventory_ledger g WHERE g.batch_id=b.batch_id) AS used','b.batch_id','b.batch_code,i.item_code,i.item_name,i.model,b.supplier_batch,b.furnace_number,b.supplier_name',{'item':'b.item_id::text'}),
- 'documents':('inventory_documents d LEFT JOIN production_work_orders w USING(work_order_id)',"d.*,d.version::text AS version,w.work_order_number",'d.document_id','d.document_number,d.remark,d.order_id,w.work_order_number',{'kind':'d.kind','status':'d.status','work_order':'d.work_order_id::text'}),
+ 'documents':('inventory_documents d LEFT JOIN production_work_orders w USING(work_order_id)',"d.*,d.version::text AS version,w.work_order_number",'d.document_id','d.document_number,d.remark,d.order_id,w.work_order_number',{'kind':'d.kind','status':'d.status','work_order':'d.work_order_id::text','purchase':'d.purchase_id::text','order':'d.order_id'}),
  'balances':('inventory_balances b JOIN inventory_items i USING(item_id) JOIN inventory_racks r USING(rack_id) LEFT JOIN inventory_batches t USING(batch_id)',"b.*,b.version::text AS version,i.item_code,i.item_name,i.model,i.unit,i.category,i.batch_tracked,r.rack_name,t.batch_code,t.supplier_batch,t.furnace_number",'b.balance_id','i.item_code,i.item_name,i.model,r.rack_name,t.batch_code,t.supplier_batch,t.furnace_number',{'category':'i.category','rack':'b.rack_id::text','item':'b.item_id::text','batch':'b.batch_id::text'}),
  'ledger':('inventory_ledger g JOIN inventory_items i USING(item_id) JOIN inventory_racks r USING(rack_id) LEFT JOIN inventory_batches b USING(batch_id) JOIN inventory_documents d USING(document_id)',"g.*,g.item_snapshot->>'item_code' AS item_code,g.item_snapshot->>'item_name' AS item_name,g.item_snapshot->>'model' AS model,g.item_snapshot->>'unit' AS unit,r.rack_name,b.batch_code,d.document_number,d.kind,d.business_date,d.status,d.work_order_id,d.order_id",'g.ledger_id','d.document_number,i.item_code,i.item_name,i.model,r.rack_name,b.batch_code',{'item':'g.item_id::text','batch':'g.batch_id::text','work_order':'d.work_order_id::text','kind':'d.kind'})
 }
@@ -177,7 +178,9 @@ def register_inventory_routes(mcp,get_connection,register_response,register_filt
                 issued=conn.execute("SELECT COALESCE(-sum(g.quantity),0) AS n FROM inventory_ledger g JOIN inventory_documents d USING(document_id) WHERE d.work_order_id=%s AND g.item_id=%s AND d.status='已过账' AND g.reverses_id IS NULL AND d.kind IN ('生产领料','生产退料')",(work['work_order_id'],identifier)).fetchone()['n']
                 from decimal import ROUND_CEILING
                 suggested=max(Decimal(0),required-issued).quantize(Decimal(1).scaleb(-item['quantity_precision']),rounding=ROUND_CEILING)
-                result.append({'item':item,'required':required,'net_issued':issued,'suggested':suggested})
+                available=conn.execute('SELECT COALESCE(sum(quantity),0) AS n FROM inventory_balances WHERE item_id=%s',(identifier,)).fetchone()['n']
+                incoming=conn.execute('''SELECT COALESCE(sum(GREATEST(0,(l->>'quantity')::numeric-(SELECT COALESCE(sum(g.quantity),0) FROM inventory_ledger g JOIN inventory_documents d USING(document_id) WHERE d.purchase_id=p.purchase_id AND g.item_id=%s AND d.status='已过账' AND g.reverses_id IS NULL))),0) AS n FROM purchase_orders p CROSS JOIN LATERAL jsonb_array_elements(p.lines) l WHERE p.status='已确认' AND (l->>'item_id')::uuid=%s''',(identifier,identifier)).fetchone()['n']
+                result.append({'item':item,'required':required,'net_issued':issued,'suggested':suggested,'on_hand':available,'shortage':max(Decimal(0),suggested-available),'in_transit':incoming,'net_shortage':max(Decimal(0),suggested-available-incoming)})
             return {'items':result,'unlinked':unlinked,'basis':'工单BOM顶层子件；理论数量扣除本工单已领未退数量，不自动扣库存'}
     @mcp.custom_route('/api/inventory/requirements',methods=['GET'])
     async def material_requirements(request):

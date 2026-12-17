@@ -12,6 +12,7 @@ export const modules = [
     ['cockpit', '经营驾驶舱', 'dashboard'],
     ['delivery', '订单交付分析'],
     ['operations', '生产运行总览'],
+    ['costs', '工单成本核算', 'technicalCost'],
     ['risks', '经营风险预警'],
     ['screen', '工业智能大屏', 'screen']
   ]),
@@ -20,13 +21,13 @@ export const modules = [
     ['quotes', '产品报价', 'quotations'],
     ['orders', '销售订单', 'salesOrders'],
     ['tracking', '订单跟踪'],
-    ['deliveries', '交付管理']
+    ['deliveries', '交付管理', 'fulfillment']
   ]),
   section('planning', '计划管理', 'Calendar', [
     ['plans', '生产计划', 'productionPlans'],
     ['work-orders', '生产工单', 'workOrders'],
     ['capacity', '产能分析'],
-    ['materials', '物料需求计划'],
+    ['materials', '物料需求计划', 'materialDemand'],
     ['scheduling', '智能排程']
   ]),
   section('production', '生产管理', 'OfficeBuilding', [
@@ -58,18 +59,18 @@ export const modules = [
   section('quality', '质量管理', 'CircleCheck', [
     ['incoming', '来料检验', 'records'],
     ['process', '过程检验', 'records'],
-    ['final', '成品检验', 'records'],
-    ['defects', '不合格品管理'],
-    ['trace', '质量追溯'],
+    ['final', '成品检验', 'fulfillment'],
+    ['defects', '不合格品管理', 'fulfillment'],
+    ['trace', '质量追溯', 'fulfillment'],
     ['statistics', '质量统计分析']
   ]),
   section('process', '工艺管理', 'Connection', [
     ['products', '产品管理', 'products'],
     ['bom', '产品 BOM', 'boms'],
-    ['routes', '工艺路线'],
+    ['routes', '工艺路线', 'technicalCost'],
     ['steps', '工序管理'],
-    ['drawings', '产品图纸'],
-    ['instructions', '作业指导书']
+    ['drawings', '产品图纸', 'technicalCost'],
+    ['instructions', '作业指导书', 'technicalCost']
   ]),
   section('equipment', '设备管理', 'Monitor', [
     ['assets', '设备台账', 'equipmentRegistry'],

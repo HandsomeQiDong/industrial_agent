@@ -21,11 +21,11 @@ import ProductCategorySelect from '../../components/common/ProductCategorySelect
 const props=defineProps({page:Object}),router=useRouter()
 const pageKey=props.page.id.split('.')[1],resource=['items','racks','batches','ledger'].includes(pageKey)?pageKey:pageKey==='trace'?'batches':['movements','moves','counts'].includes(pageKey)?'documents':'balances'
 const keyword=usePageQuery('keyword'),category=usePageQuery('category'),status=usePageQuery('status'),kind=usePageQuery('kind'),rack=usePageQuery('rack'),active=usePageQuery('active'),selected=usePageQuery('record', { record:true }),item=usePageQuery('item'),batch=usePageQuery('batch')
-const productCategory=usePageQuery('product_category')
+const productCategory=usePageQuery('product_category'),workOrder=usePageQuery('work_order'),purchase=usePageQuery('purchase'),sourceOrder=usePageQuery('order')
 const fixedKind=pageKey==='moves'?'货架移位':pageKey==='counts'?'盘点调整':'',legacyCategory={raw:'原材料',wip:'半成品',finished:'成品'}[pageKey]||''
-const filters=()=>({keyword:keyword.value,category:category.value||legacyCategory,status:status.value,kind:fixedKind||kind.value,rack:rack.value,active:active.value,item:item.value,batch:batch.value,product_category_id:resource==='items'?productCategory.value:undefined})
+const filters=()=>({order:sourceOrder.value,purchase:purchase.value,work_order:workOrder.value,keyword:keyword.value,category:category.value||legacyCategory,status:status.value,kind:fixedKind||kind.value,rack:rack.value,active:active.value,item:item.value,batch:batch.value,product_category_id:resource==='items'?productCategory.value:undefined})
 const {data,loading,error,refresh}=useRegister('/api/inventory/'+resource,filters,selected,{retainData:true})
-const {filtersActive,resetFilters}=useQueryFilterReset({keyword,category,status,kind,rack,active,item,batch,product_category:productCategory})
+const {filtersActive,resetFilters}=useQueryFilterReset({order:sourceOrder,purchase,work_order:workOrder,keyword,category,status,kind,rack,active,item,batch,product_category:productCategory})
 const editor=ref(false),editing=ref(null),busy=ref(false),exporting=ref(false),detailTab=ref('ledger'),attachmentBusy=ref(false)
 const workspace=useResource(async(identifier,signal)=>{const {data}=await axios.get('/api/inventory/workspace',{params:{[resource==='documents'?'document_id':'batch_id']:identifier},signal,timeout:15000});return data})
 watch(selected,value=>{detailTab.value='ledger';if(value&&['documents','batches'].includes(resource))workspace.load(value)},{immediate:true})
@@ -66,7 +66,7 @@ onBeforeUnmount(()=>exportRequest?.abort())
 <template><div class="crm-workspace inventory-workspace">
 <ProductEditor v-if="editor&&resource==='items'&&!editing" force-stock initial-stock-category="原材料" @close="editor=false" @saved="saved"/>
 <InventoryMasterEditor v-if="editor&&master&&(resource!=='items'||editing)" :resource="resource" :record="editing" @close="editor=false" @saved="saved"/>
-<InventoryDocumentEditor v-if="editor&&resource==='documents'" :document="editing" :initial-kind="fixedKind||'采购入库'" :catalog="detail||undefined" @close="editor=false" @saved="saved"/>
+<InventoryDocumentEditor v-if="editor&&resource==='documents'" :document="editing" :initial-kind="fixedKind||kind||'采购入库'" :initial-order="sourceOrder" :catalog="detail||undefined" @close="editor=false" @saved="saved"/>
 <DocumentWorkspace :label="page.title" :record="master" :selected="activeId" :rows="data?.items" :id-key="keys[resource]"
   :ready="Boolean(archive || record || detail?.batch)" :loading="isArchive?loading:workspace.loading.value"
   :error="isArchive?error:workspace.error.value" :busy="busy || attachmentBusy"

@@ -4,10 +4,13 @@ import { checkSession, currentUser, pageAllowed } from '../stores/auth.js'
 import { preferences } from '../stores/preferences.js'
 
 const views = {
+  technicalCost: () => import('../views/operations/TechnicalCostPage.vue'),
+  materialDemand: () => import('../views/planning/MaterialDemand.vue'),
+  fulfillment: () => import('../views/operations/FulfillmentPage.vue'),
   dashboard: () => import('../views/dashboard/DashboardView.vue'),
   screen: () => import('../views/dashboard/FactoryScreen.vue'),
   records: () => import('../views/operations/RegisterView.vue'),
-  purchaseOrders: () => import('../views/procurement/PurchaseOrders.vue'),
+  purchaseOrders: () => import('../views/procurement/PurchaseWorkspace.vue'),
   salesOrders: () => import('../views/operations/SalesOrders.vue'),
   customers: () => import('../views/operations/CustomerManagement.vue'),
   quotations: () => import('../views/operations/Quotations.vue'),

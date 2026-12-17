@@ -6,6 +6,7 @@ import {useResource} from '../composables/useResource.js'
 import {productOptions} from '../stores/productCatalog.js'
 import {fields,purposes,display,changeRows} from '../utils/productWorkspace.js'
 import {productReadiness} from '../utils/productReadiness.js'
+import QualityPolicy from './QualityPolicy.vue'
 import ProductReview from './ProductReview.vue'
 import RequestState from './RequestState.vue'
 import DocumentDrawer from './common/DocumentDrawer.vue'
@@ -131,6 +132,7 @@ const link=computed(()=>links[section.value])
     </dl>
   </section>
   <ProductReview v-if="panel==='review'" :detail="detail" :report="report" @close="panel=''"/>
+  <QualityPolicy :product-id="detail.product_id"/>
   <DocumentDrawer :open="panel==='sources'" title="参数模板来源" @close="panel=''">
     <p class="muted">此处为当前产品使用的模板版本。历史单据保留原始快照。</p>
     <ol v-if="detail.template_sources?.length"><li v-for="(source,index) in detail.template_sources" :key="index">{{source.name}} · V{{source.revision}}</li></ol>

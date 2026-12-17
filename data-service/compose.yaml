@@ -43,6 +43,12 @@ services:
       - ./migrations/024_number_reservations.sql:/docker-entrypoint-initdb.d/23-number-reservations.sql:ro
       - ./migrations/025_equipment_registry.sql:/docker-entrypoint-initdb.d/24-equipment-registry.sql:ro
 
+      - ./migrations/026_quality_delivery.sql:/docker-entrypoint-initdb.d/25-quality-delivery.sql:ro
+
+      - ./migrations/027_purchase_orders.sql:/docker-entrypoint-initdb.d/26-purchase-orders.sql:ro
+
+      - ./migrations/028_technical_costs.sql:/docker-entrypoint-initdb.d/27-technical-costs.sql:ro
+
     networks:
       - delivery-network
 
