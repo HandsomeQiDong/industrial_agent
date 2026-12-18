@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 export const filterContext=Symbol('workspace-filters')
 const labels={keyword:'搜索',category:'分类',industry:'行业',contact:'联系人',owner:'负责人',order:'订单',customer:'客户',
   date_from:'报价起日',date_to:'报价止日',start_from:'开始日期自',start_to:'开始日期至',plan:'计划',mine:'仅我的',todo:'仅待办',
-  status:'状态',kind:'类型',rack:'货架',active:'启用状态',item:'物料',batch:'批次',product_category:'产品分类',role:'角色',location:'位置',view:'视图'}
+  status:'状态',kind:'类型',rack:'货架',active:'启用状态',item:'物料',batch:'批次',product_category:'产品分类',role:'角色',location:'位置',department:'责任部门',criticality:'关键等级',view:'视图'}
 const aliases={active:{1:'启用',0:'停用'},role:{admin:'管理员',operator:'业务操作员',viewer:'只读用户'},view:{critical:'关键设备',inactive:'停用设备',mine:'我的设备'}}
 function describe(key,value){
   if(key.endsWith('_empty'))return '未填写'

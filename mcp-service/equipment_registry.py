@@ -32,6 +32,7 @@ class Category(Fields):
 
 
 class Location(Fields):
+    workshop_id: UUID | None = None
     name: str = Field(min_length=1, max_length=100)
     parent_id: UUID | None = None
     kind: Literal['工厂', '车间', '产线/工作中心', '工位']
@@ -109,7 +110,9 @@ class Entry(Fields):
     title: str = Field(min_length=1, max_length=200)
     details: str = Field(default='', max_length=10000)
     occurred_on: date
-    status: Literal['待处理', '已完成', '已取消'] = '已完成'
+    status: Literal['待处理', '已完成', '已取消'] = Field(
+        default_factory=lambda data: '待处理' if data.get('kind') in ('故障', '维修') else '已完成'
+    )
     url: str = Field(default='', max_length=2000)
     item_id: UUID | None = None
     work_order_id: UUID | None = None
@@ -195,6 +198,10 @@ def equipment_filters(params, uid):
     for key, column in [('category', 'e.category_id'), ('status', 'e.management_status')]:
         if params.get(key):
             values.append(UUID(params[key]) if key == 'category' else params[key]); where.append(column + '=%s')
+    for key, column in [('department', 'e.department'), ('criticality', 'e.criticality'), ('owner', 'e.owner_id')]:
+        if params.get(key):
+            where.append(column + '=%s')
+            values.append(UUID(params[key]) if key == 'owner' else params[key])
     if params.get('location'):
         values.append(UUID(params['location']))
         where.append('e.location_id IN (WITH RECURSIVE tree AS (SELECT location_id FROM equipment_locations WHERE location_id=%s UNION ALL SELECT l.location_id FROM equipment_locations l JOIN tree t ON l.parent_id=t.location_id) SELECT location_id FROM tree)')
@@ -210,8 +217,17 @@ def equipment_filters(params, uid):
 def register_equipment_routes(mcp, get_connection, csv_cell):
     def options(conn):
         return {
+            'departments': [r['name'] for r in conn.execute(
+                "SELECT DISTINCT name FROM org_units WHERE kind='部门' AND org_available(unit_id) ORDER BY name")],
+            'workshops': conn.execute("""SELECT u.unit_id,u.name,p.name AS parent_name
+                FROM org_units u LEFT JOIN org_units p ON p.unit_id=u.parent_id
+                WHERE u.kind='车间' AND org_available(u.unit_id) ORDER BY p.name,u.name""").fetchall(),
             'categories': conn.execute('SELECT *,version::text AS version FROM equipment_categories ORDER BY name').fetchall(),
-            'locations': location_paths(conn.execute('SELECT *,version::text AS version FROM equipment_locations ORDER BY name').fetchall()),
+            'locations': location_paths(conn.execute("""SELECT l.*,l.version::text AS version,u.name AS workshop
+                FROM equipment_locations l LEFT JOIN org_resource_links r
+                ON r.resource_kind='生产位置' AND r.resource_id=l.location_id AND r.active
+                LEFT JOIN org_units u ON u.unit_id=r.unit_id AND u.kind='车间' AND org_available(u.unit_id)
+                ORDER BY l.name""").fetchall()),
             'owners': conn.execute('SELECT user_id,username,display_name,is_active FROM auth.users ORDER BY display_name,username').fetchall(),
             'equipment': conn.execute('SELECT equipment_id,equipment_code,name,parent_id,management_status FROM equipment ORDER BY equipment_code').fetchall(),
         }
@@ -225,9 +241,20 @@ def register_equipment_routes(mcp, get_connection, csv_cell):
             raise ValueError('请提供有效版本')
         if body.action == 'create' and not model.request_id:
             raise ValueError('新建请求标识缺失，请重新打开登记表')
-        return conn.execute('SELECT public.equipment_write(%s,%s,%s,%s,%s,%s,%s) AS identifier',
+        workshop = model.workshop_id if body.action == 'location' else None
+        if workshop:
+            if body.identifier or model.kind != '车间' or not conn.execute(
+                    "SELECT 1 FROM org_units WHERE unit_id=%s AND kind='车间' AND org_available(unit_id)",
+                    (workshop,)).fetchone():
+                raise ValueError('仅新增车间位置时可关联有效车间')
+        result = conn.execute('SELECT public.equipment_write(%s,%s,%s,%s,%s,%s,%s) AS identifier',
                             (body.action, Jsonb(model.model_dump(mode='json')), body.identifier,
                              int(body.version) if body.version else None, actor['user_id'], actor['csrf_token'], body.reason)).fetchone()
+        if workshop:
+            conn.execute("SELECT set_config('app.actor',%s,true)", (actor['username'],))
+            conn.execute("""INSERT INTO org_resource_links(resource_kind, resource_id, unit_id, remark)
+                            VALUES ('生产位置',%s,%s,%s)""", (result['identifier'], workshop, body.reason))
+        return result
 
     @mcp.custom_route('/api/equipment/options', methods=['GET'])
     async def get_options(request):
@@ -260,6 +287,10 @@ def register_equipment_routes(mcp, get_connection, csv_cell):
                     page = min(page, max(1, (total + 19) // 20))
                     rows = conn.execute('SELECT ' + COLUMNS + SOURCE + where + ' ORDER BY e.created_at DESC,e.equipment_id LIMIT 20 OFFSET %s', [*values, (page - 1) * 20]).fetchall()
                     detail = conn.execute('SELECT ' + COLUMNS + SOURCE + ' WHERE e.equipment_id=%s', (selected,)).fetchone() if selected else None
+                    if detail:
+                        detail['pending_count'] = conn.execute("""SELECT count(*) AS n FROM equipment_entries
+                            WHERE equipment_id=%s AND status='待处理' AND kind IN ('故障','维修','保养','点检')""",
+                            (selected,)).fetchone()['n']
                     for row in [*rows, *([detail] if detail else [])]:
                         row.update(location_path=paths.get(str(row['location_id']), ''), runtime_status='未知', health_status='未评估', communication_status='未接入', observed_at=None)
                     return {'items': rows, 'total': total, 'page': page, 'page_size': 20, 'selected': detail}

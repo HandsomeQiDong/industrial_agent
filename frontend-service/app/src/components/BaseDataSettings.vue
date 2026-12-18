@@ -1,4 +1,17 @@
 <script setup>
+import EquipmentConfiguration from '../views/equipment/EquipmentConfiguration.vue'
+const equipmentOptions = ref(null)
+const openingEquipment = ref(false)
+async function openEquipment() {
+  openingEquipment.value = true
+  try {
+    equipmentOptions.value = (await axios.get('/api/equipment/options', { timeout: 15000 })).data
+  } catch (error) {
+    ElMessage.error(error.response?.data?.error || '设备基础数据读取失败')
+  } finally {
+    openingEquipment.value = false
+  }
+}
 import { computed, onMounted, ref } from 'vue'
 import axios from 'axios'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
@@ -29,7 +42,9 @@ async function save(){
  }catch(cause){error.value=cause.response?.data?.error||'保存失败，请重试'}finally{busy.value=false}
 }
 </script>
-<template><section class="base-data-settings"><div class="settings-section-heading"><div><h2>基础数据</h2><p>统一维护报价的币种和计量单位。停用后不可用于新录入，历史单据继续保留原值。</p></div><DataActionButton :loading="loading" :disabled="busy" :action="load"/></div>
+<template><section class="base-data-settings"><div class="settings-section-heading"><div><h2>基础数据</h2><p>维护设备分类、生产位置、报价币种和计量单位。停用后不可用于新录入，历史单据继续保留原值。</p></div><el-button :loading="openingEquipment" :disabled="busy" @click="openEquipment">设备分类与生产位置</el-button>
+<EquipmentConfiguration v-if="equipmentOptions" :options="equipmentOptions" @close="equipmentOptions=null" @saved="ElMessage.success('设备基础数据已保存')"/>
+<DataActionButton :loading="loading" :disabled="busy" :action="load"/></div>
 <div class="base-data-tabs" role="group" aria-label="基础数据分类"><el-button :type="category==='currency'?'primary':'default'" @click="category='currency'">币种</el-button><el-button :type="category==='unit'?'primary':'default'" @click="category='unit'">计量单位</el-button></div>
 <p v-if="baseDataError" role="alert" class="base-data-error">{{baseDataError}}</p>
 <el-table :data="entries" :aria-busy="loading" row-key="code"><el-table-column prop="code" label="编码" width="100"/><el-table-column prop="name" label="名称" min-width="100"/><el-table-column prop="group_name" label="分类" width="80"/><el-table-column prop="sort_order" label="排序" width="70"/><el-table-column label="状态" width="80"><template #default="{row}">{{row.is_active?'启用':'停用'}}</template></el-table-column><el-table-column label="默认值" width="80"><template #default="{row}">{{row.is_default?'默认':'—'}}</template></el-table-column><el-table-column label="操作" width="80"><template #default="{row}"><el-button link type="primary" :disabled="loading||busy" @click="edit(row)">编辑</el-button></template></el-table-column></el-table>
