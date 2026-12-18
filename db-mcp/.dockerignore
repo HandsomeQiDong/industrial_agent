@@ -12,5 +12,8 @@
 !inventory.py
 !sales_orders.py
 !number_reservations.py
+!equipment_registry.py
+!organization.py
+!fulfillment.py
 !releases/
 !releases/*.json
