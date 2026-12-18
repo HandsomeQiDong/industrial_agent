@@ -10,7 +10,7 @@ import ColumnFilter from '../../components/common/ColumnFilter.vue'
 import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
 import { canWrite } from '../../stores/auth.js'
 import { computed, onMounted, ref, watch } from 'vue'
-import { Search } from '@element-plus/icons-vue'
+import { ArrowDown, Search } from '@element-plus/icons-vue'
 import axios from 'axios'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRegister } from '../../composables/useRegister.js'
@@ -90,12 +90,22 @@ const permittedActions = computed(() => {
   if(!canWrite.value)return []
   const q=detail.value
   if(!q) return []
-  if(q.status==='草稿') return [['publish','确认已报价'],['cancel','作废']]
-  if(q.status==='已报价') return [['accept','记录接受'],['reject','记录拒绝'],['revise','修订报价'],['cancel','作废']]
-  if(q.status==='已拒绝') return [['revise','修订报价'],['cancel','作废']]
-  if(q.status==='已接受' && !q.converted_at && (q.currency||'CNY')==='CNY') return [['convert','生成销售订单']]
+  if(q.status==='草稿') return [['publish','标记已报价']]
+  if(q.status==='已报价') return [['accept','记录接受'],['reject','记录拒绝'],['revise','修订'],['cancel','作废报价']]
+  if(q.status==='已拒绝') return [['revise','修订'],['cancel','作废报价']]
+  if(q.status==='已接受' && !q.converted_at && (q.currency||'CNY')==='CNY') return [['convert','生成订单']]
   return []
 })
+const feedbackActions=computed(()=>permittedActions.value.filter(([action])=>['accept','reject'].includes(action)))
+const mainActions=computed(()=>permittedActions.value.filter(([action])=>!['accept','reject','cancel'].includes(action)))
+const secondaryActions=computed(()=>permittedActions.value.filter(([action])=>action==='cancel'))
+const actionsDisabled=computed(()=>busy.value||loading.value||Boolean(error.value))
+function menuAction(action){
+  if(actionsDisabled.value)return
+  if(action==='delete')return removeDraft()
+  const entry=permittedActions.value.find(([key])=>key===action)
+  if(entry)return act(...entry)
+}
 async function act(action,label) {
   if(busy.value) return
   busy.value=true
@@ -111,7 +121,11 @@ async function act(action,label) {
     } else {
       await ElMessageBox.confirm(action==='convert'
         ? '将整份报价生成一张销售订单，每条产品对应一行明细；沿用成交价格、折扣、税率和商务条款，整单运费只计一次。确认生成？'
-        : '确认执行「'+label+'」？',label,{confirmButtonText:'确认',cancelButtonText:'取消'})
+        : action==='publish'
+          ? '将草稿标记为已报价，后续修改需创建修订版本。此操作不会自动发送给客户。确认继续？'
+          : action==='cancel'
+            ? '作废后保留报价记录，该版本不能继续成交或转单。确认作废？'
+            : '确认执行「'+label+'」？',label,{confirmButtonText:'确认',cancelButtonText:'取消'})
     }
     const {data:result}=await axios.patch('/api/quotations',body)
     if(selectedId.value===result.quotation_id) await refresh()
@@ -124,9 +138,10 @@ async function act(action,label) {
   } finally {busy.value=false}
 }
 async function removeDraft() {
+  if(actionsDisabled.value)return
   busy.value=true
   try {
-    await ElMessageBox.confirm('确认删除当前草稿及产品明细？','删除报价草稿',{confirmButtonText:'确认删除',cancelButtonText:'取消',type:'warning'})
+    await ElMessageBox.confirm('删除后无法恢复。确认删除当前草稿及产品明细？','删除报价草稿',{confirmButtonText:'确认删除',cancelButtonText:'取消',type:'warning'})
     await axios.delete('/api/quotations',{data:{quotation_id:detail.value.quotation_id,version:detail.value.version}})
     selectedId.value=''
   } catch(cause) {
@@ -195,17 +210,27 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
         <span class="crm-status" :data-tone="statusTone(detail.status)">{{detail.status}}</span>
         <span v-if="detail.converted_at" class="muted">已转单</span>
         <span v-if="detail.expired && ['草稿','已报价'].includes(detail.status)" class="sales-warning">已过期</span>
-        <div class="workspace-actions" role="group" aria-label="报价操作">
-        <el-button v-if="canWrite&&detail.status==='草稿'" :disabled="busy || loading || Boolean(error)" @click="edit(detail)">编辑草稿</el-button>
-        <el-button v-for="([action,label],index) in permittedActions" :type="index===0?'primary':undefined" :key="action" :disabled="busy || loading || Boolean(error)" @click="act(action,label)">{{label}}</el-button>
-        <el-button :disabled="loading || Boolean(error)" @click="print">打印 / 保存 PDF</el-button>
-        <el-button v-if="canWrite&&detail.status==='草稿'" type="danger" text :disabled="busy || loading || Boolean(error)" @click="removeDraft">删除草稿</el-button>
-        <el-button text :disabled="loading || Boolean(error)" @click="showHistory">查看历史版本</el-button>
+        <div class="workspace-actions quote-actions" role="group" aria-label="报价操作">
+          <el-button v-if="canWrite&&detail.status==='草稿'" :disabled="actionsDisabled" @click="edit(detail)">编辑</el-button>
+          <el-dropdown v-if="feedbackActions.length" trigger="click" :disabled="actionsDisabled" @command="menuAction">
+            <el-button type="primary" :disabled="actionsDisabled">客户反馈<el-icon><ArrowDown/></el-icon></el-button>
+            <template #dropdown><el-dropdown-menu><el-dropdown-item v-for="[action,label] in feedbackActions" :key="action" :command="action">{{label}}</el-dropdown-item></el-dropdown-menu></template>
+          </el-dropdown>
+          <el-button v-for="([action,label],index) in mainActions" :type="index===0&&!feedbackActions.length?'primary':undefined" :key="action" :disabled="actionsDisabled" @click="act(action,label)">{{label}}</el-button>
+          <el-button :disabled="actionsDisabled" title="打开打印预览，可打印或另存为 PDF" @click="print">打印 / PDF</el-button>
+          <el-dropdown v-if="secondaryActions.length||(canWrite&&detail.status==='草稿')" trigger="click" :disabled="actionsDisabled" @command="menuAction">
+            <el-button :disabled="actionsDisabled">更多<el-icon><ArrowDown/></el-icon></el-button>
+            <template #dropdown><el-dropdown-menu>
+              <el-dropdown-item v-for="[action,label] in secondaryActions" :key="action" :command="action" class="quote-danger">{{label}}</el-dropdown-item>
+              <el-dropdown-item v-if="canWrite&&detail.status==='草稿'" command="delete" class="quote-danger">删除草稿</el-dropdown-item>
+            </el-dropdown-menu></template>
+          </el-dropdown>
         </div>
       </header>
       <div class="quote-context">
         <div><strong>{{quotationCustomer(detail).customer_name}}</strong>
-          <span>{{detail.quotation_number}} / V{{detail.revision}}</span>
+          <span>{{detail.quotation_number}}</span>
+          <el-button link type="primary" :disabled="actionsDisabled" aria-label="查看报价历史版本" @click="showHistory">V{{detail.revision}} · 历史版本</el-button>
         </div>
         <div>含税总额（{{detail.currency || 'CNY'}}）<strong class="quote-amount">{{detail.grand_total}}</strong></div>
       </div>
@@ -259,6 +284,10 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
   </DocumentWorkspace>
 </template>
 <style scoped>
+.quote-actions .el-button+.el-button{margin-left:0}
+.quote-actions .el-icon{margin-left:6px}
+.quote-danger{color:var(--danger)}
+
 .quote-party-filters { display:inline-flex; align-items:center; gap:4px; }
 .quote-customer-select { width:100%; }
 .column-filter-field { display:flex; flex-direction:column; gap:6px; margin-bottom:12px; color:var(--muted); font-size:var(--type-small); }
