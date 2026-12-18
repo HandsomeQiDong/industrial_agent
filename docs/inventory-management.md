@@ -37,13 +37,13 @@
 先同步代码，确认已执行004–019迁移。已有数据库仅执行本次020；不要重跑全部旧迁移，不删除Docker数据卷。
 
 ```sh
-sudo docker exec -i delivery-postgres sh -c \
+sudo docker exec -i postgres sh -c \
 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
-< data-service/migrations/020_inventory.sql
+< db-server/migrations/020_inventory.sql
 
-sudo docker restart python-dev node-dev
+sudo docker restart db-mcp frontend-server
 
-sudo docker exec python-dev python notifications.py releases/2026-12-inventory.json
+sudo docker exec db-mcp python notifications.py releases/2026-12-inventory.json
 ```
 
 项目使用源码挂载时重启加载变更；使用自建镜像时先按现有Compose部署方式重建前端、后端镜像（后端新增inventory.py），再启动服务。发布通知为可选步骤，固定通知ID可重复执行。

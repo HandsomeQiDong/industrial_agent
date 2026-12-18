@@ -37,20 +37,20 @@
 同步本次代码后，短暂停止前后端，保持PostgreSQL运行：
 
 ```sh
-sudo docker stop python-dev node-dev
+sudo docker stop db-mcp frontend-server
 
-sudo docker exec -i delivery-postgres sh -c \
+sudo docker exec -i postgres sh -c \
 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
-< data-service/migrations/021_product_master.sql
+< db-server/migrations/021_product_master.sql
 
 # 仅在迁移成功后启动
-sudo docker start python-dev node-dev
+sudo docker start db-mcp frontend-server
 
 # 可选：发布本次产品更新，固定ID避免重复通知
-sudo docker exec python-dev python notifications.py releases/2026-12-product-master-foundation.json
+sudo docker exec db-mcp python notifications.py releases/2026-12-product-master-foundation.json
 ```
 
-上述命令适用于仓库当前的源码挂载Compose部署。本次没有新增Python或前端依赖；Vite代理配置有更新，node-dev必须重启。若使用自行构建的发布镜像，请在迁移成功后重建并启动相应前后端镜像；生产静态站点在 `frontend-service/app` 执行 `npm ci && npm run build`，发布新的dist。不要覆盖现有环境变量和DSH地址。
+上述命令适用于仓库当前的源码挂载Compose部署。本次没有新增Python或前端依赖；Vite代理配置有更新，frontend-server必须重启。若使用自行构建的发布镜像，请在迁移成功后重建并启动相应前后端镜像；生产静态站点在 `frontend-server/app` 执行 `npm ci && npm run build`，发布新的dist。不要覆盖现有环境变量和DSH地址。
 
 迁移在一个事务内执行，失败会回滚；失败时先查看psql报错并修正，不启动新代码。数据库变更不能仅靠回退前端文件撤销，需要按部署前备份恢复整个一致版本。
 

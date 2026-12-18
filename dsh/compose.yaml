@@ -208,7 +208,7 @@ services:
 
     # 将 DSH 容器接入指定的 Docker 网络
     # 使其能够通过容器名或网络别名访问其他服务
-    # 例如 python-dev:8000 和 postgres:5432
+    # 例如 db-mcp:8000 和 postgres:5432
     networks:
       - delivery-network
 

@@ -35,21 +35,21 @@ CSV导入：下载空白模板 → 填写UTF-8 CSV → 校验预览 → 确认�
 
 ```sh
 # 由负责人在目标环境手工执行；本次开发未连接远程环境。
-sudo docker exec -i delivery-postgres sh -c \
+sudo docker exec -i postgres sh -c \
 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
-< data-service/migrations/025_equipment_registry.sql
+< db-server/migrations/025_equipment_registry.sql
 
-sudo docker restart python-dev node-dev
+sudo docker restart db-mcp frontend-server
 ```
 
 迁移必须由数据库所有者/管理员执行，使安全函数由所有者持有；不要用业务读写账号执行。迁移失败由事务整体回滚，核对错误后处理，不能跳过SQL错误继续部署。应用与迁移需配套发布；回退应用时保留新增表及历史，不自动删除台账数据。
 
-可选更新通知由负责人按现有机制发布 `mcp-service/releases/2026-12-equipment-registry.json`，本次不自动推送通知。
+可选更新通知由负责人按现有机制发布 `db-mcp/releases/2026-12-equipment-registry.json`，本次不自动推送通知。
 
 ## 验证
 
-正式回归位于 `mcp-service/tests/test_equipment_registry.py`，使用本地独立 `*_test` 数据库、真实HTTP会话及数据库约束验证建档防重、状态、版本、权限、模板冻结、层级、调拨阻断、CSV预览/导入/导出及生产工单关联。按后端测试说明执行004–025迁移后运行。
+正式回归位于 `db-mcp/tests/test_equipment_registry.py`，使用本地独立 `*_test` 数据库、真实HTTP会话及数据库约束验证建档防重、状态、版本、权限、模板冻结、层级、调拨阻断、CSV预览/导入/导出及生产工单关联。按后端测试说明执行004–025迁移后运行。
 
-二维码独立编码器参照测试：`node --test frontend-service/app/tests/equipment-qr.test.js`。前端构建：在 `frontend-service/app` 执行 `npm run build`。构建输出的既有大包提示不代表运行失败。
+二维码独立编码器参照测试：`node --test frontend-server/app/tests/equipment-qr.test.js`。前端构建：在 `frontend-server/app` 执行 `npm run build`。构建输出的既有大包提示不代表运行失败。
 
 页面验收应覆盖管理员、操作员、只读三角色；创建分类/组织位置/设备；验收投用；未结记录阻断变更；导入错误预览及整批提交；全部结果导出；刷新与失败重试；二维码扫码登录；桌面及手机宽度。真实工厂的扫码可达性、打印机以及PostgreSQL16部署环境需负责人上线后复验。

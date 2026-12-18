@@ -30,7 +30,7 @@ P2 工单成本核算按已过账净领退料和实际报工分钟计算，物�
 
 ## 验证范围
 
-隔离 PostgreSQL 测试位于 `mcp-service/tests/test_fulfillment.py`、`test_purchase_flow.py`、`test_technical_costs.py`，复用原库存、生产测试夹具，仅接受本机且库名以 `_test` 结尾的测试库。覆盖检验数量、并发确认、复检、入库冲销保护、签收差异、采购分批收货、技术资料冻结与有效期、工单版本引用和成本快照。
+隔离 PostgreSQL 测试位于 `db-mcp/tests/test_fulfillment.py`、`test_purchase_flow.py`、`test_technical_costs.py`，复用原库存、生产测试夹具，仅接受本机且库名以 `_test` 结尾的测试库。覆盖检验数量、并发确认、复检、入库冲销保护、签收差异、采购分批收货、技术资料冻结与有效期、工单版本引用和成本快照。
 
 前端采用现有列表和独立详情组件。本轮需额外人工验收窄屏、深色模式、文件上传下载、跨页面返回位置及打印场景。源码编译或数据库测试不能替代浏览器实机验收。
 

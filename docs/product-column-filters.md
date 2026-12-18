@@ -31,7 +31,7 @@
 同步本次前后端代码，保留服务器原`.env`，在ECS项目根目录执行：
 
 ```sh
-sudo docker restart python-dev node-dev
+sudo docker restart db-mcp frontend-server
 ```
 
 浏览器按`Ctrl + F5`强制刷新。必须同时更新前后端，避免新型号/单位筛选被旧接口忽略。自建镜像部署按原Compose配置重建前后端；静态前端按原流程重新构建发布。
@@ -39,7 +39,7 @@ sudo docker restart python-dev node-dev
 可选发布产品更新通知：
 
 ```sh
-sudo docker exec python-dev python notifications.py releases/2026-12-product-column-filters.json
+sudo docker exec db-mcp python notifications.py releases/2026-12-product-column-filters.json
 ```
 
 ## 本地验证

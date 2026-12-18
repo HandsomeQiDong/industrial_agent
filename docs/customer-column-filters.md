@@ -22,11 +22,11 @@
 - `components/common/ColumnFilter.vue`：复用原Element Plus漏斗图标和浮层，提供缓冲输入、确认/取消、单列清除、空值模式、键盘及焦点恢复。
 - `views/operations/CustomerManagement.vue`：四列表头接入、删除顶部阶段控件、统一查询/重置/导出参数；CRUD、新增及其他布局保留。
 - `composables/useRegister.js`：增加可选保留上次数据参数，客户页启用以保持表头和焦点；加载时说明暂显上次结果，失败可继续改筛选或重试。其他页面默认行为不变。
-- `mcp-service/server.py`：`customer_filters`同时用于客户列表和CSV；阶段沿用category，新增industry/contact/owner及对应`_empty=1`条件，参数绑定及长度验证一致。
-- `mcp-service/tests/test_customer_export.py`：保留原7项导出测试，新增3项组合/分页/空值/输入边界测试。
+- `db-mcp/server.py`：`customer_filters`同时用于客户列表和CSV；阶段沿用category，新增industry/contact/owner及对应`_empty=1`条件，参数绑定及长度验证一致。
+- `db-mcp/tests/test_customer_export.py`：保留原7项导出测试，新增3项组合/分页/空值/输入边界测试。
 - 发布JSON、README、DESIGN和[界面验收记录](testing/ui-acceptance.md)记录使用与部署方式。
 
-前端文件路径均相对`frontend-service/app/src/`。没有新增依赖、接口端点或数据库迁移。
+前端文件路径均相对`frontend-server/app/src/`。没有新增依赖、接口端点或数据库迁移。
 
 ## 验证
 
@@ -42,13 +42,13 @@
 本次**没有新增数据库迁移**，已有环境应保持之前所需迁移完整（当前代码包含022产品分类功能）。同步代码并保留原环境变量/DSH地址后，由部署人员在ECS项目根目录执行：
 
 ```sh
-sudo docker restart python-dev node-dev
+sudo docker restart db-mcp frontend-server
 
 # 可选：发布本次产品更新，固定ID防止重复通知
-sudo docker exec python-dev python notifications.py releases/2026-12-customer-column-filters.json
+sudo docker exec db-mcp python notifications.py releases/2026-12-customer-column-filters.json
 ```
 
-上述适用于仓库当前源码挂载部署。自行构建的镜像需按既有Compose配置重建相应前后端镜像；静态前端在`frontend-service/app`执行`npm ci && npm run build`并发布新的dist。随后浏览器强制刷新。不要为本次筛选改动重跑数据库迁移或清空数据。
+上述适用于仓库当前源码挂载部署。自行构建的镜像需按既有Compose配置重建相应前后端镜像；静态前端在`frontend-server/app`执行`npm ci && npm run build`并发布新的dist。随后浏览器强制刷新。不要为本次筛选改动重跑数据库迁移或清空数据。
 
 部署后核对顶部阶段框已移除、四列图标、组合结果与导出、重置及失败重试。回退时一起恢复本期前后端文件并重启，无数据库降级步骤。
 

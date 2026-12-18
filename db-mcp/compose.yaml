@@ -1,0 +1,32 @@
+# 应用包含的服务
+services:
+  db-mcp:
+    container_name: db-mcp
+    build:
+      context: .    # compose.yaml所在目录，等效于docker build .
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
+
+    restart: unless-stopped
+
+    working_dir: /workspace   # 类似于执行cd /workspace
+
+    command: ["python", "server.py"]    # 指定容器启动时运行：python server.py
+
+    env_file:
+      - .env    # 表示读取 .env 文件，将其中定义的变量注入容器运行环境。
+
+    volumes:
+      - ./:/workspace
+      - ../storage/staging:/data/staging
+      - ../storage/orders:/data/orders
+
+    networks:
+      - delivery-network
+
+
+# 要使用的网络资源
+networks:
+  delivery-network:
+    external: true
+    name: delivery-network

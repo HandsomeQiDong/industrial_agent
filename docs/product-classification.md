@@ -78,12 +78,12 @@
 
 | 文件（相对根目录） | 作用 |
 |---|---|
-| `data-service/migrations/022_product_classification.sql` | 兼容扩展、统一组合器、权限/引用保护、版本与参考初始化 |
-| `data-service/compose.yaml` | 新空库在021之后自动应用022 |
-| `data-service/maintenance/initialize_product_classification.sql` | 可重复的仅参考数据初始化入口 |
-| `data-service/checks/product_classification*.sql` | 迁移前后指纹及迁移后完整性/人工核对队列 |
-| `mcp-service/products.py` | 共享分类查询、参数预览、模板维护、批量调整、历史及CSV |
-| `mcp-service/inventory.py` | 物料分类查询和CSV复用产品分类，不改库存过账 |
+| `db-server/migrations/022_product_classification.sql` | 兼容扩展、统一组合器、权限/引用保护、版本与参考初始化 |
+| `db-server/compose.yaml` | 新空库在021之后自动应用022 |
+| `db-server/maintenance/initialize_product_classification.sql` | 可重复的仅参考数据初始化入口 |
+| `db-server/checks/product_classification*.sql` | 迁移前后指纹及迁移后完整性/人工核对队列 |
+| `db-mcp/products.py` | 共享分类查询、参数预览、模板维护、批量调整、历史及CSV |
+| `db-mcp/inventory.py` | 物料分类查询和CSV复用产品分类，不改库存过账 |
 | `src/components/common/ProductCategorySelect.vue` | 全局分类树选择器 |
 | `src/components/AttributeSchemaEditor.vue` | 可复用参数定义编辑器 |
 | `src/components/ProductCategoryEditor.vue` | 分类/模板配置表单和保护 |
@@ -92,11 +92,11 @@
 | `src/views/system/ProductClassifications.vue` | 独立分类和模板管理页；删除原未使用的ProductCategoryManager |
 | `src/views/process/Products.vue`、`src/views/inventory/InventoryRegister.vue` | 列表筛选、完整路径与属性展示 |
 | `src/stores/productCatalog.js`、`src/config/platform.js`、`src/router/index.js`、`vite.config.js` | 共享数据、导航、权限路由和代理 |
-| `mcp-service/tests/test_product_classification.py` | 新增11项分类/模板/历史/事务专项测试 |
+| `db-mcp/tests/test_product_classification.py` | 新增11项分类/模板/历史/事务专项测试 |
 | 既有产品、主数据、库存测试 | 测试夹具改为正式叶子分类/明确库存主档，保留原业务断言 |
-| `mcp-service/releases/2026-12-product-classification.json`、README、[界面验收记录](testing/ui-acceptance.md)、DESIGN | 手动发布说明、部署与验收资料 |
+| `db-mcp/releases/2026-12-product-classification.json`、README、[界面验收记录](testing/ui-acceptance.md)、DESIGN | 手动发布说明、部署与验收资料 |
 
-表中 `src/` 均相对 `frontend-service/app/`。
+表中 `src/` 均相对 `frontend-server/app/`。
 
 ## 本地验证
 
@@ -114,39 +114,39 @@
 在ECS项目根目录同步本期完整代码（保留现有环境变量及DSH配置），停止前后端写入，保留数据库运行，做备份和指纹：
 
 ```sh
-sudo docker stop python-dev node-dev
-sudo docker exec delivery-postgres sh -c \
+sudo docker stop db-mcp frontend-server
+sudo docker exec postgres sh -c \
 'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > before-product-classification.dump
 
-sudo docker exec -i delivery-postgres sh -c \
+sudo docker exec -i postgres sh -c \
 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
-< data-service/checks/product_classification_fingerprint.sql > classification-before.txt
+< db-server/checks/product_classification_fingerprint.sql > classification-before.txt
 
-sudo docker exec -i delivery-postgres sh -c \
+sudo docker exec -i postgres sh -c \
 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
-< data-service/migrations/022_product_classification.sql
+< db-server/migrations/022_product_classification.sql
 ```
 
 **仅在迁移成功后**执行检查并启动。对比before/after计数和摘要应一致；分类及产品管理字段的预期变化不在指纹中：
 
 ```sh
-sudo docker exec -i delivery-postgres sh -c \
+sudo docker exec -i postgres sh -c \
 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
-< data-service/checks/product_classification_fingerprint.sql > classification-after.txt
+< db-server/checks/product_classification_fingerprint.sql > classification-after.txt
 diff -u classification-before.txt classification-after.txt
 
-sudo docker exec -i delivery-postgres sh -c \
+sudo docker exec -i postgres sh -c \
 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
-< data-service/checks/product_classification.sql
+< db-server/checks/product_classification.sql
 
-sudo docker start python-dev node-dev
+sudo docker start db-mcp frontend-server
 # 可选：发布固定ID的产品更新通知
-sudo docker exec python-dev python notifications.py releases/2026-12-product-classification.json
+sudo docker exec db-mcp python notifications.py releases/2026-12-product-classification.json
 ```
 
-无新增依赖。上述启动适用仓库当前源码挂载部署；镜像部署须更新相应源码后重建前后端镜像再启动。静态发布在 `frontend-service/app` 执行 `npm ci && npm run build` 并发布新的dist。Vite代理有新增路由，node-dev必须重启；浏览器强制刷新。
+无新增依赖。上述启动适用仓库当前源码挂载部署；镜像部署须更新相应源码后重建前后端镜像再启动。静态发布在 `frontend-server/app` 执行 `npm ci && npm run build` 并发布新的dist。Vite代理有新增路由，frontend-server必须重启；浏览器强制刷新。
 
-需要重复运行参考初始化时，仅执行 `data-service/maintenance/initialize_product_classification.sql`（同样经数据库owner执行），不要重跑022结构迁移。初始化标记存在时不覆盖企业配置或补回已停用/移动的分类。
+需要重复运行参考初始化时，仅执行 `db-server/maintenance/initialize_product_classification.sql`（同样经数据库owner执行），不要重跑022结构迁移。初始化标记存在时不覆盖企业配置或补回已停用/移动的分类。
 
 部署后管理员核对目录、停用与未分类队列，真实建一个开发中产品并完成分类/启用；验证普通业务账号不能改分类，历史报价/BOM/库存仍可打开，新品按用途可选，分类筛选与CSV一致。确认原球阀产品归属后再手动批量调整。
 

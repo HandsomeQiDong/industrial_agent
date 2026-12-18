@@ -1,3 +1,7 @@
+# 目录重命名部署
+
+现有环境升级前，请先阅读[目录与容器切换说明](docs/directory-renaming.md)。本次需要重新创建容器并复用原数据库卷，不能仅执行重启命令。
+
 ## 离散制造组织与人员（029版本）
 
 新增组织目录、可预览组织模板、人员与可选账号、岗位、兼岗、成本中心、生产资源归属及业务责任快照。岗位授权可显式启用，按组织范围校验关键业务操作。现有环境须先完成004–028，再执行029并配套更新前后端。未部署ECS。操作说明与范围见[组织管理说明](docs/organization.md)。
@@ -9,11 +13,11 @@
 
 delivery-ai/
 ├── dsh/                  # 智能体服务
-├── data-service/         # PostgreSQL 数据库
-├── mcp-service/          # Python 后端开发
+├── db-server/         # PostgreSQL 数据库
+├── db-mcp/          # Python 后端开发
 ├── storage/              # 企业业务文件
 ├── docs/                 # 部署说明及测试验收记录
-└── frontend-service/     # Node.js 前端开发
+└── frontend-server/     # Node.js 前端开发
 
 ## 离散制造设备台账（025版本）
 
@@ -25,7 +29,7 @@ delivery-ai/
 
 复用客户页表头漏斗，将型号、分类/类型、单位、用途及状态移入列筛选；范围、工艺、交付状态和材料牌号收进更多筛选。保留搜索、重置、数量、右侧导出/刷新及原产品维护流程。列表与CSV使用相同条件，条件更改回到第一页。
 
-本次无新增迁移或依赖，须同步前后端；当前源码挂载部署同步后执行`sudo docker restart python-dev node-dev`并强制刷新浏览器。规则、验收和可选更新通知见[产品列筛选说明](docs/product-column-filters.md)。
+本次无新增迁移或依赖，须同步前后端；当前源码挂载部署同步后执行`sudo docker restart db-mcp frontend-server`并强制刷新浏览器。规则、验收和可选更新通知见[产品列筛选说明](docs/product-column-filters.md)。
 
 ## 新建前分配正式编号（024版本）
 
@@ -35,15 +39,15 @@ delivery-ai/
 
 ## 开发与测试资料
 
-人工验收记录集中在[界面验收记录](docs/testing/ui-acceptance.md)，不放在前端应用目录中。前端设计规范继续保留于[DESIGN.md](frontend-service/app/DESIGN.md)，作为后续界面维护依据。
+人工验收记录集中在[界面验收记录](docs/testing/ui-acceptance.md)，不放在前端应用目录中。前端设计规范继续保留于[DESIGN.md](frontend-server/app/DESIGN.md)，作为后续界面维护依据。
 
 | 位置 | 用途与保留原则 |
 |---|---|
-| `mcp-service/tests/` | 正式后端回归测试与隔离测试夹具；执行方式见[测试说明](mcp-service/tests/README.md) |
-| `data-service/tests/`、`frontend-service/app/tests/` | 数据库迁移与前端地址规则回归测试，保留源码 |
+| `db-mcp/tests/` | 正式后端回归测试与隔离测试夹具；执行方式见[测试说明](db-mcp/tests/README.md) |
+| `db-server/tests/`、`frontend-server/app/tests/` | 数据库迁移与前端地址规则回归测试，保留源码 |
 | `docs/testing/` | 历次人工验收结果及验证范围，统一归档 |
-| `data-service/checks/`、`data-service/maintenance/` | 部署核对与人工运维工具，按对应说明执行 |
-| `data-service/migrations/`、`mcp-service/releases/` | 数据库升级脚本与正式更新通知源，保留历史文件 |
+| `db-server/checks/`、`db-server/maintenance/` | 部署核对与人工运维工具，按对应说明执行 |
+| `db-server/migrations/`、`db-mcp/releases/` | 数据库升级脚本与正式更新通知源，保留历史文件 |
 
 字节码、测试缓存、Vite缓存、覆盖率和浏览器测试报告属于可再生成产物，按忽略规则排除；不将业务数据、环境配置、需求表、依赖锁文件当作测试垃圾清理。
 
@@ -57,7 +61,7 @@ delivery-ai/
 
 客户阶段移至表头，行业、主要联系人/电话、销售负责人同时支持列级筛选。保留搜索、重置及右侧导出/刷新，支持组合筛选、空值和未分配；列表与全部结果CSV共用后端条件。10项客户筛选/导出测试和前端构建通过。
 
-本次没有新增数据库迁移。源码挂载部署同步代码后执行`sudo docker restart python-dev node-dev`，浏览器强制刷新。使用说明、验收及可选更新通知命令见[客户列级筛选部署说明](docs/customer-column-filters.md)。原有022及之前迁移要求仍适用。
+本次没有新增数据库迁移。源码挂载部署同步代码后执行`sudo docker restart db-mcp frontend-server`，浏览器强制刷新。使用说明、验收及可选更新通知命令见[客户列级筛选部署说明](docs/customer-column-filters.md)。原有022及之前迁移要求仍适用。
 
 ## 产品及物料分类标准化（022版本）
 
@@ -80,17 +84,17 @@ delivery-ai/
 已有环境确认已迁移004–019后，先同步代码，再从项目根目录手工执行：
 
 ```sh
-sudo docker exec -i delivery-postgres sh -c \
+sudo docker exec -i postgres sh -c \
 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
-< data-service/migrations/020_inventory.sql
+< db-server/migrations/020_inventory.sql
 
-sudo docker restart python-dev node-dev
+sudo docker restart db-mcp frontend-server
 
 # 可选：发布本期产品更新，固定ID防止重复通知
-sudo docker exec python-dev python notifications.py releases/2026-12-inventory.json
+sudo docker exec db-mcp python notifications.py releases/2026-12-inventory.json
 ```
 
-上述重启适用于源码挂载部署；镜像部署需先按现有Compose配置重建前后端镜像。不要重跑全部旧迁移或删除数据卷。020不清空既有业务表，不创建示例物料、批次或库存，仅创建单仓库控制记录。新数据库通过data-service/compose.yaml自动按顺序初始化。
+上述重启适用于源码挂载部署；镜像部署需先按现有Compose配置重建前后端镜像。不要重跑全部旧迁移或删除数据卷。020不清空既有业务表，不创建示例物料、批次或库存，仅创建单仓库控制记录。新数据库通过db-server/compose.yaml自动按顺序初始化。
 
 部署后先建立真实货架、物料、批次，再录入期初库存。详细规则、范围与验证步骤见[库存管理说明](docs/inventory-management.md)。第一期不含库存预留、成本核算、采购自动收货和检验自动放行；资料附件限5MB的PDF/PNG/JPEG。
 
@@ -117,21 +121,21 @@ sudo docker exec python-dev python notifications.py releases/2026-12-inventory.j
 
 | 文件 | 职责 |
 |---|---|
-| `data-service/migrations/019_products.sql`、`data-service/compose.yaml` | 产品与审计表、索引、编号、快照、引用保护、计划匹配及新库初始化 |
-| `mcp-service/products.py`、`server.py` | 产品CRUD、选项、关联分页、CSV、HTTP/MCP校验、报价到订单传递 |
-| `mcp-service/product_bom.py`、`production_plan.py` | 母件关联、修订继承、按产品ID提供适用BOM |
-| `frontend-service/app/src/views/process/Products.vue` | 列表、详情、筛选、导出、启停、删除及变更记录 |
-| `frontend-service/app/src/components/ProductEditor.vue`、`ProductPicker.vue`、`src/stores/productCatalog.js` | 档案表单、草稿、通用选品和共享分类选项 |
+| `db-server/migrations/019_products.sql`、`db-server/compose.yaml` | 产品与审计表、索引、编号、快照、引用保护、计划匹配及新库初始化 |
+| `db-mcp/products.py`、`server.py` | 产品CRUD、选项、关联分页、CSV、HTTP/MCP校验、报价到订单传递 |
+| `db-mcp/product_bom.py`、`production_plan.py` | 母件关联、修订继承、按产品ID提供适用BOM |
+| `frontend-server/app/src/views/process/Products.vue` | 列表、详情、筛选、导出、启停、删除及变更记录 |
+| `frontend-server/app/src/components/ProductEditor.vue`、`ProductPicker.vue`、`src/stores/productCatalog.js` | 档案表单、草稿、通用选品和共享分类选项 |
 | 报价、订单、BOM的编辑器与详情组件、`EditableDocumentTable.vue` | 关联带入、快照展示、业务跳转及只读控件的键盘导航 |
 | 前端页面注册/路由/代理、后端Dockerfile、规则文案与 `releases/2026-12-products.json` | 注册新页面、接口和部署模块，提供本期产品更新说明 |
-| `mcp-service/tests/test_products.py`、`docs/testing/ui-acceptance.md` | 数据完整性、权限、并发、导出、迁移与浏览器验收说明 |
+| `db-mcp/tests/test_products.py`、`docs/testing/ui-acceptance.md` | 数据完整性、权限、并发、导出、迁移与浏览器验收说明 |
 
 已完成018的环境，同步本期全部文件后，由部署人员在项目根目录手工执行：
 
 ```sh
-sudo docker exec -i delivery-postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < data-service/migrations/019_products.sql
-sudo docker restart python-dev node-dev
-sudo docker exec python-dev python notifications.py releases/2026-12-products.json
+sudo docker exec -i postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db-server/migrations/019_products.sql
+sudo docker restart db-mcp frontend-server
+sudo docker exec db-mcp python notifications.py releases/2026-12-products.json
 ```
 
 019仅执行一次，失败会事务回滚，不要重跑旧迁移或删除数据卷。源码挂载部署需重启前后端；镜像部署重新构建后端（增加 `products.py`）和前端。新空库已挂载019。通知须由部署人员手动发布，源码更新不会自动发送。没有新增依赖，未连接ECS、DSH或生产数据库。
@@ -152,27 +156,27 @@ sudo docker exec python-dev python notifications.py releases/2026-12-products.js
 
 | 文件（相对项目根目录） | 主要修改 |
 |---|---|
-| `frontend-service/app/src/components/QuotationEditor.vue`、`src/assets/styles/quotation-editor.css` | 行内基础信息、动态币种、单位选择、紧凑技术规格、备注增高、单行底栏、本地/服务端草稿状态 |
-| `frontend-service/app/src/assets/styles/business-document.css` | 单据Standard/Compact变量、可复用行内字段和汇总布局 |
-| `frontend-service/app/src/components/common/CompactForm.vue`、`FormField.vue`、`CompactSelect.vue`、`DictionarySelect.vue` | 单据网格、行内标签、紧凑选择、统一字典与历史选项 |
-| `frontend-service/app/src/components/common/DocumentHeader.vue`、`DocumentFooter.vue`、`DocumentSummary.vue`、`IconButton.vue` | 单据标题、弹性底栏、精确字符串金额格式及通用图标操作 |
-| `frontend-service/app/src/components/common/EditableDocumentTable.vue` | 轻量单元格、36px行、图标状态、下拉与键盘事件协调；保留共享表头、复制/移除/添加 |
-| `frontend-service/app/src/components/CustomerPicker.vue` | 保留输入关键词，避免首次展开请求覆盖键盘搜索结果 |
-| `frontend-service/app/src/stores/baseData.js` | 字典缓存、并发去重、默认值、标签与无浮点金额分组格式 |
-| `frontend-service/app/src/components/BaseDataSettings.vue`、`src/views/system/SystemConfiguration.vue` | 管理员基础数据分类、维护表单和错误反馈 |
-| `frontend-service/app/src/views/operations/Quotations.vue`、`src/utils/quotation.js` | 列表、详情及打印币种；外币转单边界；原金额计算函数保持不变 |
-| `frontend-service/app/vite.config.js` | 基础数据接口同源代理 |
-| `mcp-service/base_data.py`、`server.py`、`system_settings.py` | 统一字典API、报价币种字段、明细兼容保存和规则文案 |
-| `data-service/migrations/018_quotation_base_data.sql`、`data-service/compose.yaml` | 原子兼容迁移、字典种子、数据库校验及新库自动初始化挂载 |
-| `mcp-service/Dockerfile`、`releases/2026-12-quotation-compact.json` | 镜像包含基础数据模块、新的产品更新通知源 |
-| `mcp-service/tests/test_quotation_base_data.py`、`mcp-service/tests/README.md`、本README、前端 `DESIGN.md` 和 `docs/testing/ui-acceptance.md` | 后端回归、交付和人工验收说明 |
+| `frontend-server/app/src/components/QuotationEditor.vue`、`src/assets/styles/quotation-editor.css` | 行内基础信息、动态币种、单位选择、紧凑技术规格、备注增高、单行底栏、本地/服务端草稿状态 |
+| `frontend-server/app/src/assets/styles/business-document.css` | 单据Standard/Compact变量、可复用行内字段和汇总布局 |
+| `frontend-server/app/src/components/common/CompactForm.vue`、`FormField.vue`、`CompactSelect.vue`、`DictionarySelect.vue` | 单据网格、行内标签、紧凑选择、统一字典与历史选项 |
+| `frontend-server/app/src/components/common/DocumentHeader.vue`、`DocumentFooter.vue`、`DocumentSummary.vue`、`IconButton.vue` | 单据标题、弹性底栏、精确字符串金额格式及通用图标操作 |
+| `frontend-server/app/src/components/common/EditableDocumentTable.vue` | 轻量单元格、36px行、图标状态、下拉与键盘事件协调；保留共享表头、复制/移除/添加 |
+| `frontend-server/app/src/components/CustomerPicker.vue` | 保留输入关键词，避免首次展开请求覆盖键盘搜索结果 |
+| `frontend-server/app/src/stores/baseData.js` | 字典缓存、并发去重、默认值、标签与无浮点金额分组格式 |
+| `frontend-server/app/src/components/BaseDataSettings.vue`、`src/views/system/SystemConfiguration.vue` | 管理员基础数据分类、维护表单和错误反馈 |
+| `frontend-server/app/src/views/operations/Quotations.vue`、`src/utils/quotation.js` | 列表、详情及打印币种；外币转单边界；原金额计算函数保持不变 |
+| `frontend-server/app/vite.config.js` | 基础数据接口同源代理 |
+| `db-mcp/base_data.py`、`server.py`、`system_settings.py` | 统一字典API、报价币种字段、明细兼容保存和规则文案 |
+| `db-server/migrations/018_quotation_base_data.sql`、`db-server/compose.yaml` | 原子兼容迁移、字典种子、数据库校验及新库自动初始化挂载 |
+| `db-mcp/Dockerfile`、`releases/2026-12-quotation-compact.json` | 镜像包含基础数据模块、新的产品更新通知源 |
+| `db-mcp/tests/test_quotation_base_data.py`、`db-mcp/tests/README.md`、本README、前端 `DESIGN.md` 和 `docs/testing/ui-acceptance.md` | 后端回归、交付和人工验收说明 |
 
 已有017的环境，由部署人员同步本期全部前后端及迁移文件后，手工执行（本次未连接ECS或执行生产迁移）：
 
 ```sh
-sudo docker exec -i delivery-postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < data-service/migrations/018_quotation_base_data.sql
-sudo docker restart python-dev node-dev
-sudo docker exec python-dev python notifications.py releases/2026-12-quotation-compact.json
+sudo docker exec -i postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db-server/migrations/018_quotation_base_data.sql
+sudo docker restart db-mcp frontend-server
+sudo docker exec db-mcp python notifications.py releases/2026-12-quotation-compact.json
 ```
 
 018仅执行一次，失败会事务回滚；不要重跑旧迁移或清空数据库。源码挂载部署重启前后端；镜像部署需重新构建后端（包含 `base_data.py`）和前端。新空库的Compose初始化已挂载018。部署后刷新页面；只更新前端而未迁移和更新后端会导致字典读取或保存失败。
@@ -185,7 +189,7 @@ sudo docker exec python-dev python notifications.py releases/2026-12-quotation-c
 
 远程分页列表复用 `useQueryFilterReset`，显式声明该页所有筛选字段，通过一次路由更新清除关键词、状态、日期及关联客户/订单/计划、负责人等条件，随后由原 `useRegister` 回到第一页并读取数据。详情选中参数和其他页面参数保持不变，不主动关闭详情；生产任务按原默认值恢复“仅看我的工单”和“仅看未结工单”，其他工单页默认不勾选。检验记录沿用本地筛选，设备台账025起使用远程分页筛选。用户管理编辑或执行账号操作时、客户导出期间，重置按钮沿用相应保护状态。
 
-本次仅修改前端并新增产品更新日志，无接口、依赖或数据库迁移变更。源码挂载部署同步后执行 `sudo docker restart node-dev` 并刷新页面；镜像部署重新构建前端。发布通知可执行 `sudo docker exec python-dev python notifications.py releases/2026-12-reset-filters.json`。未连接ECS；本地浏览器使用拦截的测试接口，覆盖16个页面的全部条件重置、默认勾选、分页回到1、单次请求、保留详情参数、禁用占位、独立清除及浅深色/窄屏，不代表生产接口连通性验收。
+本次仅修改前端并新增产品更新日志，无接口、依赖或数据库迁移变更。源码挂载部署同步后执行 `sudo docker restart frontend-server` 并刷新页面；镜像部署重新构建前端。发布通知可执行 `sudo docker exec db-mcp python notifications.py releases/2026-12-reset-filters.json`。未连接ECS；本地浏览器使用拦截的测试接口，覆盖16个页面的全部条件重置、默认勾选、分页回到1、单次请求、保留详情参数、禁用占位、独立清除及浅深色/窄屏，不代表生产接口连通性验收。
 
 ## 报价单据编辑器
 
@@ -197,7 +201,7 @@ sudo docker exec python-dev python notifications.py releases/2026-12-quotation-c
 
 前端金额继续调用原 `quoteAmounts` 精确十进制计算，含税总额包含运费；后端金额计算、字段校验、版本冲突和报价生命周期不变。编辑器仅保留“保存草稿”，后续“确认已报价”等操作仍在报价详情进行，不提供未实现的审批或重复创建按钮。草稿状态明确区分已保存服务端草稿与保存在当前标签页的未提交修改，沿用现有恢复与离开保护。
 
-本次无新增依赖、接口或数据库迁移。已完成017的源码挂载部署同步代码后执行 `sudo docker restart node-dev` 并刷新浏览器；镜像部署重新构建前端。产品更新通知可执行 `sudo docker exec python-dev python notifications.py releases/2026-12-quotation-editor.json`。验收仅使用本机临时PostgreSQL及本地前后端，未连接ECS，覆盖实际POST/PUT、金额对照、技术参数保留、草稿恢复、失败保留、100行与粘性表头、键盘、浅深色和窄屏。
+本次无新增依赖、接口或数据库迁移。已完成017的源码挂载部署同步代码后执行 `sudo docker restart frontend-server` 并刷新浏览器；镜像部署重新构建前端。产品更新通知可执行 `sudo docker exec db-mcp python notifications.py releases/2026-12-quotation-editor.json`。验收仅使用本机临时PostgreSQL及本地前后端，未连接ECS，覆盖实际POST/PUT、金额对照、技术参数保留、草稿恢复、失败保留、100行与粘性表头、键盘、浅深色和窄屏。
 
 ## 客户管理数据导出
 
@@ -205,7 +209,7 @@ sudo docker exec python-dev python notifications.py releases/2026-12-quotation-c
 
 下载文件为 `客户资料-北京时间日期-时间.csv`，UTF-8 BOM编码、中文表头，包含客户档案25项业务字段和创建/更新时间，不导出内部UUID或版本号。金额按数据库十进制值输出，空值为空，逗号、引号、换行按CSV标准转义；可能触发电子表格公式的文本前加单引号。无匹配客户时仅导出表头。接口沿用现有会话和读取权限，内部管理员、操作员及只读账号均可导出本人当前可查阅的客户；不新增数据范围权限或修改业务记录。
 
-本次无新增依赖、数据库表或迁移。已完成017的环境同步前后端代码后，源码挂载部署执行 `sudo docker restart python-dev node-dev`；镜像部署须重新构建前后端。Vite代理已包含新导出路径，不能只更新前端。需要发布产品更新通知时执行 `sudo docker exec python-dev python notifications.py releases/2026-12-customer-export.json`。开发与验收仅使用本机隔离数据库，未连接ECS。
+本次无新增依赖、数据库表或迁移。已完成017的环境同步前后端代码后，源码挂载部署执行 `sudo docker restart db-mcp frontend-server`；镜像部署须重新构建前后端。Vite代理已包含新导出路径，不能只更新前端。需要发布产品更新通知时执行 `sudo docker exec db-mcp python notifications.py releases/2026-12-customer-export.json`。开发与验收仅使用本机隔离数据库，未连接ECS。
 
 ## 数据工具栏与刷新图标统一
 
@@ -213,7 +217,7 @@ sudo docker exec python-dev python notifications.py releases/2026-12-quotation-c
 
 客户档案和BOM物料结构/用料汇总提供CSV导出；其他列表不展示无功能导出按钮。搜索筛选、表格字段、新增入口、异常重试和DSH重新加载逻辑保持原样。工具栏样式调整本身仅修改前端及产品更新日志，无新增迁移或依赖；客户导出须按上文同时更新后端。
 
-已完成017的源码挂载环境，同步代码后执行 `sudo docker restart node-dev` 并刷新浏览器；镜像部署重新构建前端。需要发布产品更新通知时，由部署人员执行 `sudo docker exec python-dev python notifications.py releases/2026-12-table-toolbars.json`。本次开发未连接ECS，浏览器验收采用本地拦截的测试接口，覆盖12个列表路由及关联刷新入口、加载防重、失败恢复、筛选保留、BOM CSV、浅深色和窄屏；不代表生产接口连通性验证。
+已完成017的源码挂载环境，同步代码后执行 `sudo docker restart frontend-server` 并刷新浏览器；镜像部署重新构建前端。需要发布产品更新通知时，由部署人员执行 `sudo docker exec db-mcp python notifications.py releases/2026-12-table-toolbars.json`。本次开发未连接ECS，浏览器验收采用本地拦截的测试接口，覆盖12个列表路由及关联刷新入口、加载防重、失败恢复、筛选保留、BOM CSV、浅深色和窄屏；不代表生产接口连通性验证。
 
 ## 业务编号自动生成（迁移 017）
 
@@ -226,11 +230,11 @@ HTTP 与 MCP 新建时应省略编号字段；更新时省略编号或保持原�
 已有数据库先备份，确认已完成004–016，在项目根目录手动执行一次（本次开发不连接 ECS）：
 
 ```sh
-sudo docker stop python-dev node-dev
-sudo docker exec -i delivery-postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < data-service/migrations/017_business_numbers.sql
+sudo docker stop db-mcp frontend-server
+sudo docker exec -i postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db-server/migrations/017_business_numbers.sql
 # 确认出现 COMMIT 后再继续；失败先排查，不要重复执行已成功的迁移。
-sudo docker start python-dev node-dev
-sudo docker exec python-dev python notifications.py releases/2026-12-business-numbers.json
+sudo docker start db-mcp frontend-server
+sudo docker exec db-mcp python notifications.py releases/2026-12-business-numbers.json
 ```
 
 同步迁移、后端及前端代码后再开放业务写入；源码挂载部署重启即可，镜像部署须重新构建。新数据库通过 Compose 自动执行到017。不需要清库、删除数据卷或重启 DSH。
@@ -241,7 +245,7 @@ sudo docker exec python-dev python notifications.py releases/2026-12-business-nu
 
 服务状态统一为已验证、检查中、检查失败、未确认、未检测。前端已验证仅表示当前页面可访问；后端与数据库已验证仅表示本次订单统计接口和间接数据库读取成功。业务请求失败时数据库显示未确认；DSH始终显示未检测，不因已填地址推断其在线。展开详情固定为服务内容、访问入口、状态依据；数据库未提供浏览器入口，保持空白。服务列表移除设备诊断API条目，不停用设备诊断模块或接口。
 
-本次仅前端布局与文案调整及更新通知，无新增数据库迁移或依赖。已部署到016的环境同步代码后执行 `sudo docker restart node-dev`，刷新浏览器即可。发布通知使用 `sudo docker exec python-dev python notifications.py releases/2026-12-service-pages.json`。尚未完成016的环境仍须先按下文完成DSH地址功能的升级。
+本次仅前端布局与文案调整及更新通知，无新增数据库迁移或依赖。已部署到016的环境同步代码后执行 `sudo docker restart frontend-server`，刷新浏览器即可。发布通知使用 `sudo docker exec db-mcp python notifications.py releases/2026-12-service-pages.json`。尚未完成016的环境仍须先按下文完成DSH地址功能的升级。
 
 ## DSH 服务地址设置（迁移 016）
 
@@ -254,11 +258,11 @@ sudo docker exec python-dev python notifications.py releases/2026-12-business-nu
 在ECS手动同步代码，确认迁移004–015已完成，在项目根目录执行一次：
 
 ```sh
-sudo docker stop python-dev node-dev
-sudo docker exec -i delivery-postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < data-service/migrations/016_dsh_connection.sql
+sudo docker stop db-mcp frontend-server
+sudo docker exec -i postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db-server/migrations/016_dsh_connection.sql
 # 确认出现COMMIT后再继续；不要重复执行已成功的迁移。
-sudo docker start python-dev node-dev
-sudo docker exec python-dev python notifications.py releases/2026-12-dsh-connection.json
+sudo docker start db-mcp frontend-server
+sudo docker exec db-mcp python notifications.py releases/2026-12-dsh-connection.json
 ```
 
 刷新平台后由管理员设置地址，无需再手工创建 `.env.local` 或每次改地址重启前端。新数据库通过Compose自动初始化到016。此部署不需要重启DSH或删除数据卷。
@@ -276,11 +280,11 @@ sudo docker exec python-dev python notifications.py releases/2026-12-dsh-connect
 部署由负责人手动执行；本次开发不连接ECS。在项目根目录同步代码，确认已有迁移004–014，然后执行：
 
 ```sh
-sudo docker stop python-dev node-dev
-sudo docker exec -i delivery-postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < data-service/migrations/015_system_settings.sql
+sudo docker stop db-mcp frontend-server
+sudo docker exec -i postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db-server/migrations/015_system_settings.sql
 # 确认出现 COMMIT 后继续；迁移只执行一次，失败时先排查，不要重复执行已成功的迁移。
-sudo docker start python-dev node-dev
-sudo docker exec python-dev python notifications.py releases/2026-12-system-settings.json
+sudo docker start db-mcp frontend-server
+sudo docker exec db-mcp python notifications.py releases/2026-12-system-settings.json
 ```
 
 随后刷新前端并分别用管理员、业务操作员或只读账号验收。无需重启DSH、清库或删除数据卷。新数据库通过Compose自动初始化到015。当前为源码挂载部署；镜像部署须重新构建包含 `system_settings.py` 的后端及新版前端。发布命令可重复执行，相同更新不会重复通知。
@@ -300,16 +304,16 @@ DSH 原生认证及独立服务身份保持不变，本期不是 DSH 单点登�
 部署仅由管理员在服务器手动完成，开发验证不连接 ECS。同步代码后，确认已有迁移004–013，在项目根目录执行：
 
 ```sh
-sudo docker stop python-dev node-dev
-sudo docker exec -i delivery-postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < data-service/migrations/014_user_management.sql
+sudo docker stop db-mcp frontend-server
+sudo docker exec -i postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db-server/migrations/014_user_management.sql
 # 上一步成功出现 COMMIT 后继续；迁移只执行一次。
-sudo docker start python-dev node-dev
+sudo docker start db-mcp frontend-server
 # 显式将已有、启用的账号授予管理员角色；按实际用户名替换 admin。
-sudo docker exec -it python-dev python server.py --manage-user grant-admin --username admin
-sudo docker exec python-dev python notifications.py releases/2026-12-user-management.json
+sudo docker exec -it db-mcp python server.py --manage-user grant-admin --username admin
+sudo docker exec db-mcp python notifications.py releases/2026-12-user-management.json
 ```
 
-授权后该账号旧会话失效，重新登录即可进入用户管理。新建数据库按Compose初始化到014；若尚无账号，先执行 `sudo docker exec -it python-dev python server.py --manage-user create --username admin` 交互设置初始密码，再执行上述显式授权命令，首次登录仍须改密。停用账号先用 `--manage-user enable` 启用后再授权。其他运维命令保留 `create`、`reset-password`、`disable`、`enable`，统一记录操作；不得为升级删除数据库卷。当前为源码挂载部署；若使用镜像部署，应构建包含 `user_management.py` 的新版后端镜像。
+授权后该账号旧会话失效，重新登录即可进入用户管理。新建数据库按Compose初始化到014；若尚无账号，先执行 `sudo docker exec -it db-mcp python server.py --manage-user create --username admin` 交互设置初始密码，再执行上述显式授权命令，首次登录仍须改密。停用账号先用 `--manage-user enable` 启用后再授权。其他运维命令保留 `create`、`reset-password`、`disable`、`enable`，统一记录操作；不得为升级删除数据库卷。当前为源码挂载部署；若使用镜像部署，应构建包含 `user_management.py` 的新版后端镜像。
 
 ## 生产执行二期（迁移 013）
 
@@ -328,9 +332,9 @@ sudo docker exec python-dev python notifications.py releases/2026-12-user-manage
 本次仅提供本地代码、迁移与验收，不连接 ECS。已有数据库在同步本次代码且已完成 004–012 后，从项目根目录手动执行一次迁移：
 
 ```sh
-sudo docker exec -i delivery-postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < data-service/migrations/013_production_execution.sql
-sudo docker restart python-dev node-dev
-sudo docker exec python-dev python notifications.py releases/2026-12-production-execution.json
+sudo docker exec -i postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db-server/migrations/013_production_execution.sql
+sudo docker restart db-mcp frontend-server
+sudo docker exec db-mcp python notifications.py releases/2026-12-production-execution.json
 ```
 
 迁移 013 前向扩展一期函数，请勿重复执行或修改已经执行过的迁移 012。新数据库按 Compose 初始化同一结构，无示例业务记录；产品更新说明需显式发布，重复发布不会重复发送。`production_execution.py` 须与后端入口一起部署，镜像和前端代理已包含新模块。
@@ -348,9 +352,9 @@ sudo docker exec python-dev python notifications.py releases/2026-12-production-
 新建数据库由 Compose 初始化 012，无示例记录。已有数据库先同步本次代码，确认已执行 004–011，然后在项目根目录手动执行一次：
 
 ```sh
-sudo docker exec -i delivery-postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < data-service/migrations/012_production_plans.sql
-sudo docker restart python-dev node-dev
-sudo docker exec python-dev python notifications.py releases/2026-12-production-plans.json
+sudo docker exec -i postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db-server/migrations/012_production_plans.sql
+sudo docker restart db-mcp frontend-server
+sudo docker exec db-mcp python notifications.py releases/2026-12-production-plans.json
 ```
 
 `production_plan.py` 必须与 `server.py` 一起部署，Dockerfile 和前端同源代理已包含相应模块。通知发布命令可重复执行，不重复发送同一更新。本次开发及验证仅使用本地工程和独立测试库，未连接 ECS。
@@ -364,14 +368,14 @@ sudo docker exec python-dev python notifications.py releases/2026-12-production-
 本次仅在本地提供代码及迁移，部署由管理员手动完成。已完成迁移 004–010 的数据库在项目根目录执行一次：
 
 ```sh
-sudo docker exec -i delivery-postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < data-service/migrations/011_notifications.sql
-sudo docker restart python-dev node-dev
-sudo docker exec python-dev python notifications.py releases/2026-12-notifications.json
+sudo docker exec -i postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db-server/migrations/011_notifications.sql
+sudo docker restart db-mcp frontend-server
+sudo docker exec db-mcp python notifications.py releases/2026-12-notifications.json
 ```
 
 先同步本次代码（含 `notifications.py` 和 `releases` 目录），再执行以上命令。新建数据库由 Compose 初始化迁移 011；发布内容需显式执行发布命令。容器绑定源目录时可直接使用 `releases`；镜像部署也已包含首批发布文件，后续通知文件可同步到容器或另行挂载。首次发布后，每个账号都会收到“消息通知中心上线”的产品更新。
 
-以后每次发布功能更新，在 `mcp-service/releases/` 新增一个 JSON 数组文件，使用新的稳定 `id`，部署时执行 `python notifications.py releases/<文件名>.json`。发布是一个事务，重复发布相同编号及内容不会重复通知；同一编号及接收范围的内容不得覆盖旧通知，更正内容须用新编号。发布命令仅由持有容器运维权限的管理员使用，不提供普通用户网页发布入口。
+以后每次发布功能更新，在 `db-mcp/releases/` 新增一个 JSON 数组文件，使用新的稳定 `id`，部署时执行 `python notifications.py releases/<文件名>.json`。发布是一个事务，重复发布相同编号及内容不会重复通知；同一编号及接收范围的内容不得覆盖旧通知，更正内容须用新编号。发布命令仅由持有容器运维权限的管理员使用，不提供普通用户网页发布入口。
 
 ```json
 [
@@ -385,7 +389,7 @@ sudo docker exec python-dev python notifications.py releases/2026-12-notificatio
 
 ## 通用数据库服务
 
-`mcp-service/server.py` 是服务入口，向 DSH 提供 MCP 工具，也向应用提供按 schema 和表名调用的 HTTP 接口；BOM 业务实现在 `product_bom.py`。工作台业务接口使用用户登录会话。
+`db-mcp/server.py` 是服务入口，向 DSH 提供 MCP 工具，也向应用提供按 schema 和表名调用的 HTTP 接口；BOM 业务实现在 `product_bom.py`。工作台业务接口使用用户登录会话。
 
 ## 产品 BOM（迁移 010）
 
@@ -402,8 +406,8 @@ sudo docker exec python-dev python notifications.py releases/2026-12-notificatio
 新数据库由 Compose 自动初始化此结构，不插入记录。已有数据库在项目根目录执行一次（须已完成迁移 004–009），随后部署本次代码并重启前后端，保留账号、DSH 配置和现有记录：
 
 ```sh
-sudo docker exec -i delivery-postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < data-service/migrations/010_product_boms.sql
-sudo docker restart python-dev node-dev
+sudo docker exec -i postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db-server/migrations/010_product_boms.sql
+sudo docker restart db-mcp frontend-server
 ```
 
 `product_bom.py` 必须和 `server.py` 一起部署；Dockerfile 已包含该模块，Vite 增加 `/api/boms` 同源代理。迁移文件只执行一次，不应重复执行，也不应为升级删除数据卷。
@@ -413,9 +417,9 @@ sudo docker restart python-dev node-dev
 已有数据库必须先执行迁移，再部署新版后端与前端。先备份数据库，使用以下只读检查列出历史矛盾记录及不能唯一匹配的客户；检查脚本不会修改数据。
 
 ```sh
-sudo docker exec -i delivery-postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < data-service/checks/business_integrity.sql
-sudo docker exec -i delivery-postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < data-service/migrations/008_business_integrity.sql
-sudo docker restart python-dev node-dev
+sudo docker exec -i postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db-server/checks/business_integrity.sql
+sudo docker exec -i postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db-server/migrations/008_business_integrity.sql
+sudo docker restart db-mcp frontend-server
 ```
 
 迁移新增订单的 `customer_id`、`customer_snapshot` 和 `source_quotation_item_id`。来源报价优先确定客户与成交时快照，其余历史订单仅按去除首尾空格后的企业全称唯一匹配；重名或未建档的订单保留原文、保持未关联，随后可在编辑订单中人工选择客户。不会自动创建客户或猜测交付日期。人工更换关联客户时，原始名称另存于快照并在订单详情中展示。新增订单必须选择客户档案，客户名称和快照由数据库生成；客户改名不改写历史订单。报价转单保留已接受版本的客户快照、负责人和每条产品来源，下单日期沿用报价日期，计划交付日期沿用报价交付日期。客户详情可跳转关联报价及订单，订单可返回客户档案和来源报价。
@@ -430,7 +434,7 @@ sudo docker restart python-dev node-dev
 
 人工修正历史数据后，可由管理员使用 `ALTER TABLE ... VALIDATE CONSTRAINT ...` 验证迁移中命名的约束；检查未通过前不应把历史数据视为已完成清洗。
 
-回归测试见 [业务一致性测试说明](mcp-service/tests/README.md)。测试使用独立数据库，不连接运行中的业务库。
+回归测试见 [业务一致性测试说明](db-mcp/tests/README.md)。测试使用独立数据库，不连接运行中的业务库。
 
 ## 订单自动编号（迁移 009）
 
@@ -439,8 +443,8 @@ sudo docker restart python-dev node-dev
 新建数据库通过 Compose 自动执行 `009_order_numbers.sql`。仅更新代码不会自动改变已有数据卷中的表默认值；运行中的数据库可执行下面的结构更新，不涉及历史数据清洗：
 
 ```sh
-sudo docker exec -i delivery-postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < data-service/migrations/009_order_numbers.sql
-sudo docker restart python-dev node-dev
+sudo docker exec -i postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db-server/migrations/009_order_numbers.sql
+sudo docker restart db-mcp frontend-server
 ```
 
 ## 销售订单详情与跟进
@@ -452,8 +456,8 @@ sudo docker restart python-dev node-dev
 在项目根目录执行以下迁移后重启服务，新建数据库通过 Compose 初始化同一结构。
 
 ```sh
-sudo docker exec -i delivery-postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < data-service/migrations/007_order_workspace.sql
-sudo docker restart python-dev node-dev
+sudo docker exec -i postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db-server/migrations/007_order_workspace.sql
+sudo docker restart db-mcp frontend-server
 ```
 
 ## 产品报价
@@ -461,8 +465,8 @@ sudo docker restart python-dev node-dev
 报价功能使用 `quotations` 和 `quotation_items`，在项目根目录执行下列迁移后重启前后端服务。首次部署须已完成客户表迁移。新数据库通过 Compose 挂载同一迁移文件初始化。
 
 ```sh
-sudo docker exec -i delivery-postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < data-service/migrations/006_quotations.sql
-sudo docker restart python-dev node-dev
+sudo docker exec -i postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db-server/migrations/006_quotations.sql
+sudo docker restart db-mcp frontend-server
 ```
 
 报价流程为草稿、已报价、已接受或已拒绝，支持作废、创建修订版本和从已接受报价转订单。列表按客户、负责人、日期或状态筛选，可搜索主题与单号。报价保存客户资料快照。已报价版本保留当时内容，议价通过新草稿继续。
@@ -487,8 +491,8 @@ sudo docker restart python-dev node-dev
 在项目根目录执行迁移后重启服务，再刷新前端。新建数据库会通过 Compose 初始化同一张表。
 
 ```sh
-sudo docker exec -i delivery-postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < data-service/migrations/005_customers.sql
-sudo docker restart python-dev node-dev
+sudo docker exec -i postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db-server/migrations/005_customers.sql
+sudo docker restart db-mcp frontend-server
 ```
 
 ## 登录与管理员分配账号
@@ -496,23 +500,23 @@ sudo docker restart python-dev node-dev
 在已有 delivery_db 上执行认证表迁移，然后启动更新后的服务。新建数据库的 Compose 初始化流程会创建相同的表。
 
 ```sh
-sudo docker exec -i delivery-postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < data-service/migrations/004_user_auth.sql
-sudo docker restart python-dev node-dev
-sudo docker exec -it python-dev python server.py --manage-user create --username admin
+sudo docker exec -i postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db-server/migrations/004_user_auth.sql
+sudo docker restart db-mcp frontend-server
+sudo docker exec -it db-mcp python server.py --manage-user create --username admin
 ```
 
 命令会交互式要求输入两遍密码，密码至少 10 位。账号由持有服务器运维权限的管理员分配。当前所有启用账号具有工作台业务访问和订单维护权限。
 
 ```sh
-sudo docker exec -it python-dev python server.py --manage-user create --username zhangsan
-sudo docker exec -it python-dev python server.py --manage-user reset-password --username zhangsan
-sudo docker exec -it python-dev python server.py --manage-user disable --username zhangsan
-sudo docker exec -it python-dev python server.py --manage-user enable --username zhangsan
+sudo docker exec -it db-mcp python server.py --manage-user create --username zhangsan
+sudo docker exec -it db-mcp python server.py --manage-user reset-password --username zhangsan
+sudo docker exec -it db-mcp python server.py --manage-user disable --username zhangsan
+sudo docker exec -it db-mcp python server.py --manage-user enable --username zhangsan
 ```
 
 auth.users 保存 scrypt 密码哈希，auth.sessions 保存会话令牌哈希及 8 小时有效期。连续 5 次密码错误锁定 15 分钟。认证表由账号维护命令管理。浏览器会话通过 HttpOnly Cookie 传递，写操作校验 CSRF 令牌。
 
-公网部署使用 HTTPS，并在 mcp-service/.env 中设置 `AUTH_COOKIE_SECURE=true` 后重新创建 python-dev。HTTP 本地或 SSH 隧道调试可使用默认值 false。前端通过同源 `/api/auth` 代理登录，DSH 的 MCP 连接继续使用现有容器内部地址。
+公网部署使用 HTTPS，并在 db-mcp/.env 中设置 `AUTH_COOKIE_SECURE=true` 后重新创建 db-mcp。HTTP 本地或 SSH 隧道调试可使用默认值 false。前端通过同源 `/api/auth` 代理登录，DSH 的 MCP 连接继续使用现有容器内部地址。
 
 `server.py` 对 DSH 注册六个通用工具：`list_tables`、`describe_table`、`query_table`、`insert_table_row`、`update_table_row`、`delete_table_row`。各工具的 `schema` 默认是 `public`，可显式指定其他业务 schema。`describe_table` 返回字段类型、主键、默认值和生成列信息。订单操作也通过这套工具执行。
 
@@ -525,11 +529,11 @@ auth.users 保存 scrypt 密码哈希，auth.sessions 保存会话令牌哈希�
 
 查询每次返回 1–500 条以内的数据（默认上限 100），支持多个字段同时精确匹配。更新和删除按条件定位单条记录，多个条件可用于复合主键；多个匹配时不提交修改。插入时省略的字段由 PostgreSQL 应用默认值。JSONB 字段可以直接传 JSON 对象。
 
-操作使用 `python-dev` 已配置的数据库角色，受 PostgreSQL 授权、外键、生成列及其他约束限制。已有数据库执行 `data-service/migrations/003_database_service_crud.sql` 后，`mcp_writer` 对订单、生产事件和事件附件均可增删改查。其他业务表在授予该角色相应权限后即可调用。
+操作使用 `db-mcp` 已配置的数据库角色，受 PostgreSQL 授权、外键、生成列及其他约束限制。已有数据库执行 `db-server/migrations/003_database_service_crud.sql` 后，`mcp_writer` 对订单、生产事件和事件附件均可增删改查。其他业务表在授予该角色相应权限后即可调用。
 
 ### 通用 HTTP 接口
 
-容器内部地址为 `http://python-dev:8000/api/database/{schema}/{table}`。在后端配置独立的 `DATABASE_API_TOKEN` 后，每个请求使用 `Authorization: Bearer <token>`。带请求体的操作使用 `Content-Type: application/json`。DSH 通过现有 MCP 连接调用工具。
+容器内部地址为 `http://db-mcp:8000/api/database/{schema}/{table}`。在后端配置独立的 `DATABASE_API_TOKEN` 后，每个请求使用 `Authorization: Bearer <token>`。带请求体的操作使用 `Content-Type: application/json`。DSH 通过现有 MCP 连接调用工具。
 
 | 方法 | 对 `/api/database/public/orders` 的操作 |
 | --- | --- |

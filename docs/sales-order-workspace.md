@@ -49,8 +49,8 @@
 先停止业务服务并备份，备份命令成功且文件非空再继续：
 
 ```sh
-sudo docker stop python-dev node-dev
-sudo docker exec delivery-postgres sh -c \
+sudo docker stop db-mcp frontend-server
+sudo docker exec postgres sh -c \
 'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
 > before-sales-order-workspace.dump
 test -s before-sales-order-workspace.dump
@@ -61,30 +61,30 @@ test -s before-sales-order-workspace.dump
 记录迁移前数据指纹：
 
 ```sh
-sudo docker exec -i delivery-postgres sh -c \
+sudo docker exec -i postgres sh -c \
 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
-< data-service/checks/sales_order_documents_fingerprint.sql > orders-before.txt
+< db-server/checks/sales_order_documents_fingerprint.sql > orders-before.txt
 ```
 
 执行一次023。此脚本在同一事务中完成，已经成功执行过的库不要重复执行：
 
 ```sh
-sudo docker exec -i delivery-postgres sh -c \
+sudo docker exec -i postgres sh -c \
 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
-< data-service/migrations/023_sales_order_documents.sql
+< db-server/migrations/023_sales_order_documents.sql
 ```
 
 核对历史记录与结构：
 
 ```sh
-sudo docker exec -i delivery-postgres sh -c \
+sudo docker exec -i postgres sh -c \
 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
-< data-service/checks/sales_order_documents_fingerprint.sql > orders-after.txt
+< db-server/checks/sales_order_documents_fingerprint.sql > orders-after.txt
 diff -u orders-before.txt orders-after.txt
 
-sudo docker exec -i delivery-postgres sh -c \
+sudo docker exec -i postgres sh -c \
 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
-< data-service/checks/sales_order_documents.sql
+< db-server/checks/sales_order_documents.sql
 ```
 
 指纹应完全相同；核对脚本最后的历史异常列表仅供排查，不自动修复原异常。若迁移报错、指纹有差异或结构检查失败，保持停写，先定位原因再启动。023需表所有者权限，不能用只读或普通业务账号执行。
@@ -92,9 +92,9 @@ sudo docker exec -i delivery-postgres sh -c \
 项目当前源码挂载方式没有新增依赖；确认所有步骤成功再启动：
 
 ```sh
-sudo docker start python-dev node-dev
-sudo docker logs --since 2m --tail 60 python-dev
-sudo docker logs --since 2m --tail 40 node-dev
+sudo docker start db-mcp frontend-server
+sudo docker logs --since 2m --tail 60 db-mcp
+sudo docker logs --since 2m --tail 40 frontend-server
 ```
 
 若使用自建镜像而非源码挂载，需先按现有Compose配置重建前后端镜像，后端镜像必须包含新增`sales_orders.py`及本次`server.py`；静态前端按现有流程重新执行`npm ci && npm run build`并发布`dist`。本期不需要开放新端口，不改DSH服务地址或网络配置。
@@ -102,10 +102,10 @@ sudo docker logs --since 2m --tail 40 node-dev
 浏览器强制刷新后验收一份原有订单及其生产引用，再用真实业务允许的草稿验证新建多行订单、报价转单金额、交期、草稿恢复和只读权限。可选发布本期产品通知（固定ID可重复执行且不会重复插入）：
 
 ```sh
-sudo docker exec python-dev python notifications.py releases/2026-12-sales-order-workspace.json
+sudo docker exec db-mcp python notifications.py releases/2026-12-sales-order-workspace.json
 ```
 
-新空库由`data-service/compose.yaml`按顺序挂载023初始化，无需再人工重跑。023不创建示例订单。
+新空库由`db-server/compose.yaml`按顺序挂载023初始化，无需再人工重跑。023不创建示例订单。
 
 ## 恢复和验收依据
 

@@ -25,8 +25,8 @@
 在ECS项目根目录安排停写，先备份：
 
 ```sh
-sudo docker stop python-dev node-dev
-sudo docker exec delivery-postgres sh -c \
+sudo docker stop db-mcp frontend-server
+sudo docker exec postgres sh -c \
 'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
 > before-number-reservations.dump
 test -s before-number-reservations.dump
@@ -35,15 +35,15 @@ test -s before-number-reservations.dump
 备份成功且非空再继续；已有同名备份时更换文件名。执行迁移：
 
 ```sh
-sudo docker exec -i delivery-postgres sh -c \
+sudo docker exec -i postgres sh -c \
 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
-< data-service/migrations/024_number_reservations.sql
+< db-server/migrations/024_number_reservations.sql
 ```
 
 迁移成功后，当前源码挂载部署启动前后端：
 
 ```sh
-sudo docker start python-dev node-dev
+sudo docker start db-mcp frontend-server
 ```
 
 浏览器强制刷新，验证新增客户打开即有编号、保存编号相同、取消允许跳号和草稿恢复。镜像部署须按原Compose方式重建后端及前端，后端镜像须包含`number_reservations.py`；本次已同步Docker复制与忽略名单，无新增依赖或端口。
@@ -51,7 +51,7 @@ sudo docker start python-dev node-dev
 可选发布更新通知：
 
 ```sh
-sudo docker exec python-dev python notifications.py releases/2026-12-reserved-numbers.json
+sudo docker exec db-mcp python notifications.py releases/2026-12-reserved-numbers.json
 ```
 
 新空库由Compose自动执行024。不要对已有库重复运行全部初始化或删除数据卷；升级失败时保持停写排查。需要回退时配套恢复已核验的部署前数据库备份与代码，先保留并核对升级后的新增业务记录。
