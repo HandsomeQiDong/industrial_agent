@@ -25,13 +25,13 @@ import { quotationCustomer } from '../utils/quotationCustomer.js'
 import CustomerPicker from './CustomerPicker.vue'
 import EditorDraftNotice from './EditorDraftNotice.vue'
 import { useEditProtection } from '../composables/useEditProtection.js'
-const props = defineProps({ quote: Object })
+const props = defineProps({ quote: Object, initialCustomer:Object })
 const emit = defineEmits(['close','saved'])
 const numbering=useNumberReservation('quotations',Boolean(props.quote),()=>emit('close'))
 const axios=numbering.client(baseAxios)
 const today = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Shanghai'}).format(new Date())
-const defaults = { title:'', customer_id:'', seller_name:brand.company, owner_name:currentUser.value?.username || '',
-  currency:props.quote?.currency || defaultCode('currency'), quote_date:today, valid_until:today, delivery_date:today, delivery_address:'', payment_terms:'', shipping_fee:'0', remark:'' }
+const defaults = { title:'', customer_id:props.initialCustomer?.customer_id||'', seller_name:brand.company, owner_name:props.initialCustomer?.owner_name||currentUser.value?.username || '',
+  currency:props.quote?.currency || defaultCode('currency'), quote_date:today, valid_until:today, delivery_date:today, delivery_address:props.initialCustomer?.shipping_address||props.initialCustomer?.address||'', payment_terms:props.initialCustomer?.payment_terms||'', shipping_fee:'0', remark:'' }
 const form = ref(Object.fromEntries(Object.keys(defaults).map(k => [k, props.quote?.[k] ?? defaults[k]])))
 const newItem = () => ({_product_snapshot:null,product_id:null,product:'',product_model:'',dn:'',pressure:'',material:'',connection:'',actuator:'',
   technical_requirements:'',quantity:1,unit:defaultCode('unit'),unit_price:'0',discount_percent:'0',tax_percent:'0'})
@@ -79,7 +79,7 @@ async function changeCurrency(code) {
 const remarkInput=ref(null)
 function resizeRemark(){const el=remarkInput.value;if(el){el.style.height='auto';el.style.height=Math.min(84,Math.max(30,el.scrollHeight+2))+'px'}}
 watch(()=>form.value.remark,()=>nextTick(resizeRemark))
-const guard = useEditProtection({numbering, key: 'quotation:' + (props.quote?.quotation_id || 'new'), version: props.quote?.version || '',
+const guard = useEditProtection({numbering, key: 'quotation:' + (props.quote?.quotation_id || (props.initialCustomer?.customer_id?'new:'+props.initialCustomer.customer_id:'new')), version: props.quote?.version || '',
   state: () => ({ form: form.value, items: items.value }),
   restore: saved => { if (saved.form && Array.isArray(saved.items)) { form.value = { ...form.value, ...saved.form }; items.value = saved.items.length ? saved.items.map(item => ({...newItem(), ...item})) : [newItem()] } },
   busy, close: () => emit('close') })
@@ -141,7 +141,7 @@ const technicalFields = [['dn','DN'],['pressure','公称压力'],['material','�
       <div class="quote-document-scroll">
         <p v-if="baseDataError" class="quote-catalog-error" role="alert">{{baseDataError}} <el-button text :disabled="busy" @click="readCatalog(true)">重新读取</el-button></p>
         <CompactForm title="基础信息" class="quote-head-fields" :disabled="busy">
-          <FormField label="客户" required><CustomerPicker v-model="form.customer_id" :disabled="busy" :snapshot="quote ? quotationCustomer(quote) : undefined" @select="chooseCustomer" /></FormField>
+          <FormField label="客户" required><CustomerPicker v-model="form.customer_id" :disabled="busy" :snapshot="quote ? quotationCustomer(quote) : initialCustomer" @select="chooseCustomer" /></FormField>
           <FormField v-for="[key,label,type] in headerFields" :key="key" :label="label" required>
             <input v-model="form[key]" :aria-label="label" :title="type==='text'?form[key]:undefined" :type="type" required :min="type==='date' && key!=='quote_date' ? form.quote_date : undefined" :maxlength="key==='owner_name' ? 100 : 200" />
           </FormField>

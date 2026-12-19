@@ -6,7 +6,8 @@ import {useNumberReservation} from '../composables/useNumberReservation.js'
 import { customerGroups, customerStatuses } from '../config/customers.js'
 import EditorDraftNotice from './EditorDraftNotice.vue'
 import { useEditProtection } from '../composables/useEditProtection.js'
-const props = defineProps({ customer: Object })
+const props = defineProps({ customer: Object, focusField:String })
+function focusRequestedField(){if(props.focusField){const field=document.getElementById('customer-'+props.focusField);field?.scrollIntoView({block:'center'});field?.focus({preventScroll:true})}}
 const emit = defineEmits(['close', 'saved'])
 const numbering=useNumberReservation('customers',Boolean(props.customer),()=>emit('close'))
 const axios=numbering.client(baseAxios)
@@ -34,7 +35,7 @@ async function save() {
 </script>
 <template>
   <el-dialog v-if="numbering.ready.value" class="crm-editor-dialog" :model-value="true" :title="customer ? '编辑客户' : '新增客户'" width="min(800px, 95vw)" top="6vh"
-    :before-close="guard.requestClose">
+    :before-close="guard.requestClose" @opened="focusRequestedField">
     <form class="customer-editor" @submit.prevent="save">
       <EditorDraftNotice :guard="guard" />
       <p class="crm-form-intro">填写客户资料，带 <span class="required-mark" aria-hidden="true">*</span> 为必填项。</p>

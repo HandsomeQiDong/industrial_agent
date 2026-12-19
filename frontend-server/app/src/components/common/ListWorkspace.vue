@@ -18,6 +18,7 @@ defineProps({
   countUnit: { type: String, default: '条记录' },
   page: { type: Number, default: 1 },
   pageSize: { type: Number, default: 20 },
+  pageSizes: Array,
   refresh: Function,
   exportAction: Function,
   disabled: Boolean,
@@ -30,7 +31,7 @@ defineProps({
   initialRatio: {type:Number,default:40},
   tableHint: { type: String, default: '左右滑动表格，查看完整资料与操作' }
 })
-defineEmits(['create', 'page-change'])
+defineEmits(['create', 'page-change', 'size-change'])
 // 只有需要同时对照列表和树节点的工作区启用分栏。
 const WorkspaceLayout = defineComponent({
   props: { active: Boolean, resizable: Boolean, initialRatio:Number },
@@ -62,7 +63,7 @@ const WorkspaceLayout = defineComponent({
         <AddRecordRow v-if="createLabel" :disabled="disabled" :label="createLabel" @create="$emit('create')" />
         <div class="crm-register-footer">
           <p v-if="tableHint" class="crm-table-hint">{{ tableHint }}</p>
-          <el-pagination v-if="hasData && pageSize > 0 && total > pageSize" layout="prev, pager, next"
+          <el-pagination v-if="hasData && pageSize > 0 && (total > pageSize || pageSizes?.length)" :layout="pageSizes?.length?'sizes, prev, pager, next':'prev, pager, next'" :page-sizes="pageSizes" @size-change="$emit('size-change', $event)"
             :current-page="page" :page-size="pageSize" :total="total" @current-change="$emit('page-change', $event)" />
         </div>
       </section>

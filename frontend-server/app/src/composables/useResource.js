@@ -21,11 +21,12 @@ export function useResource(fetcher, { retainData = false } = {}) {
       const result = await fetcher(...args, request.signal)
       if (!request.signal.aborted) { data.value = result; updatedAt.value = new Date().toISOString() }
     } catch (cause) {
-      if (!request.signal.aborted) error.value = cause.message
+      if (!request.signal.aborted) error.value = cause.response?.data?.error || (cause.response ? '读取失败，请稍后重试' : cause.isAxiosError ? '网络连接失败，请重试' : cause.message || '读取失败，请重试')
     } finally {
       if (!request.signal.aborted) loading.value = false
     }
   }
+  function reset(){active?.abort();data.value=null;loading.value=false;error.value='';updatedAt.value=null;previousArgs=undefined}
   onScopeDispose(() => active?.abort())
-  return { data, error, loading, updatedAt, load }
+  return { data, error, loading, updatedAt, load, reset }
 }

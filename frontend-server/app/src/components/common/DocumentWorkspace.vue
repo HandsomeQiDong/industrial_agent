@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
 import { ArrowLeft, ArrowRight, FullScreen, Back } from '@element-plus/icons-vue'
+import IconButton from './IconButton.vue'
 import RequestState from '../RequestState.vue'
 import '../../assets/styles/sales-workspace.css'
 
@@ -13,14 +14,15 @@ const props = defineProps({
   ready: Boolean,
   loading: Boolean,
   error: String,
-  busy: Boolean
+  busy: Boolean,
+  variant: String
 })
 defineEmits(['select','retry'])
 const index = computed(() => props.rows?.findIndex(row => row[props.idKey] === props.selected) ?? -1)
 const list = ref(null)
 const sheet = ref(null)
 const maximized = ref(false)
-let top = 0, left = 0, origin
+let top = 0, left = 0, tableTop = 0, origin
 function tableScroll() {
   return list.value?.querySelector('.crm-register .el-table__body-wrapper .el-scrollbar__wrap')
 }
@@ -29,6 +31,7 @@ watch(() => props.selected, async (id, before) => {
   if (id && !before) {
     top = area?.scrollTop || 0
     left = tableScroll()?.scrollLeft || 0
+    tableTop = tableScroll()?.scrollTop || 0
     origin = list.value?.contains(document.activeElement) ? document.activeElement : null
   }
   if (!id) maximized.value = false
@@ -40,7 +43,7 @@ watch(() => props.selected, async (id, before) => {
   if (id) sheet.value?.focus({preventScroll:true})
   else {
     const scroll = tableScroll()
-    if (scroll) scroll.scrollLeft = left
+    if (scroll) {scroll.scrollLeft = left;scroll.scrollTop = tableTop}
     const target = origin?.isConnected ? origin : list.value
     target?.focus({preventScroll:true})
   }
@@ -50,8 +53,17 @@ watch(() => props.selected, async (id, before) => {
 <template>
   <div ref="list" v-show="!selected" tabindex="-1" class="document-list"><slot /></div>
   <article v-if="selected" ref="sheet" class="crm-workspace document-sheet" tabindex="-1"
-    :class="{'document-maximized':maximized}" :aria-label="label+'详情'">
-    <nav class="document-nav" :aria-label="label+'浏览'">
+    :class="{'document-maximized':maximized,'customer-document':variant==='customer'}" :aria-label="label+'详情'">
+    <nav v-if="variant==='customer'" class="document-nav customer-document-nav" :aria-label="label+'浏览'">
+      <el-button text :icon="Back" :disabled="busy" @click="$emit('select','')">返回客户列表</el-button>
+      <div v-if="index>=0 && rows.length>1" class="customer-record-switch" aria-label="本页客户切换">
+        <IconButton label="上一条客户" :disabled="busy||loading||!index" @click="$emit('select',rows[index-1][idKey])"><el-icon><ArrowLeft/></el-icon></IconButton>
+        <span class="muted">本页 {{index+1}} / {{rows.length}}</span>
+        <IconButton label="下一条客户" :disabled="busy||loading||index===rows.length-1" @click="$emit('select',rows[index+1][idKey])"><el-icon><ArrowRight/></el-icon></IconButton>
+      </div>
+      <div class="customer-maximize"><IconButton :pressed="maximized" :label="maximized?'还原工作区':'最大化工作区'" @click="maximized=!maximized"><el-icon><FullScreen/></el-icon></IconButton></div>
+    </nav>
+    <nav v-else class="document-nav" :aria-label="label+'浏览'">
       <el-button text :icon="Back" :disabled="busy" @click="$emit('select','')">返回列表</el-button>
       <h1>{{label}}</h1>
       <div v-if="index >= 0 && rows.length > 1" class="workspace-actions">
@@ -61,7 +73,7 @@ watch(() => props.selected, async (id, before) => {
       </div>
       <el-button text :icon="FullScreen" :aria-pressed="maximized" @click="maximized=!maximized">{{maximized?'还原':'最大化'}}</el-button>
     </nav>
-    <section class="crm-detail document-body">
+    <section class="document-body" :class="variant==='customer'?'customer-document-body':'crm-detail'">
       <RequestState :loading="loading" :error="error" :has-data="ready" @retry="$emit('retry')">
         <slot v-if="ready" name="document" />
         <el-empty v-else :description="label+'不存在或已删除'" />
@@ -71,6 +83,7 @@ watch(() => props.selected, async (id, before) => {
 </template>
 
 <style>
+.customer-document-nav{gap:12px}.customer-record-switch{display:flex;align-items:center;gap:8px;font-size:12px}.customer-maximize{margin-left:auto}.customer-document-body{min-width:0}.customer-document .document-nav .el-button{margin:0}
 .document-list, .document-sheet { min-width:0; }
 .document-list:focus, .document-sheet:focus { outline:none; }
 .document-nav, .document-title { display:flex; align-items:center; flex-wrap:wrap; gap:var(--s2); margin-bottom:var(--s3); }

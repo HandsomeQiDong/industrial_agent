@@ -665,14 +665,14 @@ async def database_rows(request: Request) -> JSONResponse:
 
 
 def read_register(
-    query, *, source, key, sort, filters, values, choices, page, selected, detail_query=None, selected_value="%s"
+    query, *, source, key, sort, filters, values, choices, page, selected, detail_query=None, selected_value="%s", page_size=50
 ):
     # SQL 片段由业务路由固定提供；所有用户输入均作为参数绑定。
     where = " WHERE " + " AND ".join(filters) if filters else ""
     with get_connection() as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         total = conn.execute("SELECT count(*) AS n FROM " + source + where, values).fetchone()["n"]
-        size = 50
+        size = page_size
         page = min(page, max(1, (total + size - 1) // size))
         select = f"SELECT {query} FROM {source}"
         rows = conn.execute(
@@ -720,6 +720,7 @@ async def register_response(
     selected_value="%s",
     date_ranges=None,
     filter_builder=None,
+    page_size=50,
 ):
     params = request.query_params
     try:
@@ -756,6 +757,7 @@ async def register_response(
             selected=params.get("selected"),
             detail_query=detail_query,
             selected_value=selected_value,
+            page_size=page_size,
         )
     except psycopg.Error:
         return JSONResponse({"error": "数据库记录暂时无法读取"}, status_code=503)
@@ -1237,6 +1239,8 @@ def customer_filters(params):
 
 def customer_export(params):
     filters, values = customer_filters(params)
+    ordering=CUSTOMER_SORTS.get(params.get('sort','updated_desc'))
+    if ordering is None:raise ValueError('客户列表排序无效')
     where = " WHERE " + " AND ".join(filters) if filters else ""
     output = io.StringIO(newline="")
     writer = csv.writer(output, quoting=csv.QUOTE_ALL)
@@ -1248,7 +1252,7 @@ def customer_export(params):
         with conn.cursor(name="customer_export") as cursor:
             cursor.execute(
                 sql.SQL(
-                    "SELECT {} FROM public.customers c" + where + " ORDER BY c.updated_at DESC, c.customer_id"
+                    "SELECT {} FROM public.customers c" + where + " ORDER BY " + ordering
                 ).format(fields),
                 values,
             )
@@ -1277,14 +1281,28 @@ async def export_customers(request: Request) -> Response:
     )
 
 
+CUSTOMER_SORTS={
+    'updated_desc':'c.updated_at DESC, c.customer_id',
+    'name_asc':'c.customer_name ASC, c.customer_id',
+    'name_desc':'c.customer_name DESC, c.customer_id',
+}
+
 @mcp.custom_route("/api/customers", methods=["GET"])
 async def customers(request: Request) -> JSONResponse:
+    try:
+        size=int(request.query_params.get('page_size','50'))
+        if size not in (20,50,100):raise ValueError
+        ordering=CUSTOMER_SORTS[request.query_params.get('sort','updated_desc')]
+    except (ValueError,KeyError):
+        return JSONResponse({'error':'客户列表排序或每页数量无效'},status_code=422)
     return await register_response(
         request,
         query="c.*, c.xmin::text AS version",
         source="public.customers c",
         key="c.customer_id::text",
-        sort="c.updated_at DESC, c.customer_id",
+        sort=ordering,
+        page_size=size,
+        detail_query="c.*,c.xmin::text AS version,(SELECT count(*) FROM public.quotations q WHERE q.customer_id=c.customer_id) AS quotation_count,(SELECT count(DISTINCT o.sales_order_id) FROM public.orders o WHERE o.customer_id=c.customer_id) AS order_count",
         search=CUSTOMER_SEARCH,
         equals=CUSTOMER_FILTERS,
         choices={"categories": "c.status"},

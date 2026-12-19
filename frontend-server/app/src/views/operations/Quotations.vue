@@ -9,7 +9,7 @@ import { present, quotationVersions } from '../../utils/documentDetails.js'
 import ColumnFilter from '../../components/common/ColumnFilter.vue'
 import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
 import { canWrite } from '../../stores/auth.js'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { ArrowDown, Search } from '@element-plus/icons-vue'
 import axios from 'axios'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -38,6 +38,9 @@ const terms = computed(() => Object.entries({
 }).filter(([,value]) => present(value)))
 const editorOpen = ref(false)
 const editing = ref(null)
+const initialCustomer=ref(null)
+let prefillRequest
+onBeforeUnmount(()=>prefillRequest?.abort())
 const busy = ref(false)
 const historyOpen = ref(false)
 const versions = useResource((number, signal) => quotationVersions(number, async page =>
@@ -57,7 +60,7 @@ async function searchCustomers(keyword = '') {
     }
   } catch { ElMessage.error('客户选项读取失败') }
 }
-onMounted(() => searchCustomers())
+onMounted(() => {if(route.query.create!=='1')searchCustomers()})
 const customerDraft = ref('')
 const dateDraft = ref({ from: '', to: '' })
 const customerSummary = computed(() => customer.value
@@ -78,7 +81,23 @@ function applyDateFilter({ clear }) {
   return applyColumnFilters({ date_from: clear ? '' : dateDraft.value.from, date_to: clear ? '' : dateDraft.value.to })
 }
 
-function edit(quote = null) { editing.value=quote; editorOpen.value=true }
+function edit(quote = null) { if(!canWrite.value)return;initialCustomer.value=null;editing.value=quote; editorOpen.value=true }
+watch(()=>[route.query.create,customer.value,canWrite.value],async([create,id,allowed])=>{
+ prefillRequest?.abort()
+ if(create!=='1'||!id)return
+ if(!allowed)return
+ const request=new AbortController();prefillRequest=request
+ try{
+  const {data}=await axios.get('/api/customers',{params:{selected:id,page_size:20},signal:request.signal,timeout:15000})
+  if(request.signal.aborted)return
+  if(data.selected?.customer_id!==id)throw Error('客户不存在或已删除，请返回客户列表核对')
+  customers.value=data.items||[]
+  if(!customers.value.some(row=>row.customer_id===id))customers.value.unshift(data.selected)
+  initialCustomer.value=data.selected;editing.value=null;editorOpen.value=true
+  const query={...route.query};delete query.create
+  await router.replace({query})
+ }catch(cause){if(!request.signal.aborted)ElMessage.error(cause.response?.data?.error||cause.message||'客户资料读取失败，请重试')}
+},{immediate:true})
 async function saved(id) {
   editorOpen.value=false
   if(selectedId.value === id) await refresh()
@@ -156,7 +175,7 @@ function showHistory() {
 const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,customer,owner,date_from:dateFrom,date_to:dateTo})
 </script>
 <template>
-  <QuotationEditor v-if="editorOpen" :quote="editing" @close="editorOpen=false" @saved="saved" />
+  <QuotationEditor v-if="editorOpen" :quote="editing" :initial-customer="initialCustomer" @close="editorOpen=false" @saved="saved" />
   <DocumentWorkspace label="产品报价" :selected="selectedId" :rows="data?.items" id-key="quotation_id"
     :busy="busy" :ready="Boolean(detail)" :loading="loading" :error="error" @select="selectedId=$event" @retry="refresh()">
   <ListWorkspace title="产品报价" register-label="报价档案" :loading="loading" :error="error"
