@@ -69,7 +69,7 @@ services:
     # ========================================================
 
     networks:
-      - delivery-network
+      - industrial-network
 
 
 # ============================================================
@@ -77,6 +77,6 @@ services:
 # ============================================================
 
 networks:
-  delivery-network:
+  industrial-network:
     external: true
-    name: delivery-network
+    name: industrial-network

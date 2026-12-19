@@ -55,7 +55,7 @@ services:
       - ./migrations/031_sales_order_decimal_quantities.sql:/docker-entrypoint-initdb.d/30-sales-order-decimal-quantities.sql:ro
 
     networks:
-      - delivery-network
+      - industrial-network
 
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "delivery_db"]
@@ -70,6 +70,6 @@ volumes:
     external: true
 
 networks:
-  delivery-network:
+  industrial-network:
     external: true
-    name: delivery-network
+    name: industrial-network

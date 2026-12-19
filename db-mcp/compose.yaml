@@ -22,11 +22,11 @@ services:
       - ../storage/orders:/data/orders
 
     networks:
-      - delivery-network
+      - industrial-network
 
 
 # 要使用的网络资源
 networks:
-  delivery-network:
+  industrial-network:
     external: true
-    name: delivery-network
+    name: industrial-network

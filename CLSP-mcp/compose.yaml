@@ -1,6 +1,6 @@
 # 从 CLSP-mcp 目录执行 docker compose up -d --build。
 # DSH 加入相同网络后，配置 Streamable HTTP 地址 http://clsp-mcp:8000/mcp。
-# delivery-network 应与现有 dsh 服务共用；首次创建用 docker network create delivery-network。
+# industrial-network 应与现有 dsh 服务共用；首次创建用 docker network create industrial-network。
 services:
   clsp-mcp:
     image: industrial-agent-clsp:local
@@ -23,7 +23,7 @@ services:
     # ports:
     #   - "127.0.0.1:8001:8000"
     networks:
-      - delivery-network
+      - industrial-network
     read_only: true
     tmpfs:
       - /tmp:size=128m,mode=1777
@@ -42,6 +42,6 @@ services:
         max-file: "3"
 
 networks:
-  delivery-network:
+  industrial-network:
     external: true
-    name: delivery-network
+    name: industrial-network

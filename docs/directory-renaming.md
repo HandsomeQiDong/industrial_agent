@@ -50,6 +50,7 @@ sudo docker stop nginx node-dev python-dev delivery-postgres
 
 ```bash
 sudo docker rename nginx nginx-before-directory-renaming
+sudo docker network inspect industrial-network >/dev/null 2>&1 || sudo docker network create industrial-network
 sudo env POSTGRES_VOLUME_NAME="$POSTGRES_VOLUME_NAME" \
   docker compose -f db-server/compose.yaml up -d
 sudo docker exec postgres sh -c 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
@@ -85,7 +86,7 @@ sudo docker ps
 ```bash
 sudo docker volume create industrial-agent-postgres
 # db-server/.env 中设置 POSTGRES_VOLUME_NAME=industrial-agent-postgres
-sudo docker network inspect delivery-network >/dev/null 2>&1 || sudo docker network create delivery-network
+sudo docker network inspect industrial-network >/dev/null 2>&1 || sudo docker network create industrial-network
 sudo docker compose -f db-server/compose.yaml up -d
 ```
 

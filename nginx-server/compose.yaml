@@ -11,8 +11,9 @@ services:
       - ./conf.d:/etc/nginx/conf.d:ro
 
     networks:
-      - delivery-network
+      - industrial-network
 
 networks:
-  delivery-network:
+  industrial-network:
     external: true
+    name: industrial-network

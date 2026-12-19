@@ -210,7 +210,7 @@ services:
     # 使其能够通过容器名或网络别名访问其他服务
     # 例如 db-mcp:8000 和 postgres:5432
     networks:
-      - delivery-network
+      - industrial-network
 
 
 # ============================================================
@@ -240,7 +240,7 @@ volumes:
 networks:
 
   # Compose 配置中引用的网络名称
-  delivery-network:
+  industrial-network:
 
     # 声明该网络为外部网络
     # Compose 不负责创建或删除这个网络
@@ -250,4 +250,4 @@ networks:
     # 指定 Docker 中实际存在的网络名称
     # 不添加 Compose 项目名称前缀
     # 便于 DSH、PostgreSQL、MCP 等独立 Compose 项目共用
-    name: delivery-network
+    name: industrial-network

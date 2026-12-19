@@ -1,7 +1,7 @@
 """批量计划 MCP 服务。
 
 本地使用 python server.py --transport stdio；容器使用 Streamable HTTP /mcp。
-HTTP 默认仅监听本机，Compose 在 delivery-network 内提供 http://clsp-mcp:8000/mcp。
+HTTP 默认仅监听本机，Compose 在 industrial-network 内提供 http://clsp-mcp:8000/mcp。
 CLSP_MCP_TOKEN 可启用 Bearer 鉴权；CLSP_ALLOWED_HOSTS 为逗号分隔 Host 白名单。
 服务只计算，不读取业务库、不修改订单、不下达工单。
 """
