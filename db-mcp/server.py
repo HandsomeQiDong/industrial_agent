@@ -42,7 +42,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 import uvicorn
-from sales_orders import register_document_routes, legacy_commercial, ITEMS as SALES_ORDER_ITEMS
+from sales_orders import OrderQuantity, validate_order_quantity, register_document_routes, legacy_commercial, ITEMS as SALES_ORDER_ITEMS
 from products import ProductForm, register_product_routes
 from inventory import register_inventory_routes, ItemForm, RackForm, BatchForm, DocumentForm
 from product_bom import BomForm, register_bom_routes
@@ -795,7 +795,7 @@ class OrderForm(OrderKey):
     customer_id: UUID | None = None
     product: str = Field(min_length=1, max_length=100)
     product_model: str | None = Field(default=None, max_length=100)
-    quantity: int = Field(gt=0, le=2147483647)
+    quantity: OrderQuantity
     unit: str = Field(default="台", min_length=1, max_length=20)
     unit_price: UnitPrice | None = None
     order_date: date = Field(default_factory=lambda: datetime.now(BUSINESS_TZ).date())
@@ -809,6 +809,7 @@ class OrderForm(OrderKey):
 
     @model_validator(mode="after")
     def consistent_delivery(self):
+        validate_order_quantity(self.quantity, self.unit)
         if (self.status == "已交付") != (self.actual_delivery_date is not None):
             raise ValueError("已交付订单须填写实际交付日期，其他状态须清空实际交付日期")
         if any(

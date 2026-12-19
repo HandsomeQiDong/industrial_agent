@@ -11,12 +11,13 @@ const money = cents => (cents / 100n).toString() + '.' + (cents % 100n).toString
 export function quoteAmounts(items, shipping) {
   try {
     const rows = items.map(item => {
-      if (!/^\d+$/.test(String(item.quantity))) throw new Error('数量无效')
+      const quantity = scaled(item.quantity, 6)
+      if (quantity <= 0n) throw new Error('数量无效')
       const discount = scaled(item.discount_percent, 2)
       const rate = scaled(item.tax_percent, 2)
       if (discount > 10000n || rate > 10000n) throw new Error('百分比无效')
       const price = rounded(scaled(item.unit_price, 4) * (10000n - discount), 10000n)
-      const net = rounded(BigInt(item.quantity) * price, 100n)
+      const net = rounded(quantity * price, 100000000n)
       return { net, tax: rounded(net * rate, 10000n) }
     })
     const net = rows.reduce((sum, row) => sum + row.net, 0n)

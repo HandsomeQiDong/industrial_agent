@@ -1,7 +1,7 @@
 """Customer order documents over stable, backwards-compatible execution lines."""
 from datetime import date
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated,Literal
 from uuid import UUID
 import json
 import psycopg
@@ -12,13 +12,20 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 from user_management import audit_context
 
+# Match the measurement groups in migration 018's immutable unit catalog.
+MEASURED_UNITS={'毫米','厘米','米','平方米','立方米','升','克','千克','吨'}
+OrderQuantity=Annotated[Decimal,Field(gt=0,le=2147483647,max_digits=16,decimal_places=6)]
+def validate_order_quantity(quantity,unit):
+    if unit not in MEASURED_UNITS and quantity!=quantity.to_integral_value():
+        raise ValueError('件、套等计数或包装单位的数量须为整数；重量、长度、面积和体积单位支持最多6位小数')
+
 class Line(BaseModel):
     model_config=ConfigDict(extra='forbid',str_strip_whitespace=True)
     line_id:str|None=Field(default=None,max_length=50)
     product_id:UUID|None=None
     product:str=Field(min_length=1,max_length=100)
     product_model:str|None=Field(default=None,max_length=100)
-    quantity:int=Field(gt=0,le=2147483647)
+    quantity:OrderQuantity
     unit:str=Field(min_length=1,max_length=20)
     line_unit_price:Decimal|None=Field(default=None,ge=0,max_digits=16,decimal_places=4)
     discount_percent:Decimal=Field(default=Decimal(0),ge=0,le=100,max_digits=5,decimal_places=2)
@@ -31,6 +38,7 @@ class Line(BaseModel):
     remark:str|None=Field(default=None,max_length=10000)
     @model_validator(mode='after')
     def dates(self):
+        validate_order_quantity(self.quantity,self.unit)
         if (self.status=='已交付')!=(self.actual_delivery_date is not None):raise ValueError('已交付明细须填写实际交付日期，其他状态须清空实际日期')
         return self
 
@@ -136,7 +144,7 @@ def register_document_routes(mcp,get_connection,register_response,register_filte
         except psycopg.errors.CheckViolation as exc:return JSONResponse({'error':exc.diag.message_primary},status_code=409)
         except psycopg.IntegrityError:return JSONResponse({'error':'客户或产品关联无效，或明细已有报价、计划、工单及库存引用，无法移除'},status_code=409)
         except (psycopg.errors.DeadlockDetected,psycopg.errors.SerializationFailure):return JSONResponse({'error':'订单正在被修改，请刷新后重试，输入已保留'},status_code=409)
-        except psycopg.Error:return JSONResponse({'error':'订单保存失败，请检查业务服务及迁移023，输入已保留'},status_code=503)
+        except psycopg.Error:return JSONResponse({'error':'订单保存失败，请检查业务服务及迁移031，输入已保留'},status_code=503)
 
 def legacy_commercial(remark):
     """Recognize only the historic conversion envelope; keep ordinary remarks intact."""
