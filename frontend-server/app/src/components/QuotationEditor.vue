@@ -9,7 +9,6 @@ import { Tickets } from '@element-plus/icons-vue'
 import { ElMessageBox } from 'element-plus'
 import { baseData, baseDataError, loadBaseData, defaultCode, currencyLabel, formatAmount } from '../stores/baseData.js'
 import '../assets/styles/business-document.css'
-import StatusLabel from './common/StatusLabel.vue'
 import EditableDocumentTable from './common/EditableDocumentTable.vue'
 import ProductAttributes from './ProductAttributes.vue'
 import QuotationProductPicker from './QuotationProductPicker.vue'
@@ -135,7 +134,7 @@ const technicalFields = [['dn','DN'],['pressure','公称压力'],['material','�
 </script>
 <template>
   <el-dialog v-if="numbering.ready.value" class="crm-editor-dialog quote-editor-dialog business-document" data-density="compact" :model-value="true" width="min(1440px,96vw)" top="3vh" :before-close="guard.requestClose">
-    <template #header="{titleId}"><DocumentHeader :title-id="titleId" :title="quote ? '编辑报价草稿' : '新建报价'" :identity="'报价编号：'+(quote ? quote.quotation_number+' / V'+quote.revision : numbering.number.value+' / V1')"><template #status><StatusLabel tone="neutral">草稿</StatusLabel></template></DocumentHeader></template>
+    <template #header="{titleId}"><DocumentHeader :title-id="titleId" :title="quote ? '编辑报价草稿' : '新建报价'" :identity="'报价编号：'+(quote ? quote.quotation_number+' / V'+quote.revision : numbering.number.value+' / V1')" /></template>
     <form @submit.prevent="save" class="quote-editor">
       <EditorDraftNotice v-if="guard.draft.value" :guard="guard" />
       <div class="quote-document-scroll">
@@ -148,7 +147,7 @@ const technicalFields = [['dn','DN'],['pressure','公称压力'],['material','�
           <FormField label="币种" required><DictionarySelect :model-value="form.currency" category="currency" label="币种" :historical="quote?.currency" :disabled="busy || !catalogReady || changingCurrency" required @update:model-value="changeCurrency" /></FormField>
         </CompactForm>
         <section class="quote-products" aria-labelledby="quote-line-title">
-          <div class="quote-section-heading"><h3 id="quote-line-title">产品明细 <small>{{items.length}} 项产品</small></h3><div><span>{{currencyLabel(form.currency)}} · 未税单价</span><el-popover trigger="click" :width="280"><template #reference><button type="button" class="quote-keyboard-help" aria-label="键盘操作帮助"><el-icon aria-hidden="true"><Tickets /></el-icon></button></template><p>Tab / Enter 切换单元格；Shift 反向切换；Alt + ↑↓ 切换产品行。下拉展开时由选项列表处理按键。</p></el-popover></div></div>
+          <div class="quote-section-heading"><h3 id="quote-line-title">产品明细</h3><div><el-popover trigger="click" :width="280"><template #reference><button type="button" class="quote-keyboard-help" aria-label="键盘操作帮助"><el-icon aria-hidden="true"><Tickets /></el-icon></button></template><p>Tab / Enter 切换单元格；Shift 反向切换；Alt + ↑↓ 切换产品行。下拉展开时由选项列表处理按键。</p></el-popover></div></div>
           <EditableDocumentTable v-model:rows="items" :columns="columns" :new-row="newItem" :disabled="busy || !catalogReady" :detail-status="technicalStatus" :detail-filled="item=>Boolean(item.product_id&&item._product_snapshot?.attribute_schema?.length)||technicalFields.some(([key])=>String(item[key]||'').trim())">
             <template #cell-product="{row,index,disabled}"><QuotationProductPicker :model-value="row.product" :linked="Boolean(row.product_id)" @unlink="row.product_id=null" @update:model-value="value=>{if(value!==row.product)row.product_id=null;row.product=value}" :label="'产品 '+(index+1)" :disabled="disabled" @select="selectProduct(row,$event)" /></template>
             <template #cell-product_model="{row,index,disabled}"><input v-model="row.product_model" :readonly="Boolean(row.product_id)" :tabindex="row.product_id?-1:0" :disabled="disabled" maxlength="100" :aria-label="'型号 '+(index+1)" :title="row.product_id?'型号沿用产品档案，修改产品名称可解除关联':undefined" /></template>
@@ -175,7 +174,6 @@ const technicalFields = [['dn','DN'],['pressure','公称压力'],['material','�
       </div>
       <DocumentFooter>
         <template #notice><el-alert v-if="error" :title="error" type="error" :closable="false" role="alert" /><p v-if="catalogReady && !choicesValid" class="quote-catalog-error" role="alert">币种或单位未启用，请选择启用的选项；历史停用单位仅能由原产品行保留。</p><p v-if="!totals" class="quote-catalog-error" role="alert">请检查数量、单价、折扣、税率和运费格式</p></template>
-        <template #state><span>{{items.length}} 项产品</span><p class="quote-draft-state" role="status">{{guard.dirty.value ? guard.stored.value ? '本地草稿已保存' : '修改尚未保存' : quote ? '服务端草稿已保存' : '尚未保存'}}</p></template>
         <template #summary><DocumentSummary :net="totals?.net" :tax="totals?.tax" :shipping="form.shipping_fee" :total="totals?.total" :currency="form.currency" /></template>
         <el-button :disabled="busy || changingCurrency" @click="guard.requestClose">取消</el-button><el-button type="primary" native-type="submit" :loading="busy" :disabled="!totals || !form.customer_id || !choicesValid || changingCurrency">保存草稿</el-button>
       </DocumentFooter>

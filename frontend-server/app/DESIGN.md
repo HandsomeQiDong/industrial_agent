@@ -80,6 +80,8 @@ BOM 档案列表复用客户管理 ListWorkspace 模板：状态列筛选、搜�
 
 ## 报价单据编辑
 
+报价编辑窗口不重复显示标题旁的草稿标签、产品明细旁及底栏的产品数量、币种与计价说明、底栏草稿状态。保留币种字段、金额汇总、保存草稿按钮、键盘帮助及本地草稿恢复和关闭保护。
+
 报价编辑使用固定的标题和底部汇总操作区，基础字段采用左标签、右控件的紧凑多列网格，正文独立滚动。产品明细复用 `EditableDocumentTable`：一套表头、Compact密度下36px产品行（Standard为44px）、底部添加、图标复制/移除、默认收起的技术规格及状态提示；长表固定表头，窄屏允许横向滚动。表格负责行与焦点，金额由现有报价计算模块提供。底部同时显示未税总额、税额、含税运费和含税总额，后者使用品牌色突出；本地草稿与服务端草稿状态必须准确区分。不新增审批或未实现的产品主数据能力。
 
 单据密度由 `business-document.css` 的 Standard/Compact 变量统一控制；目前只对报价启用Compact，档案表单不变。复用 `CompactForm`、`FormField`、`CompactSelect`、`DictionarySelect`、`DocumentHeader`、`DocumentSummary`、`DocumentFooter` 和 `IconButton`。标题栏48px，基础控件30px，单元格28px，底栏约60px。对话框随内容收缩并限制最大高度，长表时正文及表格独立滚动；1280px为三列，1440px及以上为四列，窄屏降为两列或一列。
