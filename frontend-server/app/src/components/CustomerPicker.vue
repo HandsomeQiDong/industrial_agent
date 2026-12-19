@@ -1,7 +1,8 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import axios from 'axios'
-const props = defineProps({ modelValue: String, snapshot: Object, disabled: Boolean })
+import {Search} from '@element-plus/icons-vue'
+const props = defineProps({ modelValue: String, snapshot: Object, disabled: Boolean, searchIcon:Boolean })
 const emit = defineEmits(['update:modelValue', 'select'])
 const customers = ref([]), loading = ref(false), error = ref('')
 let request, lastKeyword = ''
@@ -32,7 +33,7 @@ watch(() => props.modelValue, () => search())
 onBeforeUnmount(() => request?.abort())
 </script>
 <template>
-  <el-select :model-value="modelValue" :title="customers.find(row=>row.customer_id===modelValue)?.customer_name || snapshot?.customer_name" :disabled="disabled" filterable remote :remote-method="search" :loading="loading"
+  <el-select :model-value="modelValue" :suffix-icon="searchIcon?Search:undefined" :remote-show-suffix="searchIcon" :title="customers.find(row=>row.customer_id===modelValue)?.customer_name || snapshot?.customer_name" :disabled="disabled" filterable remote :remote-method="search" :loading="loading"
     placeholder="搜索客户名称或编号" aria-label="关联客户档案" @update:model-value="choose" @visible-change="open => open && search()">
     <el-option v-for="row in customers" :key="row.customer_id" :value="row.customer_id" :label="row.customer_name + (row.customer_code ? ' · ' + row.customer_code : '')" />
   </el-select>

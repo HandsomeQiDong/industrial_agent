@@ -1,34 +1,109 @@
-.crm-editor-dialog.quote-editor-dialog { display:flex;flex-direction:column;height:auto;max-height:94dvh;margin-block:3dvh; }
-.quote-editor-dialog .el-dialog__header { flex:0 0 auto;padding:0 var(--document-pad);border-bottom:1px solid var(--edge); }
-.quote-editor-dialog .el-dialog__headerbtn { top:2px;right:4px; }
-.quote-editor-dialog .el-dialog__body { display:flex;flex:1 1 auto;min-height:0;overflow:hidden; }
-.quote-editor { display:flex;flex-direction:column;flex:1;min-width:0;min-height:0; }
-.quote-document-scroll { flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:14px var(--document-pad);scrollbar-width:thin;container:document-content / inline-size; }
-.quote-editor-dialog .editor-draft-notice { flex:0 0 auto;margin:8px var(--document-pad) 0;padding:6px 10px;border-radius:4px; }
-.business-document .quote-head-fields { grid-template-columns:minmax(0,1.2fr) minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr); }
-.quote-products { margin-block:var(--document-gap); }
-.quote-section-heading { display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px; }
-.quote-section-heading h3 { margin:0;font-size:13px;font-weight:600; }
-.quote-section-heading small { margin-left:8px;font-size:12px;font-weight:400;color:var(--muted); }
-.quote-section-heading>div { display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12px; }
-button.quote-keyboard-help { display:flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:0;border-radius:4px;background:transparent;color:var(--muted); }
-button.quote-keyboard-help:hover { background:var(--hover);color:var(--text); }
-.quote-keyboard-help .el-icon { font-size:16px; }
-.quote-line-amount { display:block;text-align:right;font-variant-numeric:tabular-nums; }
-.quote-technical-heading { display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px;font-size:12px; }
-.quote-technical-heading span { color:var(--muted); }
-.quote-technical-fields { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 16px; }
-.quote-technical-fields .technical-wide { grid-column:1 / -1; }
-.business-document .quote-commercial-fields { grid-template-columns:220px minmax(0,1fr) minmax(0,1.2fr); }
-.quote-commercial-fields .quote-remark { grid-column:1 / -1; }
-.quote-editor-dialog .quote-remark textarea { max-height:84px;resize:none;overflow:auto; }
-.quote-draft-state { color:var(--muted); }
-.quote-catalog-error { margin:0 0 6px;color:var(--danger);font-size:12px; }
-.quote-editor-dialog .document-footer .el-alert { margin:0 0 6px;max-height:72px;overflow:auto; }
-@container document-content (max-width:1000px) { .business-document .quote-commercial-fields { grid-template-columns:220px minmax(0,1fr); }.quote-commercial-fields .document-form-field:nth-of-type(3){grid-column:1 / -1} .quote-technical-fields{grid-template-columns:repeat(2,minmax(0,1fr))} }
-@media(max-width:600px) { .crm-editor-dialog.quote-editor-dialog { width:calc(100vw - 16px);height:96dvh;max-height:96dvh;margin-block:2dvh;--document-pad:12px; }.quote-technical-fields{grid-template-columns:1fr}.quote-section-heading{flex-wrap:wrap}.quote-section-heading>div{margin-left:auto} }
-@container document-content (max-width:560px) { .business-document .quote-commercial-fields{grid-template-columns:1fr}.quote-commercial-fields .document-form-field:nth-of-type(3){grid-column:auto} }
-
-@container document-content (max-width:1250px) { .business-document .quote-head-fields { grid-template-columns:repeat(3,minmax(0,1fr)); } }
-@container document-content (max-width:1000px) { .business-document .quote-head-fields { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-@container document-content (max-width:560px) { .business-document .quote-head-fields { grid-template-columns:1fr; } }
+/* Quotation-only card layout. Other business editors retain their existing density. */
+.crm-editor-dialog.quote-editor-dialog {
+  --document-pad:20px;--document-gap:16px;--document-control:34px;--document-row:40px;--document-cell:32px;--document-font:14px;
+  display:flex;flex-direction:column;height:auto;max-height:94dvh;margin:auto;padding:0;border-radius:12px;overflow:clip;box-shadow:var(--el-box-shadow);
+}
+.quote-editor-dialog .el-dialog__header{flex:0 0 auto;padding:0 var(--document-pad);border-bottom:1px solid var(--edge);background:var(--surface)}
+.quote-editor-dialog .el-dialog__headerbtn{top:10px;right:10px;width:36px;height:36px;border-radius:5px}
+.quote-editor-dialog .el-dialog__headerbtn:hover{background:var(--hover)}
+.quote-editor-dialog .document-header{min-height:56px;gap:12px;padding:0 40px 0 0;flex-wrap:nowrap}
+.quote-editor-dialog .document-header h2{font-size:22px;font-weight:650;flex-shrink:0}
+.quote-editor-dialog .document-header .document-identity{flex:1;min-width:0;max-width:none;margin-left:auto;text-align:right;font-size:13px}
+.quote-editor-dialog .document-version{flex:none;background:var(--hover);border-radius:5px;padding:3px 10px;font-size:13px;color:var(--muted);line-height:20px}
+.quote-editor-dialog .el-dialog__body{display:flex;flex:1 1 auto;min-height:0;overflow:hidden;padding:0}
+.quote-editor-dialog .quote-editor{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;overflow:hidden}
+.quote-editor-dialog .quote-document-scroll{display:flex;flex-direction:column;gap:16px;flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:18px var(--document-pad);scrollbar-width:thin;container:document-content / inline-size;background:var(--canvas)}
+.quote-editor-dialog .editor-draft-notice{flex:0 0 auto;margin:8px var(--document-pad);padding:6px 10px;border-radius:5px}
+.quote-editor-dialog .quote-form-card{flex:none;min-width:0;background:var(--surface);border:1px solid var(--edge);border-radius:10px;padding:20px}
+.quote-editor-dialog .quote-card-heading{display:flex;align-items:center;gap:12px;min-height:24px;margin:0 0 14px}
+.quote-editor-dialog .quote-card-heading>.el-icon{color:var(--accent);font-size:20px;flex:none}
+.quote-editor-dialog .quote-card-heading h3{font-size:16px;font-weight:600;line-height:24px;margin:0;min-width:0}
+.quote-editor-dialog .quote-products-heading{margin:0}
+.quote-editor-dialog .quote-line-count{font-size:12px;font-weight:500;line-height:22px;padding:0 10px;border-radius:5px;background:var(--hover);color:var(--muted);white-space:nowrap}
+.quote-editor-dialog .quote-form-card .document-form-grid{padding:0;margin:0;border:0;gap:16px 24px}
+.quote-editor-dialog .quote-form-card .document-form-grid>legend{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+.quote-editor-dialog .quote-form-card .document-form-field{grid-template-columns:minmax(0,1fr);gap:6px;align-content:start;font-size:14px}
+.quote-editor-dialog .quote-form-card .document-field-label{text-align:left;font-size:13px;font-weight:500;line-height:18px}
+.quote-editor-dialog .quote-form-card .quote-head-fields{grid-template-columns:repeat(4,minmax(0,1fr))}
+.quote-editor-dialog .quote-form-card .quote-commercial-fields{grid-template-columns:minmax(130px,2fr) minmax(0,3.5fr) minmax(0,4.5fr)}
+.quote-editor-dialog .quote-commercial-fields .quote-remark{grid-column:1/-1}
+.quote-editor-dialog .quote-remark textarea{min-height:46px;max-height:100px;resize:none;overflow:auto;line-height:20px}
+.quote-editor-dialog .quote-money-input{display:flex;align-items:center;gap:6px;width:100%;min-height:var(--document-control);border:1px solid var(--edge);border-radius:5px;background:var(--surface);padding-left:10px;color:var(--muted)}
+.quote-editor-dialog .quote-money-input input{border:0;min-width:0;background:transparent;height:32px;min-height:32px;padding-left:0;color:var(--text)}
+.quote-editor-dialog .quote-money-input:hover{border-color:var(--muted)}
+.quote-editor-dialog .quote-money-input:focus-within{border-color:var(--accent);outline:2px solid var(--accent);outline-offset:1px}
+.quote-editor-dialog .quote-money-input input:focus-visible{outline:0}
+.quote-editor-dialog .quote-products .editable-document-table{border:0}
+.quote-editor-dialog .quote-products .document-table-scroll{max-height:none;border-radius:6px 6px 0 0}
+.quote-editor-dialog .quote-products table{min-width:1140px;font-size:14px}
+.quote-editor-dialog .quote-products th{font-size:13px;font-weight:600;height:34px}
+.quote-editor-dialog .quote-products .document-cell-editor>input,
+.quote-editor-dialog .quote-products .document-cell-editor .el-select__wrapper{border:1px solid var(--edge);border-radius:5px;background:var(--surface)}
+.quote-editor-dialog .quote-products .document-cell-editor .el-input__inner{height:24px;min-height:0;padding:0;border:0;background:transparent;font-size:14px}
+.quote-editor-dialog .quote-products .document-cell-editor>input:hover,
+.quote-editor-dialog .quote-products .document-cell-editor .el-select__wrapper:hover{border-color:var(--muted)}
+.quote-editor-dialog .quote-products .document-cell-editor>input:focus-visible,
+.quote-editor-dialog .quote-products .document-cell-editor .el-select__wrapper.is-focused{border-color:var(--accent);outline:1px solid var(--accent);outline-offset:0}
+.quote-editor-dialog .quote-products .document-cell-editor>input[readonly]{background:var(--canvas);color:var(--muted)}
+.quote-editor-dialog .quote-line-amount{display:block;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.quote-editor-dialog button.quote-keyboard-help{display:flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:0;border-radius:5px;background:transparent;color:var(--muted);cursor:pointer}
+.quote-editor-dialog button.quote-keyboard-help:hover{background:var(--hover);color:var(--accent)}
+.quote-editor-dialog button.quote-keyboard-help:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.quote-editor-dialog .quote-keyboard-help .el-icon{font-size:17px}
+.quote-editor-dialog .quote-technical-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;margin-bottom:10px;font-size:13px}
+.quote-editor-dialog .quote-technical-heading span{color:var(--muted)}
+.quote-editor-dialog .quote-technical-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 20px}
+.quote-editor-dialog .quote-technical-fields .technical-wide{grid-column:1/-1}
+.quote-editor-dialog .quote-catalog-error{margin:0;color:var(--danger);font-size:13px}
+.quote-editor-dialog .document-footer{flex:0 0 auto;padding:14px var(--document-pad);border-top:1px solid var(--edge);background:var(--surface)}
+.quote-editor-dialog .document-footer-row{flex-wrap:nowrap;gap:24px;min-height:52px}
+.quote-editor-dialog .document-footer-state{display:none}
+.quote-editor-dialog .document-summary{display:grid;grid-template-columns:repeat(3,minmax(95px,1fr)) minmax(175px,1.2fr);flex:1;gap:20px;min-width:0}
+.quote-editor-dialog .document-summary dt{font-size:12px;line-height:18px;margin-bottom:6px}
+.quote-editor-dialog .document-summary dd{font-size:17px;font-weight:600;line-height:24px}
+.quote-editor-dialog .document-summary .document-grand-total dd{font-size:25px;font-weight:650;line-height:28px}
+.quote-editor-dialog .document-footer-actions{flex:none;gap:10px;margin:0;padding-left:24px;border-left:1px solid var(--edge)}
+.quote-editor-dialog .document-footer-actions .el-button{min-height:36px;padding-inline:20px;font-size:14px}
+.quote-editor-dialog .document-footer .el-alert{margin:0 0 10px;max-height:72px;overflow:auto}
+@container document-content (max-width:950px){
+  .quote-editor-dialog .quote-form-card .quote-head-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .quote-editor-dialog .quote-form-card .quote-commercial-fields{grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
+  .quote-editor-dialog .quote-commercial-fields .document-form-field:nth-of-type(3){grid-column:1/-1}
+  .quote-editor-dialog .quote-technical-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-height:800px){
+  .crm-editor-dialog.quote-editor-dialog{--document-pad:16px;--document-control:32px}
+  .quote-editor-dialog .quote-form-card{padding:14px}
+  .quote-editor-dialog .quote-document-scroll{padding-block:14px;gap:12px}
+  .quote-editor-dialog .quote-card-heading{margin-bottom:10px;min-height:22px}
+  .quote-editor-dialog .quote-products-heading{margin:0}
+  .quote-editor-dialog .quote-form-card .document-form-grid{gap:12px 20px}
+  .quote-editor-dialog .quote-form-card .document-form-field{gap:4px}
+  .quote-editor-dialog .document-footer{padding-block:10px}
+}
+@media(max-width:1000px){
+  .quote-editor-dialog .document-footer-row{flex-wrap:wrap;gap:12px}
+  .quote-editor-dialog .document-summary{flex-basis:100%}
+  .quote-editor-dialog .document-footer-actions{margin-left:auto;padding-left:0;border:0}
+}
+@media(max-width:600px){
+  .crm-editor-dialog.quote-editor-dialog{width:calc(100vw - 16px)!important;max-height:96dvh;--document-pad:12px}
+  .quote-editor-dialog .document-header{flex-wrap:wrap;padding-block:10px;row-gap:4px}
+  .quote-editor-dialog .document-header h2{font-size:19px;flex-basis:100%}
+  .quote-editor-dialog .document-header .document-identity{order:2;flex-basis:calc(100% - 55px);max-width:calc(100% - 50px);margin:0;text-align:left;font-size:12px}
+  .quote-editor-dialog .document-version{order:3;font-size:12px;padding:1px 7px}
+  .quote-editor-dialog .quote-form-card{padding:14px}
+  .quote-editor-dialog .quote-document-scroll{padding-block:12px;gap:12px}
+  .quote-editor-dialog .quote-card-heading{gap:8px}
+  .quote-editor-dialog .document-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px}
+  .quote-editor-dialog .document-summary dd{font-size:15px}
+  .quote-editor-dialog .document-summary .document-grand-total dd{font-size:22px}
+  .quote-editor-dialog .document-footer-actions{width:100%}
+  .quote-editor-dialog .document-footer-actions .el-button{flex:1}
+}
+@container document-content (max-width:500px){
+  .quote-editor-dialog .quote-form-card .quote-head-fields,
+  .quote-editor-dialog .quote-form-card .quote-commercial-fields,
+  .quote-editor-dialog .quote-technical-fields{grid-template-columns:1fr}
+  .quote-editor-dialog .quote-commercial-fields .document-form-field:nth-of-type(3){grid-column:auto}
+}

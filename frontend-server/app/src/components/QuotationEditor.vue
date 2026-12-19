@@ -5,9 +5,9 @@ import DictionarySelect from './common/DictionarySelect.vue'
 import DocumentHeader from './common/DocumentHeader.vue'
 import DocumentFooter from './common/DocumentFooter.vue'
 import DocumentSummary from './common/DocumentSummary.vue'
-import { Tickets } from '@element-plus/icons-vue'
+import { Tickets, Document, Box, Van } from '@element-plus/icons-vue'
 import { ElMessageBox } from 'element-plus'
-import { baseData, baseDataError, loadBaseData, defaultCode, currencyLabel, formatAmount } from '../stores/baseData.js'
+import { baseData, baseDataError, loadBaseData, defaultCode, currencyLabel, currencySymbol, formatAmount } from '../stores/baseData.js'
 import '../assets/styles/business-document.css'
 import EditableDocumentTable from './common/EditableDocumentTable.vue'
 import ProductAttributes from './ProductAttributes.vue'
@@ -34,7 +34,7 @@ const defaults = { title:'', customer_id:props.initialCustomer?.customer_id||'',
 const form = ref(Object.fromEntries(Object.keys(defaults).map(k => [k, props.quote?.[k] ?? defaults[k]])))
 const newItem = () => ({_product_snapshot:null,product_id:null,product:'',product_model:'',dn:'',pressure:'',material:'',connection:'',actuator:'',
   technical_requirements:'',quantity:1,unit:defaultCode('unit'),unit_price:'0',discount_percent:'0',tax_percent:'0'})
-const items = ref(props.quote ? props.quote.items.map(i => Object.fromEntries(Object.keys(newItem()).map(k => [k,k==='_product_snapshot'?(i.product_snapshot||null):i[k] ?? '']))) : [newItem()])
+const items = ref(props.quote ? props.quote.items.map(i => Object.fromEntries(Object.keys(newItem()).map(k => [k,k==='_product_snapshot'?(i.product_snapshot||null):k==='product_id'?(i.product_id||null):i[k] ?? '']))) : [newItem()])
 const totals = computed(() => quoteAmounts(items.value, form.value.shipping_fee))
 const busy = ref(false)
 const error = ref(''), catalogReady = ref(false), changingCurrency = ref(false)
@@ -107,14 +107,14 @@ const headerFields = [
   ['quote_date','报价日期','date'],['valid_until','有效期至','date'],['delivery_date','计划交付','date'],
 ]
 const columns = [
-  {key:'product',label:'产品',width:220,required:true,expand:true},
-  {key:'product_model',label:'型号',width:120,maxlength:100},
-  {key:'quantity',label:'数量',width:88,required:true,type:'number',min:1,max:2147483647,step:1,numeric:true},
-  {key:'unit',label:'单位',width:88,required:true,maxlength:20},
-  {key:'unit_price',label:'未税单价',width:112,required:true,inputmode:'decimal',numeric:true},
-  {key:'discount_percent',label:'折扣率 %',width:84,required:true,inputmode:'decimal',numeric:true},
-  {key:'tax_percent',label:'税率 %',width:84,required:true,inputmode:'decimal',numeric:true},
-  {key:'net_amount',label:'未税金额',width:120,readonly:true,numeric:true},
+  {key:'product',label:'产品',width:210,required:true,expand:true},
+  {key:'product_model',label:'型号',width:144,maxlength:100},
+  {key:'quantity',label:'数量',width:84,required:true,type:'number',min:1,max:2147483647,step:1,numeric:true},
+  {key:'unit',label:'单位',width:78,required:true,maxlength:20},
+  {key:'unit_price',label:'未税单价',width:120,required:true,inputmode:'decimal',numeric:true},
+  {key:'discount_percent',label:'折扣率 %',width:78,required:true,inputmode:'decimal',numeric:true},
+  {key:'tax_percent',label:'税率 %',width:78,required:true,inputmode:'decimal',numeric:true},
+  {key:'net_amount',label:'未税金额',width:116,readonly:true,numeric:true},
 ]
 function selectProduct(item, product) {
   item._product_snapshot=JSON.parse(JSON.stringify(product))
@@ -133,22 +133,24 @@ function technicalStatus(item) {
 const technicalFields = [['dn','DN'],['pressure','公称压力'],['material','阀体材质'],['connection','连接方式'],['actuator','驱动方式'],['technical_requirements','技术要求']]
 </script>
 <template>
-  <el-dialog v-if="numbering.ready.value" class="crm-editor-dialog quote-editor-dialog business-document" data-density="compact" :model-value="true" width="min(1440px,96vw)" top="3vh" :before-close="guard.requestClose">
-    <template #header="{titleId}"><DocumentHeader :title-id="titleId" :title="quote ? '编辑报价草稿' : '新建报价'" :identity="'报价编号：'+(quote ? quote.quotation_number+' / V'+quote.revision : numbering.number.value+' / V1')" /></template>
+  <el-dialog v-if="numbering.ready.value" class="crm-editor-dialog quote-editor-dialog business-document" data-density="compact" append-to-body align-center :model-value="true" width="min(1680px,90vw)" :before-close="guard.requestClose">
+    <template #header="{titleId}"><DocumentHeader :title-id="titleId" :title="quote ? '编辑报价草稿' : '新建报价'" :identity="'报价编号：'+(quote ? quote.quotation_number : numbering.number.value)" :version="'V'+(quote?.revision??1)" /></template>
     <form @submit.prevent="save" class="quote-editor">
       <EditorDraftNotice v-if="guard.draft.value" :guard="guard" />
       <div class="quote-document-scroll">
         <p v-if="baseDataError" class="quote-catalog-error" role="alert">{{baseDataError}} <el-button text :disabled="busy" @click="readCatalog(true)">重新读取</el-button></p>
+        <section class="quote-form-card" aria-labelledby="quote-basic-title"><div class="quote-card-heading"><el-icon aria-hidden="true"><Document/></el-icon><h3 id="quote-basic-title">基础信息</h3></div>
         <CompactForm title="基础信息" class="quote-head-fields" :disabled="busy">
-          <FormField label="客户" required><CustomerPicker v-model="form.customer_id" :disabled="busy" :snapshot="quote ? quotationCustomer(quote) : initialCustomer" @select="chooseCustomer" /></FormField>
+          <FormField label="客户" required><CustomerPicker v-model="form.customer_id" search-icon :disabled="busy" :snapshot="quote ? quotationCustomer(quote) : initialCustomer" @select="chooseCustomer" /></FormField>
           <FormField v-for="[key,label,type] in headerFields" :key="key" :label="label" required>
             <input v-model="form[key]" :aria-label="label" :title="type==='text'?form[key]:undefined" :type="type" required :min="type==='date' && key!=='quote_date' ? form.quote_date : undefined" :maxlength="key==='owner_name' ? 100 : 200" />
           </FormField>
           <FormField label="币种" required><DictionarySelect :model-value="form.currency" category="currency" label="币种" :historical="quote?.currency" :disabled="busy || !catalogReady || changingCurrency" required @update:model-value="changeCurrency" /></FormField>
-        </CompactForm>
-        <section class="quote-products" aria-labelledby="quote-line-title">
-          <div class="quote-section-heading"><h3 id="quote-line-title">产品明细</h3><div><el-popover trigger="click" :width="280"><template #reference><button type="button" class="quote-keyboard-help" aria-label="键盘操作帮助"><el-icon aria-hidden="true"><Tickets /></el-icon></button></template><p>Tab / Enter 切换单元格；Shift 反向切换；Alt + ↑↓ 切换产品行。下拉展开时由选项列表处理按键。</p></el-popover></div></div>
-          <EditableDocumentTable v-model:rows="items" :columns="columns" :new-row="newItem" :disabled="busy || !catalogReady" :detail-status="technicalStatus" :detail-filled="item=>Boolean(item.product_id&&item._product_snapshot?.attribute_schema?.length)||technicalFields.some(([key])=>String(item[key]||'').trim())">
+        </CompactForm></section>
+        <section class="quote-form-card quote-products" aria-labelledby="quote-line-title">
+          <EditableDocumentTable v-model:rows="items" :columns="columns" :new-row="newItem" :disabled="busy || !catalogReady" :detail-status="technicalStatus" :detail-filled="item=>Boolean(item.product_id&&item._product_snapshot?.attribute_schema?.length)||technicalFields.some(([key])=>String(item[key]||'').trim())" add-at-top>
+            <template #heading><div class="quote-card-heading quote-products-heading"><el-icon aria-hidden="true"><Box/></el-icon><h3 id="quote-line-title">产品明细</h3><span class="quote-line-count" aria-live="polite">{{items.length}} 项</span></div></template>
+            <template #tools><el-popover trigger="click" :width="280"><template #reference><button type="button" class="quote-keyboard-help" aria-label="键盘操作帮助"><el-icon aria-hidden="true"><Tickets /></el-icon></button></template><p>Tab / Enter 切换单元格；Shift 反向切换；Alt + ↑↓ 切换产品行。下拉展开时由选项列表处理按键。</p></el-popover></template>
             <template #cell-product="{row,index,disabled}"><QuotationProductPicker :model-value="row.product" :linked="Boolean(row.product_id)" @unlink="row.product_id=null" @update:model-value="value=>{if(value!==row.product)row.product_id=null;row.product=value}" :label="'产品 '+(index+1)" :disabled="disabled" @select="selectProduct(row,$event)" /></template>
             <template #cell-product_model="{row,index,disabled}"><input v-model="row.product_model" :readonly="Boolean(row.product_id)" :tabindex="row.product_id?-1:0" :disabled="disabled" maxlength="100" :aria-label="'型号 '+(index+1)" :title="row.product_id?'型号沿用产品档案，修改产品名称可解除关联':undefined" /></template>
             <template #cell-unit="{row,index,disabled}"><DictionarySelect v-model="row.unit" category="unit" :label="'单位 '+(index+1)" :historical="historicalUnit(row)" :disabled="disabled || Boolean(row.product_id)" required /></template>
@@ -165,16 +167,17 @@ const technicalFields = [['dn','DN'],['pressure','公称压力'],['material','�
             </template>
           </EditableDocumentTable>
         </section>
+        <section class="quote-form-card" aria-labelledby="quote-commercial-title"><div class="quote-card-heading"><el-icon aria-hidden="true"><Van/></el-icon><h3 id="quote-commercial-title">商务与交付</h3></div>
         <CompactForm title="商务与交付" class="quote-commercial-fields" :disabled="busy">
-          <FormField label="运费" required><input v-model="form.shipping_fee" inputmode="decimal" required aria-label="含税运费" :title="'含税运费 · '+currencyLabel(form.currency)" /></FormField>
+          <FormField label="运费（含税）" required><span class="quote-money-input"><span v-if="currencySymbol(form.currency)" aria-hidden="true">{{currencySymbol(form.currency)}}</span><input v-model="form.shipping_fee" inputmode="decimal" required aria-label="含税运费" :title="'含税运费 · '+currencyLabel(form.currency)" /></span></FormField>
           <FormField label="付款条件"><input v-model="form.payment_terms" aria-label="付款条件" :title="form.payment_terms" /></FormField>
           <FormField label="交货地点"><input v-model="form.delivery_address" aria-label="交货地点" :title="form.delivery_address" /></FormField>
-          <FormField class="quote-remark" label="报价备注"><textarea ref="remarkInput" v-model="form.remark" rows="1" aria-label="报价备注" @input="resizeRemark" /></FormField>
-        </CompactForm>
+          <FormField class="quote-remark" label="报价备注"><textarea ref="remarkInput" v-model="form.remark" rows="2" aria-label="报价备注" @input="resizeRemark" /></FormField>
+        </CompactForm></section>
       </div>
       <DocumentFooter>
         <template #notice><el-alert v-if="error" :title="error" type="error" :closable="false" role="alert" /><p v-if="catalogReady && !choicesValid" class="quote-catalog-error" role="alert">币种或单位未启用，请选择启用的选项；历史停用单位仅能由原产品行保留。</p><p v-if="!totals" class="quote-catalog-error" role="alert">请检查数量、单价、折扣、税率和运费格式</p></template>
-        <template #summary><DocumentSummary :net="totals?.net" :tax="totals?.tax" :shipping="form.shipping_fee" :total="totals?.total" :currency="form.currency" /></template>
+        <template #summary><DocumentSummary show-symbol :net="totals?.net" :tax="totals?.tax" :shipping="form.shipping_fee" :total="totals?.total" :currency="form.currency" /></template>
         <el-button :disabled="busy || changingCurrency" @click="guard.requestClose">取消</el-button><el-button type="primary" native-type="submit" :loading="busy" :disabled="!totals || !form.customer_id || !choicesValid || changingCurrency">保存草稿</el-button>
       </DocumentFooter>
     </form>

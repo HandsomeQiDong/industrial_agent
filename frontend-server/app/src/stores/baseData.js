@@ -25,3 +25,10 @@ export function formatAmount(value) {
   const [whole, fraction = ''] = text.split('.')
   return whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '.' + fraction.padEnd(2, '0')
 }
+
+// Presentation only: keep the existing decimal formatting and calculation rules.
+export function currencySymbol(code) {
+  if(!code)return ''
+  try { return new Intl.NumberFormat('zh-CN',{style:'currency',currency:code,currencyDisplay:'narrowSymbol'}).formatToParts(0).find(part=>part.type==='currency')?.value || code }
+  catch { return code }
+}

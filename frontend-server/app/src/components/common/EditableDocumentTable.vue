@@ -5,7 +5,7 @@ import { ArrowRight, CopyDocument, Delete, Plus } from '@element-plus/icons-vue'
 
 const props = defineProps({
   rows: { type: Array, required: true }, columns: { type: Array, required: true },
-  newRow: { type: Function, required: true }, disabled: Boolean,
+  newRow: { type: Function, required: true }, disabled: Boolean, addAtTop:Boolean,
   minRows: { type: Number, default: 1 }, maxRows: { type: Number, default: 100 },
   label: { type: String, default: '产品明细' }, addLabel: { type: String, default: '添加产品' },
   detailStatus: Function, detailFilled: Function
@@ -27,7 +27,23 @@ async function focusRow(index, column = 0) {
   await nextTick()
   const row = root.value?.querySelectorAll('.editable-line-row')[index]
   const controls = row?.querySelectorAll(editorSelector)
-  controls?.[Math.min(column, controls.length - 1)]?.focus()
+  const control = controls?.[Math.min(column, controls.length - 1)]
+  if (props.addAtTop && control) {
+    // Reveal only actual scrolling regions; scrollIntoView also moves overflow:hidden
+    // dialog shells, which would displace the fixed header and footer.
+    for (let parent = control.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+      const style = getComputedStyle(parent), bounds = parent.getBoundingClientRect(), target = control.getBoundingClientRect()
+      if (/auto|scroll/.test(style.overflowY) && parent.scrollHeight > parent.clientHeight) {
+        if (target.bottom > bounds.bottom) parent.scrollTop += target.bottom - bounds.bottom + 4
+        else if (target.top < bounds.top) parent.scrollTop += target.top - bounds.top - 4
+      }
+      if (/auto|scroll/.test(style.overflowX) && parent.scrollWidth > parent.clientWidth) {
+        if (target.right > bounds.right) parent.scrollLeft += target.right - bounds.right + 4
+        else if (target.left < bounds.left) parent.scrollLeft += target.left - bounds.left - 4
+      }
+    }
+    control.focus({preventScroll:true})
+  } else control?.focus()
 }
 async function add() {
   if (props.disabled || props.rows.length >= props.maxRows) return
@@ -86,7 +102,13 @@ function detailKeydown(event) {
 </script>
 
 <template>
-  <div ref="root" class="editable-document-table">
+  <div ref="root" class="editable-document-table" :class="{'document-table-top-add':addAtTop}">
+    <div v-if="addAtTop" class="document-table-toolbar">
+      <slot name="heading"/>
+      <div class="document-table-tools"><slot name="tools"/>
+        <button ref="addButton" type="button" class="document-add-button" :disabled="disabled || rows.length>=maxRows" @click="add"><el-icon aria-hidden="true"><Plus/></el-icon>{{rows.length>=maxRows?'最多 '+maxRows+' 行'+rowNoun:addLabel}}</button>
+      </div>
+    </div>
     <div class="document-table-scroll" tabindex="0" :aria-label="label + '，可横向滚动'">
       <table :aria-label="label">
         <colgroup><col style="width:48px" /><col v-for="column in columns" :key="column.key" :style="{width:column.width+'px'}" /><col style="width:84px" /></colgroup>
@@ -117,11 +139,18 @@ function detailKeydown(event) {
         </tbody>
       </table>
     </div>
-    <button ref="addButton" type="button" class="document-add-line" :disabled="disabled || rows.length >= maxRows" @click="add"><el-icon aria-hidden="true"><Plus /></el-icon>{{rows.length >= maxRows ? '最多 '+maxRows+' 行'+rowNoun : addLabel}}</button>
+    <button v-if="!addAtTop" ref="addButton" type="button" class="document-add-line" :disabled="disabled || rows.length >= maxRows" @click="add"><el-icon aria-hidden="true"><Plus /></el-icon>{{rows.length >= maxRows ? '最多 '+maxRows+' 行'+rowNoun : addLabel}}</button>
   </div>
 </template>
 
 <style scoped>
+.document-table-toolbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:14px}
+.document-table-tools{display:flex;align-items:center;gap:8px;margin-left:auto}
+button.document-add-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:5px 12px;background:var(--surface);border:1px solid var(--accent);border-radius:5px;font:inherit;font-size:13px;font-weight:500;line-height:20px;color:var(--accent);cursor:pointer}
+button.document-add-button:hover:not(:disabled){background:var(--nav-selected)}
+button.document-add-button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.document-add-button:disabled{opacity:.45;cursor:not-allowed}
+.editable-document-table.document-table-top-add{border:0}
 .editable-document-table { min-width: 0; border-block: 1px solid var(--edge); }
 .document-table-scroll { overflow: auto; max-height: min(46dvh, 480px); scrollbar-width: thin; }
 table { width: 100%; min-width: 1060px; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 13px; }
