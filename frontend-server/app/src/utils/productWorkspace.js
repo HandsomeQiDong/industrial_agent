@@ -52,6 +52,17 @@ export function copyProduct(source) {
 }
 
 function decimal(value){const parts=String(value??'').match(/^(-?)(\d+)(?:\.(\d+))?$/);if(!parts)return null;const fraction=(parts[3]||'').replace(/0+$/,'');const text=BigInt(parts[2]).toString()+(fraction?'.'+fraction:'');return (parts[1]&&text!=='0'?'-':'')+text}
+// Resolve conditional requirements before splitting the template across two grids.
+export function productEditorFields(schema, values) {
+  const primary = [], extra = []
+  for (const field of schema) {
+    const required = attributeRequired(field, schema, values)
+    const group = required || field.identity || field.key === 'unit_weight' ? primary : extra
+    group.push(field.required_when ? {...field, required, required_when: undefined} : field)
+  }
+  return {primary, extra}
+}
+
 export function attributeRequired(f,schema,values){
  if(f.required)return true
  if(!f.required_when)return false

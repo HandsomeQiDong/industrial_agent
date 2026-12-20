@@ -1,6 +1,25 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {copyProduct, comparison, keySpecs, changeRows, display, attributeRequired, specText} from '../src/utils/productWorkspace.js'
+import {copyProduct, comparison, keySpecs, changeRows, display, attributeRequired, specText, productEditorFields} from '../src/utils/productWorkspace.js'
+
+test('产品卡片按模板展示关键规格、单重和跨分组条件必填项，保留原定义和零值',()=>{
+  const fields=[
+    {key:'grade',identity:true},
+    {key:'unit_weight',type:'number'},
+    {key:'depth',type:'number'},
+    {key:'detail',required_when:{key:'depth',equals:'0.0'}},
+    {key:'drawing',required:true}
+  ]
+  const values={depth:0,detail:false}
+  const {primary,extra}=productEditorFields(fields,values)
+  assert.deepEqual(primary.map(f=>f.key),['grade','unit_weight','detail','drawing'])
+  assert.deepEqual(extra.map(f=>f.key),['depth'])
+  assert.equal(attributeRequired(primary[2],primary,values),true)
+  assert.deepEqual(productEditorFields(fields,{depth:1}).extra.map(f=>f.key),['depth','detail'])
+  assert.deepEqual(fields[3].required_when,{key:'depth',equals:'0.0'})
+  assert.deepEqual(values,{depth:0,detail:false})
+  assert.deepEqual(productEditorFields([],{}),{primary:[],extra:[]})
+})
 
 const schema=[{key:'diameter',label:'通径',unit:'mm',identity:true,type:'number'},{key:'sealed',label:'密封',type:'boolean',identity:true}]
 const product={product_id:'id',product_code:'P1',product_name:'阀门',category_id:'c',unit:'台',version:'6',is_active:true,lifecycle_status:'启用',can_sell:true,can_stock:true,reference_count:5,inventory:{balance:25},boms:[1],orders:[2],manufacturing_processes:['cast'],attribute_schema:schema,attributes:{diameter:0,sealed:false}}

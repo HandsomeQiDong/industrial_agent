@@ -1,11 +1,13 @@
 <script setup>
 import {computed,onMounted,onBeforeUnmount,ref,nextTick} from 'vue'
-import {productReadiness,hasValue} from '../utils/productReadiness.js'
-import {copyProduct,attributeRequired} from '../utils/productWorkspace.js'
+import {productReadiness} from '../utils/productReadiness.js'
+import {copyProduct,productEditorFields,deliveryStates,supplyModes} from '../utils/productWorkspace.js'
 import baseAxios from 'axios'
 import {useNumberReservation} from '../composables/useNumberReservation.js'
 import {ElMessageBox} from 'element-plus'
-import AutoNumberField from './AutoNumberField.vue'
+import {Box, Files, Operation, ArrowRight} from '@element-plus/icons-vue'
+import DocumentHeader from './common/DocumentHeader.vue'
+import '../assets/styles/business-document.css'
 import DictionarySelect from './common/DictionarySelect.vue'
 import ProductCategorySelect from './common/ProductCategorySelect.vue'
 import EditorDraftNotice from './EditorDraftNotice.vue'
@@ -56,58 +58,56 @@ async function configure(category=form.value.category_id,processes=form.value.ma
  form.value.attributes=values;form.value.retired_attributes=retained;form.value.category_id=category||null;form.value.manufacturing_processes=[...processes];form.value.template_signature='latest';form.value.template_revision=productOptions.value.category_records.find(c=>c.category_id===category)?.schema_revision??null;schema.value=resolved.attribute_schema;sources.value=resolved.template_sources;latest.value=resolved
  }catch(cause){if(!axios.isCancel(cause))error.value=cause.response?.data?.error||'模板加载失败，原输入已保留'}finally{previewBusy.value=false}
 }
-const scroller=ref(null),current=ref('base')
-const sections=computed(()=>[
- ['base','基础资料'],['use','业务用途'],['spec','技术参数'],
- ...(form.value.can_stock?[['stock','库存设置']]:[]),['other','其他信息']
-])
+
+const fields=computed(()=>productEditorFields(schema.value,form.value.attributes))
+const attributeProps=computed(()=>({
+ disabled:busy.value||previewBusy.value||!ready.value,
+ validateRequired:form.value.lifecycle_status==='启用',
+ locked:locked.value,lockedKeys:lockedKeys.value
+}))
 const missing=computed(()=>{
- const result={base:[],spec:[],other:[]}
  const f=form.value
- if(!f.product_name.trim())result.base.push('产品名称')
- if(!unitValid.value)result.base.push('基本单位')
+ const result=[]
+ if(!f.product_name.trim())result.push('产品名称')
  if(!props.product||f.lifecycle_status==='启用'){
-   if(!f.category_id)result.base.push('产品分类')
-   if(needsModel.value&&!f.product_model.trim())result.base.push('规格型号')
-   for(const field of schema.value){
-     if(attributeRequired(field,schema.value,f.attributes)&&!hasValue(f.attributes[field.key]))result.spec.push(field.label)
-   }
+   if(!f.category_id)result.push('产品分类')
+   if(needsModel.value&&!f.product_model.trim())result.push('规格型号')
  }
- if(props.product&&!f.change_reason.trim())result.other.push('修改原因')
+ if(!unitValid.value)result.push('基本单位')
+ if(!props.product||f.lifecycle_status==='启用')result.push(...report.value.required)
+ if(props.product&&!f.change_reason.trim())result.push('修改原因')
  return result
 })
-const missingCount=computed(()=>Object.values(missing.value).flat().length)
+function reveal(target){
+ if(!target)return
+ const details=target.closest('details')
+ if(details)details.open=true
+ target.scrollIntoView({block:'center',inline:'nearest'})
+ target.focus({preventScroll:true})
+}
 function jump(key){
- const box=scroller.value,el=box?.querySelector('[data-section="'+key+'"]')
- if(!el)return
- current.value=key
- box.scrollTop+=el.getBoundingClientRect().top-box.getBoundingClientRect().top
- el.focus({preventScroll:true})
+ reveal(formElement.value?.querySelector('[data-section="'+key+'"]'))
 }
-function track(){
- const box=scroller.value
- if(!box)return
- const nodes=[...box.querySelectorAll('[data-section]')]
- const active=box.scrollTop>0&&box.scrollHeight-box.scrollTop-box.clientHeight<3?nodes.at(-1):nodes.filter(el=>el.getBoundingClientRect().top<=box.getBoundingClientRect().top+24).at(-1)
- current.value=active?.dataset.section||'base'
-}
-function locate(key,label){
- jump(key)
- const target=[...formElement.value.querySelectorAll('[aria-label]')].find(el=>el.getAttribute('aria-label')===label)
- if(target){target.scrollIntoView({block:'center'});target.focus()}
-}
-function nextMissing(){
- for(const [key,labels] of Object.entries(missing.value))if(labels.length){locate(key,labels[0]);return}
+function locate(label){
+ const controls=formElement.value.querySelectorAll('input,select,textarea')
+ const target=[...controls].find(el=>el.getAttribute('aria-label')===label)
+ if(target)reveal(target)
+ else jump(report.value.required.includes(label)?'spec':'base')
 }
 async function save(status=form.value.lifecycle_status){
  if(busy.value||previewBusy.value||!ready.value)return
  error.value=''
  form.value.lifecycle_status=status
  await nextTick()
- const requiredNow=Object.values(missing.value).flat().filter(label=>status==='启用'||['产品名称','基本单位','修改原因'].includes(label))
- if(requiredNow.length){error.value='请补齐：'+requiredNow.join('、');locate(requiredNow[0]==='修改原因'?'other':missing.value.base.includes(requiredNow[0])?'base':'spec',requiredNow[0]);return}
+ const requiredNow=missing.value.filter(label=>status==='启用'||['产品名称','基本单位','修改原因'].includes(label))
+ if(requiredNow.length){
+   error.value='请补齐：'+requiredNow.join('、')
+   await nextTick()
+   locate(requiredNow[0])
+   return
+ }
  const invalid=formElement.value.querySelector(':invalid:not(fieldset)')
- if(invalid){invalid.scrollIntoView({block:'center'});invalid.focus();invalid.reportValidity();return}
+ if(invalid){reveal(invalid);invalid.reportValidity();return}
  busy.value=true
  try{
    const body=clone({...form.value,is_active:status==='启用',...(props.product?{product_id:props.product.product_id,version:props.product.version}:{})})
@@ -123,57 +123,204 @@ async function save(status=form.value.lifecycle_status){
    const field=schema.value.find(f=>error.value.includes(f.label))
    busy.value=false
    await nextTick()
-   if(field)locate('spec',field.label)
+   if(field)locate(field.label)
    else if(/分类|产品名称|单位|型号/.test(error.value))jump('base')
    else if(/工艺|用途/.test(error.value))jump('use')
-   else if(/库存/.test(error.value)&&form.value.can_stock)jump('stock')
+   else if(/库存/.test(error.value)&&form.value.can_stock)jump('use')
  }finally{busy.value=false}
 }
 </script>
-<template><el-dialog @opened="initialSection==='spec' && jump('spec')" v-if="numbering.ready.value" class="crm-editor-dialog product-editor-dialog" :model-value="true" :title="product?'编辑产品':copySource?'复制新增产品':'新增产品'" width="min(1080px,96vw)" top="4vh" :before-close="guard.requestClose"><form ref="formElement" novalidate @submit.prevent="save(product?form.lifecycle_status:'开发中')"><EditorDraftNotice :guard="guard"/><div class="editor-sections">
-<nav aria-label="产品编辑分区">
-  <button v-for="[key,label] in sections" :key="key" type="button" :aria-current="key===current?'location':undefined" @click="jump(key)">
-    {{label}}<small v-if="missing[key]?.length" :title="missing[key].join('、')">缺 {{missing[key].length}}</small>
-  </button>
-</nav>
-<div ref="scroller" class="sales-form-scroll" @scroll="track">
-<fieldset data-section="base" tabindex="-1" :disabled="busy"><legend>基础资料</legend>
-<p v-if="copySource" class="wide product-editor-note">复制自 {{copySource.product_code}} · {{copySource.product_name}}。使用新编号，不复制库存余额、订单或 BOM。请核对新产品的规格。</p>
-<AutoNumberField label="产品编号" :value="product?.product_code"/><label><span>产品名称 <span class="required-mark">*</span></span><input v-model="form.product_name" aria-label="产品名称" required maxlength="100"/></label>
-<label><span>产品分类 <span v-if="!product||form.lifecycle_status==='启用'" class="required-mark">*</span></span><ProductCategorySelect :model-value="form.category_id" :scope="forceStock||product?.can_stock?undefined:'product'" :disabled="!ready||busy||previewBusy" label="产品分类" placeholder="请选择产品分类" @update:model-value="value=>configure(value||null)"/></label>
-<label><span>产品类型 <span class="required-mark">*</span></span><select v-model="form.product_type" aria-label="产品类型" required :disabled="!ready"><option v-for="type in productOptions.types" :key="type">{{type}}</option></select></label>
-<label><span>规格型号 <span v-if="modelRequired" class="required-mark">*</span></span><input v-model="form.product_model" aria-label="规格型号" :required="modelRequired&&form.lifecycle_status==='启用'" maxlength="100" :readonly="locked" :class="{'system-number':locked}"/></label>
-<label><span>基本单位 <span class="required-mark">*</span></span><DictionarySelect v-model="form.unit" category="unit" label="基本单位" :disabled="locked||!ready||busy" required :historical="product?.unit"/></label>
-<p v-if="locked" class="wide product-editor-note">已有业务引用：型号、单位和关键规格只读；管理分类可调整，旧参数保留在暂存区，历史单据不变。</p>
-</fieldset><fieldset data-section="use" tabindex="-1" :disabled="busy"><legend>业务用途</legend><div class="wide product-purposes"><label v-for="[key,label] in [['can_sell','可销售'],['can_purchase','可采购'],['can_manufacture','可制造'],['can_stock','可库存']]" :key="key"><input class="purpose-check" v-model="form[key]" type="checkbox" :aria-label="label" :disabled="busy||(key==='can_stock'&&(forceStock||Boolean(product?.inventory?.used)))"/>{{label}}</label></div>
-<label v-if="product">生命周期状态<select v-model="form.lifecycle_status" aria-label="产品生命周期"><option>开发中</option><option>启用</option><option>停用</option></select></label>
-<label v-if="form.can_manufacture||form.manufacturing_processes.length">制造工艺<el-select :model-value="form.manufacturing_processes" multiple clearable :disabled="busy||previewBusy||!ready" aria-label="产品制造工艺" placeholder="可同时选择铸造与机加工" @update:model-value="value=>configure(form.category_id,value)"><el-option v-for="process in productOptions.processes" :key="process.code" :value="process.code" :label="process.name" :disabled="!process.is_active"/></el-select></label><label v-if="form.can_sell||form.can_manufacture||form.delivery_state">交付状态<select v-model="form.delivery_state" aria-label="产品交付状态"><option value="">未指定</option><option>毛坯</option><option>粗加工</option><option>精加工</option><option>装配成品</option></select></label><label v-if="form.can_purchase||form.can_manufacture||form.supply_mode">供应方式<select v-model="form.supply_mode" aria-label="产品供应方式"><option value="">按业务用途确定</option><option>自制</option><option>外购</option><option>委外</option><option>外购/自制</option><option>仅存量</option></select></label></fieldset>
-<fieldset data-section="spec" tabindex="-1" :disabled="busy"><legend>技术参数</legend>
-<p class="wide product-editor-note" v-if="report.total" role="status">已填写 {{report.count}} / {{report.total}} 项<span v-if="report.note"> · {{report.note}}</span>
-  <span v-if="locked&&report.keyMissing.length">。已引用的关键规格受保护，请核对后按需复制新增。</span>
-</p><div class="wide product-template-line"><span>{{previewBusy?'正在组合参数模板…':sources.length+' 项模板／分类定义'}}</span><el-button v-if="product&&latest&&latest.signature!==product.template_signature&&form.template_signature!=='latest'" text :disabled="busy||previewBusy" @click="configure()">应用最新组合模板</el-button></div><p class="wide product-editor-note">{{sources.map(s=>s.name+' V'+s.revision).join(' → ')||'无分类专项模板时仍可填写通用参数。'}}<br>开发中可暂不选择分类，启用前需补齐分类与必填参数。</p><ProductAttributes class="wide" v-model="form.attributes" :schema="schema" :disabled="busy||previewBusy||!ready" :validate-required="form.lifecycle_status==='启用'" :locked="locked" :locked-keys="lockedKeys"/><details v-if="inactiveAttributes.length" class="wide product-attribute-stash"><summary>暂存参数 {{inactiveAttributes.length}} 项（原值保留，不参与当前模板）</summary><dl><template v-for="[key,entry] in inactiveAttributes" :key="key"><dt>{{entry.definition.label}}</dt><dd>{{typeof entry.value==='boolean'?(entry.value?'是':'否'):entry.value}}</dd></template></dl></details><label class="wide">标准技术说明<textarea v-model="form.technical_requirements" aria-label="标准技术说明" rows="2" maxlength="10000"/></label></fieldset>
-<fieldset v-if="form.can_stock" data-section="stock" tabindex="-1" :disabled="busy"><legend>库存设置</legend>
-<label><span>库存类别 <span class="required-mark">*</span></span><select v-model="form.stock_category" aria-label="库存类别" :disabled="locked"><option>原材料</option><option>半成品</option><option>成品</option></select></label>
-<p class="wide product-editor-note">{{locked?'已被业务引用，库存类别只读。':''}}库存用途自动建立对应物料资料，货架、批次和数量精度在库存物料中维护。</p>
-</fieldset>
-<fieldset data-section="other" tabindex="-1" :disabled="busy"><legend>其他信息</legend><label class="wide">备注<textarea v-model="form.remark" aria-label="产品备注" rows="2" maxlength="10000"/></label><label v-if="product" class="wide"><span>修改原因 <span class="required-mark">*</span></span><textarea v-model="form.change_reason" aria-label="修改原因" required rows="2" maxlength="2000"/></label></fieldset></div></div><el-alert v-if="error" :title="error" type="error" :closable="false" role="alert"/><div class="sales-editor-actions">
-<button v-if="ready&&missingCount" class="jump-required" type="button" @click="nextMissing">{{product?'必填':'启用前'}}还缺 {{missingCount}} 项 · 去完善</button><el-button v-if="!ready" :disabled="busy" @click="initialize">重新读取选项</el-button><el-button :disabled="busy" @click="guard.requestClose">取消</el-button><el-button v-if="!product" :type="copySource?'primary':'default'" :disabled="busy||previewBusy||!ready" @click="save('开发中')">保存草稿</el-button><el-button :type="copySource?'default':'primary'" :loading="busy" :disabled="!ready||previewBusy" @click="save(product?form.lifecycle_status:'启用')">{{product?'保存产品':'保存并启用'}}</el-button></div></form></el-dialog></template>
-<style scoped>
-.editor-sections {display:grid;grid-template-columns:158px minmax(0,1fr);margin-top:var(--s4);border-top:1px solid var(--edge)}
-.editor-sections nav {background:var(--canvas);border-right:1px solid var(--edge);padding:var(--s3);display:flex;flex-direction:column;gap:var(--s1)}
-.editor-sections nav button,.jump-required {display:flex;align-items:center;justify-content:space-between;gap:var(--s2);font:inherit;color:var(--text);background:none;border:0;padding:var(--s2);border-radius:var(--radius-control)}
-.editor-sections nav button:hover {background:var(--hover)}
-.editor-sections nav button[aria-current] {color:var(--accent);background:var(--nav-selected);font-weight:600}
-.editor-sections nav small,.jump-required {color:var(--warning)}
-.jump-required {margin-right:auto}
-.editor-sections .sales-form-scroll {padding-top:var(--s4);min-width:0;max-height:min(62vh,720px)}
-.editor-sections fieldset:first-child {border-top:0}
-.editor-sections fieldset:focus {outline:none}
-.sales-editor-actions {flex-wrap:wrap;align-items:center}
-@media(max-width:720px){
- .editor-sections {grid-template-columns:minmax(0,1fr)}
- .editor-sections nav {flex-direction:row;overflow:auto;padding:var(--s1);white-space:nowrap}
- .editor-sections .sales-form-scroll {max-height:50vh}
- .jump-required {width:100%;padding:0}
+<template>
+  <el-dialog v-if="numbering.ready.value" class="crm-editor-dialog product-editor-dialog business-document"
+    append-to-body align-center :model-value="true" width="min(1120px,96vw)"
+    :before-close="guard.requestClose" @opened="initialSection==='spec' && jump('spec')">
+    <template #header="{titleId}">
+      <DocumentHeader :title-id="titleId" :title="product?'编辑产品':copySource?'复制新增产品':'新增产品'"
+        :identity="'产品编号  '+(product?.product_code || numbering.number.value)" />
+    </template>
+    <form ref="formElement" novalidate @submit.prevent="save(product?form.lifecycle_status:'开发中')">
+      <div class="product-scroll">
+        <EditorDraftNotice :guard="guard"/>
+        <fieldset data-section="base" tabindex="-1" :disabled="busy" aria-labelledby="product-basic-title">
+          <h3 id="product-basic-title" class="wide"><el-icon aria-hidden="true"><Box/></el-icon>基础资料</h3>
+          <p v-if="copySource" class="wide product-editor-note">复制自 {{copySource.product_code}} · {{copySource.product_name}}。使用新编号，不复制库存余额、订单或 BOM。请核对新产品的规格。</p>
+          <label><span>产品名称 <span class="required-mark">*</span></span>
+            <input v-model="form.product_name" aria-label="产品名称" required maxlength="100"/>
+          </label>
+          <label><span>产品分类 <span v-if="!product||form.lifecycle_status==='启用'" class="required-mark">*</span></span>
+            <ProductCategorySelect :model-value="form.category_id" :scope="forceStock||product?.can_stock?undefined:'product'"
+              :disabled="!ready||busy||previewBusy" label="产品分类" placeholder="请选择产品分类"
+              @update:model-value="value=>configure(value||null)"/>
+          </label>
+          <label><span>规格型号 <span v-if="modelRequired" class="required-mark">*</span></span>
+            <input v-model="form.product_model" aria-label="规格型号" :required="modelRequired&&form.lifecycle_status==='启用'"
+              maxlength="100" :readonly="locked" :class="{'system-number':locked}"/>
+          </label>
+          <label><span>产品类型 <span class="required-mark">*</span></span>
+            <select v-model="form.product_type" aria-label="产品类型" required :disabled="!ready">
+              <option v-for="type in productOptions.types" :key="type">{{type}}</option>
+            </select>
+          </label>
+          <label><span>基本单位 <span class="required-mark">*</span></span>
+            <DictionarySelect v-model="form.unit" category="unit" label="基本单位" :disabled="locked||!ready||busy" required :historical="product?.unit"/>
+          </label>
+          <label v-if="form.can_sell||form.can_manufacture||form.delivery_state">交付状态
+            <select v-model="form.delivery_state" aria-label="产品交付状态">
+              <option value="">未指定</option><option v-for="state in deliveryStates" :key="state">{{state}}</option>
+            </select>
+          </label>
+          <p v-if="locked" class="wide product-editor-note">已有业务引用：型号、单位和关键规格只读；管理分类可调整，旧参数保留在暂存区，历史单据不变。</p>
+        </fieldset>
+
+        <fieldset data-section="use" tabindex="-1" :disabled="busy" aria-labelledby="product-use-title">
+          <h3 id="product-use-title" class="wide"><el-icon aria-hidden="true"><Files/></el-icon>业务用途</h3>
+          <div class="wide product-purposes">
+            <label v-for="[key,label] in [['can_sell','可销售'],['can_purchase','可采购'],['can_manufacture','可制造'],['can_stock','可库存']]" :key="key">
+              <input class="purpose-check" v-model="form[key]" type="checkbox" :aria-label="label"
+                :disabled="busy||(key==='can_stock'&&(forceStock||Boolean(product?.inventory?.used)))"/>{{label}}
+            </label>
+          </div>
+          <label v-if="form.can_manufacture||form.manufacturing_processes.length">制造工艺
+            <el-select :model-value="form.manufacturing_processes" multiple clearable :disabled="busy||previewBusy||!ready"
+              aria-label="产品制造工艺" placeholder="可同时选择铸造与机加工" @update:model-value="value=>configure(form.category_id,value)">
+              <el-option v-for="process in productOptions.processes" :key="process.code" :value="process.code" :label="process.name" :disabled="!process.is_active"/>
+            </el-select>
+          </label>
+          <label v-if="form.can_purchase||form.can_manufacture||form.supply_mode">供应方式
+            <select v-model="form.supply_mode" aria-label="产品供应方式">
+              <option value="">按业务用途确定</option><option v-for="mode in supplyModes" :key="mode">{{mode}}</option>
+            </select>
+          </label>
+          <label v-if="form.can_stock"><span>库存类别 <span class="required-mark">*</span></span>
+            <select v-model="form.stock_category" aria-label="库存类别" :disabled="locked">
+              <option>原材料</option><option>半成品</option><option>成品</option>
+            </select>
+          </label>
+          <label v-if="product">生命周期状态<select v-model="form.lifecycle_status" aria-label="产品生命周期"><option>开发中</option><option>启用</option><option>停用</option></select></label>
+        </fieldset>
+
+        <fieldset data-section="spec" tabindex="-1" :disabled="busy" aria-labelledby="product-spec-title">
+          <div class="wide spec-heading">
+            <h3 id="product-spec-title"><el-icon aria-hidden="true"><Operation/></el-icon>技术参数</h3>
+            <span v-if="previewBusy" role="status">正在组合参数模板…</span>
+            <el-button v-if="product&&latest&&latest.signature!==product.template_signature&&form.template_signature!=='latest'"
+              text :disabled="busy||previewBusy" @click="configure()">应用最新组合模板</el-button>
+            <el-popover v-if="sources.length" trigger="click" placement="bottom-end" :width="280" title="模板来源">
+              <template #reference>
+                <button type="button" class="source-link">模板来源 <el-icon aria-hidden="true"><ArrowRight/></el-icon></button>
+              </template>
+              <div v-for="(source,index) in sources" :key="index">{{source.name}} V{{source.revision}}</div>
+              <div v-if="report.total">已填写 {{report.count}} / {{report.total}} 项</div>
+              <div v-if="report.note">{{report.note}}</div>
+            </el-popover>
+          </div>
+          <p v-if="locked&&report.keyMissing.length" class="wide product-editor-note">已引用的关键规格受保护，请核对后按需复制新增。</p>
+          <ProductAttributes v-if="fields.primary.length" class="wide" v-model="form.attributes" :schema="fields.primary" v-bind="attributeProps"/>
+          <details class="wide more-specs">
+            <summary>更多技术参数</summary>
+            <ProductAttributes v-if="fields.extra.length" v-model="form.attributes" :schema="fields.extra" v-bind="attributeProps"/>
+            <label>标准技术说明<textarea v-model="form.technical_requirements" aria-label="标准技术说明" rows="2" maxlength="10000"/></label>
+          </details>
+          <details v-if="inactiveAttributes.length" class="wide product-attribute-stash">
+            <summary>暂存参数 {{inactiveAttributes.length}} 项（原值保留，不参与当前模板）</summary>
+            <dl><template v-for="[key,entry] in inactiveAttributes" :key="key">
+              <dt>{{entry.definition.label}}</dt>
+              <dd>{{typeof entry.value==='boolean'?(entry.value?'是':'否'):entry.value}}</dd>
+            </template></dl>
+          </details>
+          <label class="wide">备注<textarea v-model="form.remark" aria-label="产品备注" rows="1" maxlength="10000" placeholder="请输入备注"/></label>
+          <label v-if="product" class="wide"><span>修改原因 <span class="required-mark">*</span></span><textarea v-model="form.change_reason" aria-label="修改原因" required rows="2" maxlength="2000"/></label>
+        </fieldset>
+      </div>
+      <el-alert v-if="error" :title="error" type="error" :closable="false" role="alert"/>
+      <div class="sales-editor-actions">
+        <button v-if="ready&&missing.length" class="jump-required" type="button" :disabled="busy||previewBusy"
+          @click="locate(missing[0])">{{product?'必填':'启用前'}}还缺 {{missing.length}} 项 · 去完善</button>
+        <el-button v-if="!ready" :disabled="busy" @click="initialize">重新读取选项</el-button>
+        <el-button :disabled="busy" @click="guard.requestClose">取消</el-button>
+        <el-button v-if="!product" :type="copySource?'primary':'default'" :disabled="busy||previewBusy||!ready" @click="save('开发中')">保存草稿</el-button>
+        <el-button :type="copySource?'default':'primary'" :loading="busy" :disabled="!ready||previewBusy"
+          @click="save(product?form.lifecycle_status:'启用')">{{product?'保存产品':'保存并启用'}}</el-button>
+      </div>
+    </form>
+  </el-dialog>
+</template>
+
+<style>
+.crm-editor-dialog.product-editor-dialog {
+  display:flex; flex-direction:column; max-height:94dvh; margin:auto;
+  border-radius:var(--radius-workspace); padding:0; background:var(--surface);
 }
-.product-attribute-stash{font-size:12px;background:var(--canvas);padding:10px}.product-attribute-stash summary{cursor:pointer;color:var(--muted)}.product-attribute-stash dl{display:grid;grid-template-columns:140px 1fr;gap:8px}.product-attribute-stash dd{margin:0;overflow-wrap:anywhere}.product-editor-note{margin:0;color:var(--muted);font-size:12px;line-height:1.7}.product-purposes{display:flex;flex-wrap:wrap;gap:16px}.product-purposes label{display:flex;flex-direction:row;align-items:center;gap:6px}.product-editor-dialog .product-purposes input.purpose-check{width:16px;min-height:16px;height:16px;padding:0;margin:0;accent-color:var(--accent)}.product-template-line{display:flex;flex-wrap:wrap;align-items:center;gap:8px;color:var(--muted);font-size:12px}</style>
+.product-editor-dialog .el-dialog__header {
+  flex:none; padding:0 var(--s5); border-bottom:1px solid var(--edge);
+}
+.product-editor-dialog .el-dialog__headerbtn { top:4px; right:6px }
+.product-editor-dialog .document-header { min-height:52px; padding-right:38px }
+.product-editor-dialog .document-header h2 { font-size:var(--type-title) }
+.product-editor-dialog .document-header .document-identity {
+  flex:1; text-align:right; max-width:none; font-size:var(--type-body);
+}
+.product-editor-dialog .el-dialog__body,.product-editor-dialog form {
+  display:flex; flex-direction:column; min-height:0; overflow:hidden; padding:0; margin:0;
+}
+.product-editor-dialog .product-scroll {
+  overflow:auto; overscroll-behavior:contain; scrollbar-width:thin;
+  padding:var(--s4); background:var(--canvas);
+}
+.product-editor-dialog .editor-draft-notice { margin:0 0 var(--s3) }
+.product-editor-dialog .editor-draft-status { margin:0 0 var(--s2); font-size:var(--type-small) }
+.product-editor-dialog fieldset {
+  --product-columns:3;
+  grid-template-columns:repeat(var(--product-columns),minmax(0,1fr)); gap:var(--s3) var(--s5);
+  background:var(--surface); border:1px solid var(--edge); border-radius:var(--radius-workspace);
+  padding:var(--s4) var(--s5); color:var(--text);
+}
+.product-editor-dialog fieldset + fieldset { margin-top:var(--s3) }
+.product-editor-dialog fieldset:focus { outline:none }
+.product-editor-dialog fieldset label { gap:6px; grid-template-columns:minmax(0,1fr) }
+.product-editor-dialog fieldset .product-attributes {
+  grid-template-columns:repeat(var(--product-columns),minmax(0,1fr)); gap:var(--s3) var(--s5);
+}
+.product-editor-dialog .more-specs > :not(summary) { margin-top:var(--s3) }
+.product-editor-dialog h3,.product-editor-dialog .spec-heading,.product-editor-dialog .source-link {
+  display:flex; align-items:center; gap:var(--s2); margin:0;
+}
+.product-editor-dialog fieldset h3 { margin-block:0; font-size:16px; line-height:22px; font-weight:600 }
+.product-editor-dialog h3 .el-icon { color:var(--accent); font-size:18px }
+.product-editor-dialog .spec-heading { flex-wrap:wrap }
+.product-editor-dialog .spec-heading h3 { margin-right:auto }
+.product-editor-dialog .product-editor-note { margin:0; color:var(--muted); font-size:var(--type-small); line-height:1.6 }
+.product-editor-dialog .product-purposes { display:flex; flex-wrap:wrap; gap:var(--s2) var(--s6) }
+.product-editor-dialog .product-purposes label { display:flex; align-items:center; cursor:pointer }
+.product-editor-dialog .product-purposes input.purpose-check {
+  width:16px; min-height:16px; height:16px; padding:0; margin:0; accent-color:var(--accent);
+}
+.product-editor-dialog summary,.product-editor-dialog .source-link,.product-editor-dialog .jump-required {
+  cursor:pointer; color:var(--accent); background:none; border:0; padding:0; font:inherit; width:fit-content;
+}
+.product-editor-dialog .product-attribute-stash dl { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,3fr); gap:8px; overflow-wrap:anywhere }
+.product-editor-dialog .product-attribute-stash dd { margin:0 }
+.product-editor-dialog .el-alert { flex:none; margin:0; max-height:18dvh; overflow:auto }
+.product-editor-dialog .sales-editor-actions {
+  flex:none; flex-wrap:wrap; align-items:center; padding:var(--s3) var(--s5); background:var(--surface);
+}
+.product-editor-dialog .jump-required { margin-right:auto; color:var(--warning) }
+@media (min-width:901px) and (max-height:820px) {
+  .product-editor-dialog .product-scroll { padding-block:var(--s3) }
+  .product-editor-dialog fieldset { padding-block:var(--s3); row-gap:var(--s2) }
+  .product-editor-dialog fieldset label { gap:var(--s1) }
+  .product-editor-dialog fieldset + fieldset { margin-top:var(--s2) }
+}
+@media (max-width:900px) {
+  .product-editor-dialog fieldset { --product-columns:2 }
+}
+@media (max-width:600px) {
+  .product-editor-dialog .product-scroll { padding:var(--s2) }
+  .product-editor-dialog fieldset { --product-columns:1; padding:var(--s3) }
+  .product-editor-dialog .product-purposes { gap:var(--s3) }
+  .product-editor-dialog .jump-required { width:100%; text-align:left }
+  .product-editor-dialog .sales-editor-actions { padding:var(--s2) }
+  .product-editor-dialog .sales-editor-actions .el-button { padding-inline:var(--s2) }
+  .product-editor-dialog .document-header .document-identity { font-size:var(--type-small); flex-basis:auto }
+}
+</style>
