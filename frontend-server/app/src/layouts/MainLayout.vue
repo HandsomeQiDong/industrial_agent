@@ -65,7 +65,7 @@ watch(() => route.name, () => {
     <div v-if="!wall" v-show="!expanded"><AppHeader /></div>
     <div class="platform-body">
       <AppSidebar v-if="!wall" v-show="!expanded" />
-      <main v-show="!expanded || wall" ref="businessArea" class="business-area" :data-layout="route.meta.view === 'boms' || route.meta.view === 'classifications' ? 'master-detail' : ['dashboard', 'screen'].includes(route.meta.view) ? 'analytics' : ['special', 'agent'].includes(route.meta.view) ? 'workspace' : 'list'">
+      <main v-show="!expanded || wall" ref="businessArea" class="business-area" :data-layout="route.meta.view === 'boms' ? 'master-detail' : ['dashboard', 'screen'].includes(route.meta.view) ? 'analytics' : ['special', 'agent'].includes(route.meta.view) ? 'workspace' : 'list'">
         <div v-if="!wall" class="business-path"><span>{{ route.meta.moduleTitle }}</span><el-tag v-if="sample" size="small" effect="plain">{{ route.meta.view === 'dashboard' ? '含示例数据' : '示例数据预览' }}</el-tag></div>
         <p v-if="currentUser?.role==='viewer'" class="readonly-notice">当前为只读账号，可查看内部业务资料；不能新增、修改、删除或报工。</p>
         <router-view v-slot="{ Component }"><component :is="Component" :key="workspace.revision" /></router-view>

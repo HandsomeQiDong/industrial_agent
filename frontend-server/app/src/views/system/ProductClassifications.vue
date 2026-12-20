@@ -1,47 +1,281 @@
 <script setup>
-import {computed,onMounted,onBeforeUnmount,ref,watch,nextTick} from 'vue'
+import {computed, onMounted, ref, watch, nextTick} from 'vue'
+import {useRoute, useRouter} from 'vue-router'
 import axios from 'axios'
-import {useResource} from '../../composables/useResource.js'
-import {Search,Plus} from '@element-plus/icons-vue'
+import {Search, Plus, ArrowLeft, Folder} from '@element-plus/icons-vue'
 import {ElMessage} from 'element-plus'
+import {useResource} from '../../composables/useResource.js'
 import {usePageQuery} from '../../composables/usePageQuery.js'
-import {productOptions,loadProductOptions,categoryLabel} from '../../stores/productCatalog.js'
+import {currentUser} from '../../stores/auth.js'
+import {loadProductOptions, categoryLabel} from '../../stores/productCatalog.js'
+import {categoryTree, categorySelection, categoryReferences} from '../../utils/classificationDirectory.js'
 import ProductCategoryEditor from '../../components/ProductCategoryEditor.vue'
 import ProductReclassification from '../../components/ProductReclassification.vue'
+import RequestState from '../../components/RequestState.vue'
 import TableToolbar from '../../components/common/TableToolbar.vue'
+import RowActions from '../../components/common/RowActions.vue'
+import StatusLabel from '../../components/common/StatusLabel.vue'
+import DocumentDrawer from '../../components/common/DocumentDrawer.vue'
 import '../../assets/styles/sales-workspace.css'
-const selectedId=usePageQuery('category'),tab=usePageQuery('tab'),keyword=ref(''),scope=ref(''),tree=ref(null),loading=ref(false),error=ref(''),editing=ref(false),record=ref(null),parentId=ref(null),bulk=ref(false),templateId=ref('')
-let disposed=false,loadSerial=0
-onBeforeUnmount(()=>{disposed=true})
-const activeTab=computed({get:()=>tab.value==='templates'?'templates':'categories',set:value=>tab.value=value})
-const selected=computed(()=>productOptions.value.category_records.find(c=>c.category_id===selectedId.value))
-const template=computed(()=>productOptions.value.templates.find(t=>t.template_id===templateId.value))
+
+const route=useRoute(), router=useRouter()
+const categoryQuery=usePageQuery('category'), templateQuery=usePageQuery('template')
+const templatesMode=computed(()=>route.query.classification==='templates')
+const keyword=ref(''), templateKeyword=ref(''), scope=ref(''), tree=ref(null)
+const editor=ref(null), bulk=ref(false), drawer=ref('')
+const memoryKey='industrial.classification.'+currentUser.value.user_id
+const remembered=ref('')
+try { remembered.value=sessionStorage.getItem(memoryKey)||'' } catch { /* Storage may be disabled. */ }
+const directory=useResource(()=>loadProductOptions(true),{retainData:true})
+const {data:catalog, loading, error}=directory
+const records=computed(()=>catalog.value?.category_records||[])
+const nodes=computed(()=>categoryTree(records.value))
+const selectedId=computed(()=>categorySelection(records.value,categoryQuery.value,remembered.value))
+const selected=computed(()=>records.value.find(c=>c.category_id===selectedId.value))
 const pending=computed(()=>selectedId.value==='unclassified')
-const nodes=computed(()=>{const map=new Map(productOptions.value.category_records.filter(c=>!c.is_legacy).map(c=>[c.category_id,{...c,label:c.name,children:[]}]))
- const roots=[];for(const row of map.values()){const parent=map.get(row.parent_id);if(parent)parent.children.push(row);else roots.push(row)}return roots})
-function filterNode(value,data){return (!scope.value||data.applicable_scopes.includes(scope.value))&&[data.name,data.path,data.category_code].some(v=>String(v||'').toLowerCase().includes(value.toLowerCase()))}
-watch([keyword,scope,nodes],async()=>{await nextTick();tree.value?.filter(keyword.value)})
-async function load(){const serial=++loadSerial;loading.value=true;error.value='';try{await loadProductOptions(true);if(disposed||serial!==loadSerial)return;if(!selectedId.value)selectedId.value=nodes.value[0]?.category_id||'';if(!templateId.value)templateId.value=productOptions.value.templates[0]?.template_id||'';loadHistory()}catch{if(!disposed&&serial===loadSerial)error.value='分类及参数模板读取失败，请重试'}finally{if(!disposed&&serial===loadSerial)loading.value=false}}
-const history=useResource(async(identifier,isTemplate,signal)=>(await axios.get('/api/products/category-history',{params:{[isTemplate?'template_id':'category_id']:identifier},signal,timeout:15000})).data)
-function loadHistory(){const identifier=activeTab.value==='templates'?templateId.value:selectedId.value;if(identifier&&identifier!=='unclassified')history.load(identifier,activeTab.value==='templates')}
-watch([selectedId,templateId,activeTab],loadHistory,{immediate:true})
-onMounted(load)
-function edit(row=null,parent=null){record.value=row;parentId.value=parent;editing.value=true}
-async function saved(result){editing.value=false;await load();if(disposed)return;if(result.category_id)selectedId.value=result.category_id;if(result.template_id)templateId.value=result.template_id;ElMessage.success('配置已保存，已有产品的冻结模板未改写')}
-const scopesText=values=>values?.map(k=>productOptions.value.scopes[k]||k).join('、')||'—'
-const totalReferences=computed(()=>{if(pending.value)return '待分类产品';if(!selected.value)return '';const ids=new Set([selected.value.category_id]);let change=true;while(change){change=false;for(const c of productOptions.value.category_records)if(ids.has(c.parent_id)&&!ids.has(c.category_id)){ids.add(c.category_id);change=true}}return productOptions.value.category_records.filter(c=>ids.has(c.category_id)).reduce((sum,c)=>sum+Number(c.product_count),0)+' 项产品（含子分类）'})
+const templates=computed(()=>catalog.value?.templates||[])
+const template=computed(()=>templates.value.find(t=>t.template_id===templateQuery.value)||templates.value[0])
+const current=computed(()=>templatesMode.value?template.value:selected.value)
+const filteredTemplates=computed(()=>templates.value.filter(t=>[t.name,t.template_code].some(
+  text=>text?.toLowerCase().includes(templateKeyword.value.trim().toLowerCase()))))
+const linkedTemplates=computed(()=>selected.value?.template_ids.map(id=>templates.value.find(t=>t.template_id===id)).filter(Boolean)||[])
+const references=computed(()=>selected.value&&categoryReferences(records.value,selected.value))
+const parentName=computed(()=>records.value.find(c=>c.category_id===selected.value?.parent_id)?.name||'一级分类')
+const typeNames={text:'文本',number:'数值',boolean:'是非',date:'日期',enum:'枚举'}
+const kinds={common:'通用',category:'分类',process:'制造专项'}
+const scopeText=values=>values.map(key=>catalog.value.scopes[key]||key).join('、')
+function filterNode(value,data) {
+  return (!scope.value||data.applicable_scopes.includes(scope.value)) &&
+    [data.name,data.path,data.category_code].some(v=>v?.toLowerCase().includes(value.trim().toLowerCase()))
+}
+watch([keyword,scope,nodes,templatesMode],async()=>{
+  await nextTick()
+  tree.value?.filter(keyword.value)
+})
+watch(selectedId,id=>{
+  if(!id)return
+  remembered.value=id
+  try { sessionStorage.setItem(memoryKey,id) } catch { /* Selection still lives in the URL. */ }
+})
+function switchMode(toTemplates,id) {
+  router.replace({query:{...route.query,classification:toTemplates?'templates':undefined,
+    template:toTemplates?id:undefined,category:selectedId.value||undefined}})
+}
+
+const preview=useResource(async(id,signal)=>(await axios.get('/api/products/template-preview',
+  {params:{category_id:id},signal,timeout:15000})).data,{retainData:([id],last)=>last?.[0]===id})
+const history=useResource(async(id,isTemplate,signal)=>(await axios.get('/api/products/category-history',
+  {params:{[isTemplate?'template_id':'category_id']:id},signal,timeout:15000})).data)
+function readParameters(){
+  if(!templatesMode.value&&selected.value)preview.load(selectedId.value)
+  else preview.reset()
+}
+watch([catalog,templatesMode,selectedId],readParameters)
+const fields=computed(()=>templatesMode.value?template.value?.attribute_schema:preview.data.value?.attribute_schema)
+function readHistory(){
+  history.load(templatesMode.value?template.value.template_id:selectedId.value,templatesMode.value)
+}
+function command(action) {
+  if(action==='adjust')bulk.value=true
+  if(action==='history'){drawer.value='history';readHistory()}
+  if(action==='toggle')edit(selected.value,true)
+}
+watch([templatesMode,selectedId,templateQuery],()=>{
+  drawer.value=''
+  history.reset()
+  editor.value=null
+  bulk.value=false
+})
+function edit(row=null,toggleStatus=false) {
+  editor.value=templatesMode.value?{mode:'template',template:row}:{
+    category:row,toggleStatus,parentId:!row&&selected.value?.effective_active?selectedId.value:null
+  }
+}
+async function saved(result) {
+  editor.value=null
+  const adjusted=bulk.value
+  bulk.value=false
+  await directory.load()
+  if(error.value){ElMessage.warning('保存成功，目录刷新失败，请重新加载');return}
+  if(!catalog.value)return
+  if(result?.category_id){keyword.value='';scope.value='';categoryQuery.value=result.category_id}
+  if(result?.template_id){templateKeyword.value='';templateQuery.value=result.template_id}
+  ElMessage.success(adjusted?'产品分类已调整，历史单据未改写':'配置已保存，已有产品的冻结模板未改写')
+}
+onMounted(()=>directory.load())
 </script>
-<template><div class="crm-workspace classifications-workspace"><header class="crm-heading"><h1>产品及物料分类</h1></header><ProductCategoryEditor v-if="editing" :mode="activeTab==='templates'?'template':'category'" :category="activeTab==='categories'?record:undefined" :template="activeTab==='templates'?record:undefined" :parent-id="parentId" @close="editing=false" @saved="saved"/><ProductReclassification v-if="bulk" :category-id="selectedId" @close="bulk=false" @saved="async()=>{bulk=false;await load();ElMessage.success('产品分类已调整，历史单据未改写')}"/>
-<el-tabs v-model="activeTab"><el-tab-pane name="categories" label="分类目录"/><el-tab-pane name="templates" label="参数模板"/></el-tabs><p v-if="error" role="alert">{{error}}</p>
-<div class="classification-layout"><aside class="classification-directory workspace-card"><TableToolbar :loading="loading" :refresh="load"><el-input v-model="keyword" :prefix-icon="Search" clearable :placeholder="activeTab==='categories'?'搜索名称、编码或路径':'搜索模板名称或编码'" aria-label="搜索分类或模板"/></TableToolbar>
-<template v-if="activeTab==='categories'"><el-select v-model="scope" clearable aria-label="筛选分类适用范围" placeholder="全部适用范围"><el-option v-for="[key,label] in Object.entries(productOptions.scopes)" :key="key" :value="key" :label="label"/></el-select><button type="button" class="classification-pending" :aria-current="pending?'true':undefined" @click="selectedId='unclassified'">未分类 · 待完善历史资料</button><el-tree ref="tree" :data="nodes" node-key="category_id" :props="{label:'name',children:'children'}" :indent="18" :default-expanded-keys="nodes.map(c=>c.category_id)" :current-node-key="selectedId" highlight-current :expand-on-click-node="false" :filter-node-method="filterNode" @node-click="node=>selectedId=node.category_id"><template #default="{data}"><span :title="data.path">{{data.name}} <small v-if="!data.effective_active">已停用</small></span></template></el-tree><div class="classification-add"><el-button :icon="Plus" text type="primary" :disabled="loading" @click="edit()">新增一级分类</el-button><el-button text :disabled="!selected||selected.is_legacy||loading" @click="edit(null,selectedId)">新增子分类</el-button></div></template>
-<template v-else><div class="classification-template-list"><button v-for="t in productOptions.templates.filter(t=>[t.name,t.template_code].some(value=>value.toLowerCase().includes(keyword.toLowerCase())))" :key="t.template_id" :aria-current="t.template_id===templateId?'true':undefined" @click="templateId=t.template_id">{{t.name}}<small>{{{common:'通用',category:'分类',process:'制造专项'}[t.kind]}} · V{{t.revision}} · {{t.is_active?'启用':'停用'}}</small></button></div><el-button :icon="Plus" text type="primary" @click="edit()">新增参数模板</el-button></template>
-</aside><section class="classification-detail workspace-card">
-<template v-if="activeTab==='categories'&&(selected||pending)"><header class="classification-detail-heading"><div><h2>{{pending?'未分类产品':selected.name}}</h2><p>{{pending?'保留旧分类原始信息；核对真实用途后再分配分类。':categoryLabel(selected)}}</p></div><div class="classification-detail-actions"><el-button :disabled="loading" @click="bulk=true">调整产品分类</el-button><el-button v-if="selected" :disabled="loading||selected.is_legacy" @click="edit(selected)">编辑分类</el-button></div></header>
-<dl v-if="selected" class="classification-info"><dt>分类编号</dt><dd>{{selected.category_code}}</dd><dt>上级分类</dt><dd>{{productOptions.category_records.find(c=>c.category_id===selected.parent_id)?.name||'一级分类'}}</dd><dt>适用范围</dt><dd>{{scopesText(selected.applicable_scopes)}}</dd><dt>直接选择</dt><dd>{{selected.is_selectable===null?'自动（仅叶子分类）':selected.is_selectable?'允许':'仅作目录'}} · 当前{{selected.selectable?'可选':'不可选'}}</dd><dt>排序 / 状态</dt><dd>{{selected.sort_order}} / {{selected.effective_active?'启用':'停用（含上级状态）'}}</dd><dt>直接引用</dt><dd>{{selected.product_count}} 项产品 · {{selected.inventory_count}} 项库存物料</dd><dt>子树统计</dt><dd>{{totalReferences}}</dd><dt>分类说明</dt><dd>{{selected.description||'—'}}</dd><dt>关联模板</dt><dd>{{selected.template_ids.map(id=>productOptions.templates.find(t=>t.template_id===id)?.name||id).join('、')||'继承上级分类及通用模板'}}</dd></dl>
-<router-link :to="{name:'process.products',query:{category:selectedId}}">查看{{pending?'待分类产品':'分类及下级分类产品'}} →</router-link><p class="classification-note">分类表达“是什么”，制造工艺、材料、交付状态和库存类别独立维护。调整分类保留产品ID、库存身份与历史单据快照；不适用参数保留为暂存参数。</p>
-<template v-if="selected?.attribute_schema.length"><h3>本级追加参数</h3><el-table :data="selected.attribute_schema"><el-table-column prop="label" label="参数"/><el-table-column prop="key" label="稳定编码" min-width="150" show-overflow-tooltip/><el-table-column prop="type" label="类型" width="90"/></el-table></template></template>
-<template v-else-if="activeTab==='templates'&&template"><header class="classification-detail-heading"><div><h2>{{template.name}}</h2><p>{{template.template_code}} · V{{template.revision}} · {{template.is_active?'启用':'停用'}}</p></div><el-button @click="edit(template)">编辑模板</el-button></header><p class="classification-note">{{template.description||'同一稳定参数编码只保留一项。通用 → 父分类 → 子分类 → 制造专项依次组合；同层定义冲突或跨模板类型不一致时阻止加载。'}}</p><p v-if="template.kind==='process'">适用工艺：{{template.process_codes.map(code=>productOptions.processes.find(p=>p.code===code)?.name||code).join('、')}}</p><el-table :data="template.attribute_schema" empty-text="尚无参数定义"><el-table-column prop="label" label="参数名称" min-width="140"/><el-table-column prop="key" label="稳定参数编码" min-width="180" show-overflow-tooltip/><el-table-column prop="type" label="类型" width="90"/><el-table-column label="规则" min-width="140"><template #default="{row}">{{[row.required?'必填':'可选',row.identity?'关键规格':'',row.searchable?'可检索':''].filter(Boolean).join(' · ')}}</template></el-table-column></el-table><p class="classification-note">模板修改创建新版本。旧产品及历史业务快照不会自动变化；产品编辑时显式应用最新组合模板。</p></template><p v-else class="classification-note">从左侧选择分类或参数模板，查看配置与引用情况。</p>
-<template v-if="!pending&&(selected||template)"><h3>版本记录</h3><p v-if="history.loading.value" class="classification-note" role="status">正在读取版本记录…</p><p v-else-if="history.error.value" role="alert">版本记录读取失败，请刷新重试。</p><el-table v-else :data="history.data.value||[]" max-height="260"><el-table-column prop="revision" label="版本" width="70"/><el-table-column prop="actor" label="修改人" min-width="100"/><el-table-column prop="reason" label="修改原因" min-width="180"/><el-table-column label="时间" min-width="150"><template #default="{row}">{{new Date(row.created_at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})}}</template></el-table-column></el-table></template></section></div></div></template>
-<style scoped>.classification-layout{display:grid;grid-template-columns:300px minmax(0,1fr);min-height:600px;gap:var(--workspace-spacing)}.classification-directory>.el-select{width:100%;margin:12px 0}.classification-directory :deep(.el-tree){max-height:60vh;overflow:auto}.classification-directory :deep(.el-tree-node__content){height:30px}.classification-directory :deep(.el-tree-node.is-current>.el-tree-node__content){background:var(--nav-selected);color:var(--accent)}.classification-directory small{font-size:12px;color:var(--muted)}.classification-add{display:flex;flex-wrap:wrap;border-top:1px solid var(--edge);margin-top:12px;padding-top:8px}.classification-pending{font:inherit;color:var(--muted);background:transparent;border:0;padding:8px;width:100%;text-align:left;cursor:pointer}.classification-pending[aria-current=true]{background:var(--nav-selected);color:var(--accent)}.classification-detail{min-width:0}.classification-detail-heading{display:flex;align-items:start;justify-content:space-between;gap:12px;margin-bottom:16px}.classification-detail-heading h2{font-size:16px;margin:0 0 8px}.classification-detail-heading p,.classification-note{font-size:12px;line-height:1.8;color:var(--muted);margin:0}.classification-detail-actions{display:flex;flex-wrap:wrap;gap:8px}.classification-info{display:grid;grid-template-columns:100px minmax(0,1fr);gap:12px;font-size:13px;line-height:1.7;margin:16px 0 24px}.classification-info dt{color:var(--muted)}.classification-info dd{margin:0;overflow-wrap:anywhere}.classification-note{margin:16px 0}.classification-detail h3{font-size:14px;margin:24px 0 12px}.classification-template-list{display:flex;flex-direction:column;gap:4px;max-height:62vh;overflow:auto;margin-top:12px}.classification-template-list button{display:flex;flex-direction:column;gap:6px;text-align:left;border:0;background:transparent;color:var(--text);padding:10px 8px;font:inherit;border-radius:4px;cursor:pointer}.classification-template-list button:hover{background:var(--hover)}.classification-template-list button[aria-current=true]{background:var(--nav-selected);color:var(--accent)}@container(max-width:900px){.classification-layout{grid-template-columns:240px minmax(0,1fr)}}@container(max-width:680px){.classification-layout{grid-template-columns:1fr;min-height:0}.classification-directory :deep(.el-tree),.classification-template-list{max-height:220px}.classification-detail-heading{flex-wrap:wrap}.classification-info{grid-template-columns:85px minmax(0,1fr)}}
+
+<template>
+  <div class="crm-workspace classifications-workspace">
+    <ProductCategoryEditor v-if="editor" v-bind="editor" @close="editor=null" @saved="saved"/>
+    <ProductReclassification v-if="bulk" :category-id="selectedId" @close="bulk=false" @saved="saved"/>
+    <RequestState :loading="loading" :error="error" :has-data="Boolean(catalog)" @retry="directory.load()">
+      <div v-if="catalog" class="classification-layout">
+        <aside class="directory">
+          <header>
+            <h3>{{templatesMode?'参数模板':'分类目录'}}</h3>
+            <el-button :icon="Plus" link type="primary" :disabled="loading" @click="edit()">{{templatesMode?'新增参数模板':'新增分类'}}</el-button>
+          </header>
+          <TableToolbar :loading="loading" :refresh="()=>directory.load()">
+            <el-input v-if="templatesMode" v-model="templateKeyword" :prefix-icon="Search" clearable placeholder="模板名称或编码" aria-label="搜索参数模板"/>
+            <el-input v-else v-model="keyword" :prefix-icon="Search" clearable placeholder="名称、编码或路径" aria-label="搜索分类"/>
+          </TableToolbar>
+          <template v-if="!templatesMode">
+            <el-select v-model="scope" clearable aria-label="筛选分类适用范围" placeholder="全部适用范围">
+              <el-option v-for="[key,label] in Object.entries(catalog.scopes)" :key="key" :value="key" :label="label"/>
+            </el-select>
+            <el-tree ref="tree" :data="nodes" node-key="category_id" :props="{label:'name',children:'children'}"
+              :indent="16" :default-expanded-keys="nodes.map(c=>c.category_id)" :current-node-key="pending?null:selectedId"
+              highlight-current :expand-on-click-node="false" :filter-node-method="filterNode"
+              :empty-text="keyword||scope?'没有匹配的分类':'暂无分类'" @node-click="node=>categoryQuery=node.category_id">
+              <template #default="{data}">
+                <el-icon aria-hidden="true"><Folder/></el-icon>
+                <span class="node-label" :title="data.path">{{data.name}}</span>
+                <small v-if="!data.effective_active">已停用</small>
+              </template>
+            </el-tree>
+            <button class="directory-row" :aria-current="pending?'true':undefined" @click="categoryQuery='unclassified'">未分类</button>
+          </template>
+          <div v-else class="template-list">
+            <button v-for="t in filteredTemplates" :key="t.template_id" class="directory-row"
+              :aria-current="t===template?'true':undefined" @click="templateQuery=t.template_id">
+              {{t.name}}<small>{{kinds[t.kind]}} · V{{t.revision}} · {{t.is_active?'启用':'停用'}}</small>
+            </button>
+            <p v-if="!filteredTemplates.length">{{templateKeyword?'没有匹配的模板':'暂无参数模板'}}</p>
+          </div>
+        </aside>
+
+        <section class="detail">
+          <header>
+            <div class="identity">
+              <h2 :title="!templatesMode&&selected?categoryLabel(selected):undefined">
+                {{current?.name||(templatesMode?'参数模板':pending?'未分类产品':'产品及物料分类')}}
+              </h2>
+              <StatusLabel v-if="current" :tone="(templatesMode?template.is_active:selected.effective_active)?'success':'neutral'">
+                {{templatesMode?(template.is_active?'启用':'停用'):selected.effective_active?'启用':selected.is_active?'上级已停用':'停用'}}
+              </StatusLabel>
+            </div>
+            <div class="actions">
+              <el-button v-if="templatesMode" :icon="ArrowLeft" link type="primary" @click="switchMode(false)">返回分类目录</el-button>
+              <el-button v-else-if="!selected" link type="primary" @click="switchMode(true)">模板管理</el-button>
+              <RowActions v-if="current" :label="current.name" :disabled="loading" @command="command">
+                <el-button :disabled="loading" @click="edit(current)">{{templatesMode?'编辑模板':'编辑分类'}}</el-button>
+                <template #menu>
+                  <el-dropdown-item v-if="!templatesMode" command="adjust">调整产品分类</el-dropdown-item>
+                  <el-dropdown-item command="history">查看版本记录</el-dropdown-item>
+                  <el-dropdown-item v-if="!templatesMode" divided command="toggle">{{selected.is_active?'停用分类':'启用分类'}}</el-dropdown-item>
+                </template>
+              </RowActions>
+              <el-button v-else-if="!templatesMode&&pending" :disabled="loading" @click="bulk=true">调整产品分类</el-button>
+            </div>
+          </header>
+          <template v-if="current">
+            <dl v-if="!templatesMode" class="facts">
+              <div><dt>分类编号</dt><dd>{{selected.category_code}}</dd></div>
+              <div><dt>上级分类</dt><dd>{{parentName}}</dd></div>
+              <div><dt>适用范围</dt><dd>{{scopeText(selected.applicable_scopes)}}</dd></div>
+              <div><dt>允许选择</dt><dd>{{selected.is_selectable===null?'自动（仅叶子分类）':selected.is_selectable?'允许':'仅作目录'}} · {{selected.selectable?'可选':'不可选'}}</dd></div>
+              <div v-if="selected.description"><dt>分类说明</dt><dd>{{selected.description}}</dd></div>
+            </dl>
+            <template v-else>
+              <p>{{template.template_code}} · {{kinds[template.kind]}} · V{{template.revision}}</p>
+              <p v-if="template.description">{{template.description}}</p>
+              <p v-if="template.kind==='process'">适用工艺：{{template.process_codes.map(code=>catalog.processes.find(p=>p.code===code)?.name||code).join('、')}}</p>
+            </template>
+            <header class="parameters">
+              <h3>技术参数</h3>
+              <el-button v-if="!templatesMode" link type="primary" @click="switchMode(true,linkedTemplates[0]?.template_id)">模板管理</el-button>
+            </header>
+            <div v-if="!templatesMode&&linkedTemplates.length" class="linked">
+              关联模板
+              <el-button v-for="t in linkedTemplates" :key="t.template_id" link type="primary" @click="switchMode(true,t.template_id)">
+                {{t.name}} · V{{t.revision}}{{t.is_active?'':'（已停用）'}}
+              </el-button>
+            </div>
+            <RequestState :loading="preview.loading.value" :error="preview.error.value" :has-data="Boolean(fields)" @retry="readParameters">
+              <el-table :data="fields||[]" row-key="key" empty-text="尚无参数定义">
+                <el-table-column prop="label" label="参数名称" min-width="132" show-overflow-tooltip/>
+                <el-table-column label="数据类型" min-width="85"><template #default="{row}">{{typeNames[row.type]||row.type}}</template></el-table-column>
+                <el-table-column label="单位" min-width="64"><template #default="{row}">{{row.unit||'—'}}</template></el-table-column>
+                <el-table-column label="必填" min-width="86"><template #default="{row}">{{row.required?'是':row.required_when?'条件必填':'否'}}</template></el-table-column>
+                <el-table-column label="关键规格" min-width="85"><template #default="{row}">{{row.identity?'是':'否'}}</template></el-table-column>
+                <el-table-column v-if="templatesMode" prop="key" label="参数编码" min-width="130" show-overflow-tooltip/>
+                <el-table-column v-if="templatesMode" label="可检索" width="75"><template #default="{row}">{{row.searchable?'是':'否'}}</template></el-table-column>
+              </el-table>
+            </RequestState>
+            <p v-if="templatesMode">保存后生成新版本，已建档产品需在编辑时应用最新模板。</p>
+            <template v-else>
+              <p>含通用和上级分类参数，制造专项参数在选择工艺后加入。</p>
+              <div class="references">
+                <span>关联产品 <b>{{selected.product_count}}</b> 项</span>
+                <span>库存物料 <b>{{selected.inventory_count}}</b> 项</span>
+                <el-button link type="primary" @click="drawer='references'">查看详情 →</el-button>
+              </div>
+            </template>
+          </template>
+          <router-link v-else-if="pending&&!templatesMode" :to="{name:'process.products',query:{category:'unclassified'}}">查看待分类产品 →</router-link>
+          <p v-else>{{templatesMode?'请在目录中新增参数模板':'请在目录中新增分类'}}</p>
+        </section>
+      </div>
+    </RequestState>
+    <DocumentDrawer :open="Boolean(drawer)" :title="(current?.name||'')+(drawer==='history'?' · 版本记录':' · 引用详情')" @close="drawer=''">
+      <RequestState v-if="drawer==='history'" :loading="history.loading.value" :error="history.error.value" @retry="readHistory">
+        <el-table :data="history.data.value||[]" empty-text="暂无版本记录">
+          <el-table-column prop="revision" label="版本" width="65"/>
+          <el-table-column prop="actor" label="修改人" min-width="90"/>
+          <el-table-column prop="reason" label="修改原因" min-width="140"/>
+          <el-table-column label="时间" min-width="150"><template #default="{row}">{{new Date(row.created_at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})}}</template></el-table-column>
+        </el-table>
+      </RequestState>
+      <template v-else-if="drawer==='references'&&selected">
+        <el-table :data="[{label:'直接引用',products:selected.product_count,inventory:selected.inventory_count},{label:'含下级分类',...references}]">
+          <el-table-column label="统计范围" prop="label" min-width="110"/>
+          <el-table-column label="产品" prop="products"/>
+          <el-table-column label="库存物料" prop="inventory" min-width="100"/>
+        </el-table>
+        <router-link class="products-link" :to="{name:'process.products',query:{category:selectedId}}">查看分类及下级分类产品 →</router-link>
+      </template>
+    </DocumentDrawer>
+  </div>
+</template>
+<style scoped>
+.classification-layout {
+  display:grid; grid-template-columns:clamp(235px,24%,300px) minmax(0,1fr);
+  border-top:1px solid var(--edge); padding-top:var(--s4);
+}
+.directory,.detail { min-width:0 }
+.directory { border-right:1px solid var(--edge); padding-right:var(--s4) }
+.detail { padding-left:var(--s5) }
+header,.actions,.identity,.references,.linked { display:flex; align-items:center; flex-wrap:wrap; gap:var(--s2) }
+header { justify-content:space-between; margin-bottom:var(--s3); min-height:var(--control-height) }
+.identity { min-width:0; overflow-wrap:anywhere }
+.detail h2,h3 { margin:0; font-size:15px; font-weight:600; color:var(--text) }
+.detail h2 { font-size:17px }
+.directory .el-select { margin:var(--s3) 0; width:100% }
+.directory :deep(.el-tree),.template-list { max-height:56vh; overflow:auto; scrollbar-width:thin }
+.directory :deep(.el-tree-node__content) { height:32px; padding-right:6px; border-radius:var(--radius-control) }
+.directory :deep(.is-current>.el-tree-node__content),.directory-row[aria-current] {
+  background:var(--nav-selected); color:var(--accent); font-weight:600;
+}
+.node-label { margin:0 6px; text-overflow:ellipsis; overflow:hidden; white-space:nowrap }
+small,dt,p,.linked { color:var(--muted) }
+small,p { font-size:var(--type-small) }
+small { flex:none }
+.directory-row { display:grid; gap:4px; width:100%; padding:8px; text-align:left; border:0; background:transparent;
+  color:var(--text); border-radius:var(--radius-control); overflow-wrap:anywhere }
+.directory-row:hover { background:var(--hover) }
+.template-list,.directory>.directory-row { margin-top:var(--s2) }
+.facts { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr)); gap:var(--s4); margin:0 }
+dd { margin:var(--s1) 0 0; overflow-wrap:anywhere }
+.parameters,.references { margin-top:var(--s4); border-top:1px solid var(--edge); padding-top:var(--s3) }
+.linked { margin-bottom:var(--s3) }
+.linked .el-button { white-space:normal; margin:0; overflow-wrap:anywhere }
+.references { gap:var(--s4) }
+p,.products-link { display:block; margin:var(--s3) 0 0 }
+@container (max-width:680px) {
+  .classification-layout { grid-template-columns:minmax(0,1fr) }
+  .directory { padding:0 0 var(--s3); border:0; border-bottom:1px solid var(--edge) }
+  .directory :deep(.el-tree),.template-list { max-height:190px }
+  .detail { padding:var(--s3) 0 0 }
+}
 </style>

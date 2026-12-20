@@ -127,7 +127,7 @@ const time=value=>value?new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/S
   :filters-active="filtersActive" :reset-filters="resetFilters" create-label="新增产品"
   @create="edit()" @page-change="refresh">
 <template #heading-actions>
-  <router-link v-if="isAdmin" :to="{name:'system.product-categories'}">分类与参数模板</router-link>
+  <router-link v-if="isAdmin" :to="{name:'system.configuration',query:{tab:'base-data',catalog:'product-categories',category:category||undefined}}">分类与参数模板</router-link>
 </template>
 <template #toolbar-actions>
     <el-popover trigger="click" width="210" placement="bottom-end">

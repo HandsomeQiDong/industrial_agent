@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, provide, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, provide, ref, watch } from 'vue'
 import axios from 'axios'
 import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -10,11 +10,12 @@ import { filterContext } from '../composables/useQueryFilterReset.js'
 import StatusLabel from './common/StatusLabel.vue'
 import EquipmentCatalog from '../views/equipment/EquipmentCatalog.vue'
 const route=useRoute(),router=useRouter(),catalog=ref(null)
-const categories=[['currency','币种'],['unit','计量单位'],['category','设备分类'],['location','生产位置']]
-const category=computed(()=>categories.some(([id])=>id===route.query.catalog)?route.query.catalog:'currency')
+const ProductClassifications=defineAsyncComponent(()=>import('../views/system/ProductClassifications.vue'))
+const categories=[['unit','计量单位'],['currency','币种'],['product-categories','产品及物料分类'],['category','设备分类'],['location','生产位置']]
+const category=computed(()=>categories.some(([id])=>id===route.query.catalog)?route.query.catalog:'unit')
 async function selectCategory(value){
  if(value===category.value||!await requestClose())return
- await router.replace({query:{...route.query,catalog:value,config_record:undefined}})
+ await router.replace({query:{...route.query,catalog:value,config_record:undefined,category:undefined,classification:undefined,template:undefined}})
 }
 let original=''
 const loading=ref(false),busy=ref(false),editing=ref(null),error=ref('')
@@ -34,7 +35,9 @@ const filterTags=computed(()=>[
 provide(filterContext,{tags:filterTags,clear:key=>{({keyword,status,group})[key].value=''}})
 
 async function load(){loading.value=true;try{await loadBaseData(true)}catch{/* Inline error retains the previous catalog. */}finally{loading.value=false}}
-onMounted(load)
+watch(category,value=>{
+ if(['currency','unit'].includes(value)&&!loading.value)load()
+},{immediate:true})
 function edit(row){editing.value={...row,reason:''};original=JSON.stringify(editing.value);error.value=''}
 async function requestClose(){
  if(busy.value)return false
@@ -57,11 +60,12 @@ async function save(){
 </script>
 <template>
 <section class="base-data-settings">
-  <div class="settings-section-heading"><div><h2>基础数据</h2><p>维护业务选项、设备分类与生产位置。停用后不再用于新录入，历史资料保留。</p></div></div>
+  <h2>基础数据</h2>
   <nav class="base-data-tabs" aria-label="基础数据分类">
     <el-button v-for="[id,label] in categories" :key="id" :type="category===id?'primary':'default'" :aria-pressed="category===id" @click="selectCategory(id)">{{label}}</el-button>
   </nav>
-  <EquipmentCatalog v-if="['category','location'].includes(category)" ref="catalog" :key="category" :kind="category"/>
+  <ProductClassifications v-if="category==='product-categories'"/>
+  <EquipmentCatalog v-else-if="['category','location'].includes(category)" ref="catalog" :key="category" :kind="category"/>
   <template v-else>
     <p class="settings-muted base-data-help">{{category==='currency'?'默认币种用于新建报价；此处不维护汇率。':'优先沿用产品单位；全局默认单位仅在业务未指定单位时作为后备值，不进行单位换算。'}}</p>
     <ListWorkspace class="base-data-list" :title="category==='currency'?'币种':'计量单位'" register-label="基础数据列表"
@@ -100,7 +104,7 @@ async function save(){
 </section>
 </template>
 <style scoped>
-.base-data-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.base-data-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:var(--s3) 0 var(--s4)}
 .base-data-tabs .el-button{margin:0}
 .base-data-error{color:var(--danger);font-size:13px}
 .base-data-edit{padding:16px 24px;display:grid;gap:12px}

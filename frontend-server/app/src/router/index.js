@@ -16,7 +16,6 @@ const views = {
   customers: () => import('../views/operations/CustomerManagement.vue'),
   quotations: () => import('../views/operations/Quotations.vue'),
   products: () => import('../views/process/Products.vue'),
-  classifications: () => import('../views/system/ProductClassifications.vue'),
   inventory: () => import('../views/inventory/InventoryView.vue'),
   boms: () => import('../views/process/ProductBoms.vue'),
   productionPlans: () => import('../views/planning/ProductionPlans.vue'),
@@ -37,6 +36,10 @@ export const router = createRouter({
     { path: '/account/password', name: 'account.password', component: () => import('../views/PasswordChange.vue'), meta: {title:'修改登录密码'} },
     { path: '/', name:'home', component:{render:()=>null} },
     ...Object.entries({raw:'原材料',wip:'半成品',finished:'成品'}).map(([path,category])=>({path:'/inventory/'+path,redirect:{name:'inventory.stock',query:{category}}})),
+    { path:'/system/product-categories', name:'system.product-categories', redirect:to=>({
+      name:'system.configuration',
+      query:{...to.query,tab:'base-data',catalog:'product-categories',classification:to.query.tab==='templates'?'templates':undefined}
+    }) },
     ...pages.map(page => ({ path: page.path, name: page.id, component: views[page.view], meta: page })),
     { path: '/:pathMatch(.*)*', redirect: '/' }
   ]

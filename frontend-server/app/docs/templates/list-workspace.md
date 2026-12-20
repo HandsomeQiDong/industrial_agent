@@ -114,3 +114,12 @@ BOM 启用 resizable-detail，保留原 SplitPane 的拖动、方向键/Home/End
 标题区展示主题、状态、操作、客户、单号、版本与含税总额。商务条款与反馈只显示已填写内容。历史版本在独立抽屉按单号精确匹配，按版本倒序排列。DocumentSpecs 对短规格直接展示，长规格及说明放入抽屉，保留数值 0 和布尔值 false，跳过空字段。所有操作沿用原有状态与权限条件。
 
 金额直接读取原未税/税额/运费/总额字段，产品明细后紧接汇总；桌面汇总使用底部 sticky、窄容器恢复普通文档流。打印使用原 printQuotation，不因屏幕收起字段而删减打印数据。部署后需人工验证长表、深浅主题、AI展开、筛选键盘焦点、客户选项加载失败、金额栏不遮挡滚动末行和六种报价状态下的原操作。
+
+## 产品及物料分类工作台
+
+在基础数据中按需挂载 `ProductClassifications`。目录保留树形选择，用 `RowActions` 触发编辑、启停、调类和版本记录，引用与历史使用 `DocumentDrawer`。新增时传入可用上级的 `parentId`，编辑时传入完整 `category`。仅启停入口传 `toggleStatus`，它只预选相反状态，未传时沿用原值。普通编辑和启停都需通过原表单保存。示例见 [分类工作台](../../src/views/system/ProductClassifications.vue)。
+
+```vue
+<ProductCategoryEditor v-if="editing" :category="selected" :toggle-status="changingStatus"
+  @close="editing=false" @saved="saved" />
+```

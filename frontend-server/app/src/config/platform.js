@@ -108,7 +108,6 @@ export const modules = [
     ['roles', '角色管理'],
     ['permissions', '权限管理'],
     ['configuration', '系统配置', 'settings'],
-    ['product-categories', '产品及物料分类', 'classifications'],
     ['connections', '服务连接状态', 'connections']
   ])
 ]
