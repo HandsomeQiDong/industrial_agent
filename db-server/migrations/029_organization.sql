@@ -176,7 +176,7 @@ CREATE TRIGGER org_permission BEFORE UPDATE ON quality_lots FOR EACH ROW EXECUTE
 CREATE TRIGGER org_permission BEFORE UPDATE ON inventory_documents FOR EACH ROW EXECUTE FUNCTION org_business_permission();
 CREATE TRIGGER org_permission BEFORE UPDATE ON work_order_costs FOR EACH ROW EXECUTE FUNCTION org_business_permission();
 CREATE TRIGGER org_permission BEFORE UPDATE ON purchase_orders FOR EACH ROW EXECUTE FUNCTION org_business_permission();
-GRANT SELECT ON org_units,org_employees,org_positions,org_memberships,org_cost_centers,org_resource_links,org_responsibilities,org_control TO mcp_reader;
+GRANT SELECT ON org_units,org_employees,org_positions,org_memberships,org_cost_centers,org_resource_links,org_responsibilities,org_control TO dsh_operator;
 GRANT SELECT,INSERT,UPDATE ON org_units,org_employees,org_positions,org_memberships,org_cost_centers,org_resource_links,org_responsibilities,org_control TO mcp_writer;
 GRANT SELECT,INSERT ON org_template_requests TO mcp_writer;
 CREATE FUNCTION public.org_resource_delete_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $$

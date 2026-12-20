@@ -11,3 +11,8 @@ coverage/
 test-results/
 playwright-report/
 .vscode/
+
+# Locally generated database and MCP credentials
+.env.dsh
+db-server/.env.admin
+db-server/.env.writer

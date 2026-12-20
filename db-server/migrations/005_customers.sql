@@ -48,6 +48,6 @@ $$;
 DROP TRIGGER IF EXISTS customers_updated_at ON public.customers;
 CREATE TRIGGER customers_updated_at BEFORE UPDATE ON public.customers
     FOR EACH ROW EXECUTE FUNCTION public.touch_customer_updated_at();
-GRANT SELECT ON public.customers TO mcp_reader;
+GRANT SELECT ON public.customers TO dsh_operator;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.customers TO mcp_writer;
 COMMIT;

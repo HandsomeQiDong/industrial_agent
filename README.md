@@ -1,4 +1,8 @@
-# 目录重命名部署
+# 数据库与 DSH（033，空库重建）
+
+请先阅读[三角色初始化与统一 MCP 接入](docs/dsh-database.md)。本版需要新空卷、独立凭据和重新构建 db-mcp。下方各历史版本的原卷升级步骤不适用于本次重建。
+
+## 目录重命名部署（历史说明）
 
 共享网络现统一为 `industrial-network`。已有服务器上传代码后，按[共享网络切换说明](docs/network-renaming.md)创建新网络并重新创建容器。
 
@@ -227,7 +231,7 @@ sudo docker exec db-mcp python notifications.py releases/2026-12-quotation-compa
 
 客户与订单采用北京时间 `YYYYMMDD-至少6位流水号`，分别使用各自的全局序列、不按日重置；报价沿用 `QUO-16位随机大写十六进制`，BOM 沿用 `BOM-流水号`，计划与工单保留 `PP-日期-流水号`、`WO-日期-流水号`。不同业务类型的编号不保证互不相同。已有编号不改写，编号生成后不可修改；报价和 BOM 修订沿用原编号、递增版本，复制 BOM 生成新编号。序列允许因失败事务产生空号，不承诺连续。唯一约束与序列保障并发，历史重号候选自动跳过。
 
-HTTP 与 MCP 新建时应省略编号字段；更新时省略编号或保持原值，不允许改号。MCP `describe_table` 的编号字段新增 `system_generated`、`readonly_after_create` 标记。迁移将原有编号默认值改为插入触发器分配，直接 SQL 同样执行自动生成和只读约束，禁止手工指定新单号。UUID 行主键、请求幂等标识及关联外键维持原机制。
+HTTP 与 MCP 新建时应省略编号字段；更新时省略编号或保持原值，不允许改号。MCP 的 `describe_table` 动作返回的编号字段新增 `system_generated`、`readonly_after_create` 标记。迁移将原有编号默认值改为插入触发器分配，直接 SQL 同样执行自动生成和只读约束，禁止手工指定新单号。UUID 行主键、请求幂等标识及关联外键维持原机制。
 
 已有数据库先备份，确认已完成004–016，在项目根目录手动执行一次（本次开发不连接 ECS）：
 
@@ -520,18 +524,7 @@ auth.users 保存 scrypt 密码哈希，auth.sessions 保存会话令牌哈希�
 
 公网部署使用 HTTPS，并在 db-mcp/.env 中设置 `AUTH_COOKIE_SECURE=true` 后重新创建 db-mcp。HTTP 本地或 SSH 隧道调试可使用默认值 false。前端通过同源 `/api/auth` 代理登录，DSH 的 MCP 连接继续使用现有容器内部地址。
 
-`server.py` 对 DSH 注册六个通用工具：`list_tables`、`describe_table`、`query_table`、`insert_table_row`、`update_table_row`、`delete_table_row`。各工具的 `schema` 默认是 `public`，可显式指定其他业务 schema。`describe_table` 返回字段类型、主键、默认值和生成列信息。订单操作也通过这套工具执行。
-
-| MCP 工具 | 参数示例 |
-| --- | --- |
-| `query_table` | `{"table":"orders","filters":{"status":"生产中"},"limit":20,"offset":0}` |
-| `insert_table_row` | `{"table":"orders","values":{"customer_id":"<已存在的客户 UUID>","product":"球阀","quantity":1,"due_date":"2027-01-31"}}` |
-| `update_table_row` | `{"table":"orders","filters":{"order_id":"<返回的订单编号>"},"values":{"unit_price":"125.5000"}}` |
-| `delete_table_row` | `{"table":"orders","filters":{"order_id":"<返回的订单编号>"},"confirm":true}` |
-
-查询每次返回 1–500 条以内的数据（默认上限 100），支持多个字段同时精确匹配。更新和删除按条件定位单条记录，多个条件可用于复合主键；多个匹配时不提交修改。插入时省略的字段由 PostgreSQL 应用默认值。JSONB 字段可以直接传 JSON 对象。
-
-操作使用 `db-mcp` 已配置的数据库角色，受 PostgreSQL 授权、外键、生成列及其他约束限制。已有数据库执行 `db-server/migrations/003_database_service_crud.sql` 后，`mcp_writer` 对订单、生产事件和事件附件均可增删改查。其他业务表在授予该角色相应权限后即可调用。
+DSH 使用独立令牌访问 `http://db-mcp:8000/mcp`。唯一工具 `execute_database` 支持只读 SQL、写入预览及受控业务操作。表结构、条件查询、单行增删改和库存动作通过 action 选择。权限、参数、分类维护及批量事务见[调用说明](docs/dsh-database.md)。
 
 ### 通用 HTTP 接口
 

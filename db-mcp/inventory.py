@@ -147,16 +147,6 @@ def register_inventory_routes(mcp,get_connection,register_response,register_filt
         body=DocumentAction.model_validate(payload)
         with get_connection() as conn:return act_inventory(conn,body,actor)
 
-    @mcp.tool()
-    def save_inventory_document(document:dict,document_id:str|None=None,version:str|None=None)->dict:
-        """保存库存草稿；document含kind/business_date/lines。更新须提供document_id及version，不改变库存。"""
-        payload={**document,**({'document_id':document_id,'version':version} if document_id else {})}
-        return to_jsonable_python(mutation('documents','PUT' if document_id else 'POST',payload,'MCP/数据库'))
-    @mcp.tool()
-    def post_inventory_document(document_id:str,version:str,action_name:Literal['post','reverse','delete']='post',reason:str='')->dict:
-        """确认库存单据或冲销（须原因），复用HTTP和SQL的数量、批次、来源及并发规则。"""
-        return to_jsonable_python(action({'document_id':document_id,'version':version,'action':action_name,'reason':reason},'MCP/数据库'))
-
     @mcp.custom_route('/api/inventory/options',methods=['GET'])
     async def options(request):return JSONResponse({'kinds':KINDS,'categories':['原材料','半成品','成品'],'sourcing':['外购','自制','外购/自制'],'warehouse_name':'主仓库'})
 

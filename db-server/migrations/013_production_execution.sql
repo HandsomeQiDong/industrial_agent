@@ -221,7 +221,7 @@ BEGIN
 END $$;
 CREATE TRIGGER work_order_events AFTER INSERT OR UPDATE ON public.production_work_orders FOR EACH ROW EXECUTE FUNCTION public.record_execution_event();
 CREATE TRIGGER production_report_events AFTER INSERT ON public.production_reports FOR EACH ROW EXECUTE FUNCTION public.record_execution_event();
-GRANT SELECT ON public.production_work_orders,public.production_reports,public.work_order_totals,public.plan_execution TO mcp_reader;
+GRANT SELECT ON public.production_work_orders,public.production_reports,public.work_order_totals,public.plan_execution TO dsh_operator;
 GRANT SELECT,INSERT,UPDATE,DELETE ON public.production_work_orders,public.production_reports TO mcp_writer;
 GRANT SELECT ON public.work_order_totals,public.plan_execution TO mcp_writer;
 GRANT USAGE ON SEQUENCE public.production_work_order_number_seq TO mcp_writer;

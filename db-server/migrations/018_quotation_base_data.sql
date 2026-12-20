@@ -51,7 +51,7 @@ BEGIN
  END IF; RETURN NULL;
 END $$;
 CREATE CONSTRAINT TRIGGER base_data_default AFTER UPDATE ON auth.base_data DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION auth.require_base_data_default();
-GRANT SELECT ON auth.base_data TO mcp_reader,mcp_writer;
+GRANT SELECT ON auth.base_data TO mcp_writer;
 GRANT UPDATE(is_active,is_default,sort_order) ON auth.base_data TO mcp_writer;
 -- Database defaults also serve MCP and SQL clients that omit a choice.
 CREATE FUNCTION auth.base_data_default(kind TEXT) RETURNS VARCHAR LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,auth AS $$

@@ -147,7 +147,7 @@ BEGIN
  RETURN NULL;
 END $$;
 CREATE TRIGGER z_fulfillment_report AFTER INSERT ON production_reports FOR EACH ROW EXECUTE FUNCTION fulfillment_report_guard();
-GRANT SELECT ON product_quality_policies,quality_lots,delivery_shipments,fulfillment_changes TO mcp_reader;
+GRANT SELECT ON product_quality_policies,quality_lots,delivery_shipments,fulfillment_changes TO dsh_operator;
 GRANT SELECT,INSERT,UPDATE ON product_quality_policies,quality_lots,delivery_shipments TO mcp_writer;
 GRANT SELECT ON fulfillment_changes TO mcp_writer;
 COMMIT;

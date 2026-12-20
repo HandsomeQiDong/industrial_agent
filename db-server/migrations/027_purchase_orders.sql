@@ -61,6 +61,6 @@ BEGIN
  RETURN NEW;
 END $$;
 CREATE TRIGGER z_purchase_receipt BEFORE INSERT OR UPDATE ON inventory_documents FOR EACH ROW EXECUTE FUNCTION purchase_receipt_guard();
-GRANT SELECT ON purchase_orders TO mcp_reader;
+GRANT SELECT ON purchase_orders TO dsh_operator;
 GRANT SELECT,INSERT,UPDATE ON purchase_orders TO mcp_writer;
 COMMIT;

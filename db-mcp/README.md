@@ -2,7 +2,7 @@
 
 本目录是平台的 Python 后端，同时向智能体提供 MCP 数据库工具，向前端提供 HTTP 业务接口。常驻服务由 `server.py` 启动，其余业务模块在同一进程中注册接口。
 
-本文覆盖当前目录全部 **16 个业务 Python 脚本**，以及 `tests/` 下全部 **27 个 Python 测试与夹具脚本**。不包含生成的字节码和缓存。说明依据当前源码整理，日期为 2026-12-17。
+本版 DSH 仅提供 `execute_database`。首次部署需准备服务令牌及独立数据库密码，详见[部署与调用说明](../docs/dsh-database.md)。
 
 ## 1. 先了解如何运行
 
@@ -24,7 +24,9 @@
 | `DB_PORT` | PostgreSQL 端口 | `5432` |
 | `DB_NAME` | 业务数据库名称 | `delivery_db` |
 | `DB_USER` | 数据库连接账号 | `mcp_writer` |
-| `DB_PASSWORD` | 数据库密码 | 必须配置 |
+| `DB_PASSWORD` | ERP 连接密码 | 由 db-server/.env.writer 注入 |
+| `DSH_OPERATOR_PASSWORD` | 仅供 MCP 工具连接 dsh_operator | 由 db-server/.env.dsh 注入 |
+| `DSH_MCP_TOKEN` | MCP 独立 Bearer 令牌 | 由 db-mcp/.env.dsh 注入 |
 | `DATABASE_API_TOKEN` | 通用数据库 HTTP 接口的调用令牌 | 未配置时该接口不可用 |
 | `AUTH_COOKIE_SECURE` | 是否只通过 HTTPS 发送登录 Cookie | `false` |
 
@@ -32,6 +34,7 @@
 
 | 脚本 | 主要职责 | 主要接口或入口 |
 |---|---|---|
+| [database_tool.py](database_tool.py) | DSH 认证、SQL 语法检查、事务、业务动作及审计 | `execute_database` |
 | [server.py](server.py) | 服务总入口。创建 FastMCP 应用，通过 Starlette 中间件处理登录会话、CSRF 和只读角色限制，使用 Uvicorn 启动服务。提供数据库连接、通用列表查询、CSV 公共处理和 MCP 表结构及增删改查工具。客户、报价、原订单明细、订单跟进与节点、生产事件和附件索引接口目前也在此文件中。负责注册其他业务模块。 | 登录 `/api/auth/*`；通用数据库 `/api/database/{schema}/{table}`；客户 `/api/customers`；报价 `/api/quotations`；原订单与跟进 `/api/orders*`；生产事件 `/api/production-events*`、`/api/production-event-files*`；账号维护 CLI |
 | [products.py](products.py) | 产品主档、分类树、参数模板和制造专项模板管理。处理属性类型、模板组合预览、版本、分类调整、重复检查、批量新增或编辑、CSV 导出及跨业务引用查询。产品的销售、采购、制造、库存用途由同一主档管理。 | `/api/products`、`/api/products/options`、`/api/products/template-preview`、`/api/products/categories`、`/api/products/templates`、`/api/products/reclassify`、`/api/products/batch`、`/api/products/workspace`、`/api/products/export` |
 | [casting_workspace.py](casting_workspace.py) | 为管理员提供分类级阀门铸件简洁参数选择，核对配置版本和当前管理员会话，保留旧产品模板及原有必填规则。新建或明确升级模板的产品使用精简字段。 | `/api/products/casting-profile` |
@@ -56,10 +59,11 @@
 ```mermaid
 flowchart TD
     frontend[前端业务页面] -->|HTTP| entry[server.py]
-    agent[智能体] -->|MCP| entry
+    agent[智能体] -->|MCP| tool[execute_database]
+    tool -->|dsh_operator| database
     entry --> modules[产品、订单、生产、库存、质量、组织等模块]
     modules --> database[(PostgreSQL)]
-    entry --> database
+    entry -->|mcp_writer| database
     migrations[db-server/migrations 中的 SQL] --> database
     release[notifications.py 通知命令] --> database
 ```
@@ -158,7 +162,7 @@ sudo docker exec db-mcp python notifications.py releases/2026-12-organization.js
 
 | 位置 | 用途 |
 |---|---|
-| [requirements.txt](requirements.txt) | Python 直接依赖清单。当前包括 MCP、psycopg 和 dotenv，相关 Web 运行组件随现有依赖安装。 |
+| [requirements.txt](requirements.txt) | Python 直接依赖清单。当前包括 MCP、psycopg、pglast 和 dotenv，相关 Web 运行组件随现有依赖安装。 |
 | [compose.yaml](compose.yaml) | `db-mcp` 的启动命令、环境文件、源码和存储挂载、Docker 网络配置。 |
 | [Dockerfile](Dockerfile) | 构建 Python 镜像、安装依赖并复制后端文件及通知 JSON。 |
 | `.env` | 部署环境的数据库连接等配置，不在本文列出真实内容。 |
@@ -171,7 +175,7 @@ sudo docker exec db-mcp python notifications.py releases/2026-12-organization.js
 ## 7. 修改代码时如何定位
 
 - 页面请求失败时，先根据接口前缀定位上面的业务模块，再查看 `db-mcp` 日志。
-- 客户、报价、认证、通用数据库工具和原订单明细问题，先看 `server.py`。
+- 客户、报价、认证、原订单明细问题先看 `server.py`，DSH 工具问题先看 `database_tool.py`。
 - 多产品整单保存、订单表头或明细身份问题，先看 `sales_orders.py`，再核对 `server.py` 中的原明细接口。
 - 正式单据不能修改、数量超限或库存不能过账时，同时检查 Python 表单和对应 SQL 迁移中的约束。
 - 组织岗位权限问题，检查 `organization.py`、029 迁移，以及业务模块返回的权限错误。

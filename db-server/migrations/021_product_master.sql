@@ -374,6 +374,6 @@ BEGIN
   END IF;
  END LOOP;
 END $$;
-GRANT SELECT ON public.product_categories,public.product_category_versions TO mcp_reader,mcp_writer;
-REVOKE INSERT,UPDATE,DELETE ON public.product_categories,public.product_category_versions FROM mcp_reader,mcp_writer;
+GRANT SELECT ON public.product_categories,public.product_category_versions TO dsh_operator,mcp_writer;
+REVOKE INSERT,UPDATE,DELETE ON public.product_categories,public.product_category_versions FROM dsh_operator,mcp_writer;
 COMMIT;

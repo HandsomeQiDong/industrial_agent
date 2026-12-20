@@ -44,6 +44,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 import uvicorn
 from sales_orders import OrderQuantity, validate_order_quantity, register_document_routes, legacy_commercial, ITEMS as SALES_ORDER_ITEMS
 from products import ProductForm, register_product_routes
+from database_tool import register_database_tool, authorize_mcp
 from inventory import register_inventory_routes, ItemForm, RackForm, BatchForm, DocumentForm
 from product_bom import BomForm, register_bom_routes
 from notifications import register_notification_routes
@@ -58,12 +59,16 @@ from equipment_registry import register_equipment_routes
 
 # 加载当前文件所在目录下的环境变量配置文件
 load_dotenv(Path(__file__).resolve().parent / ".env")
+# Compose 注入凭据。直接在源码目录启动时从同一份本地文件读取。
+if not os.getenv("DB_PASSWORD"):
+    load_dotenv(Path(__file__).resolve().parents[1] / "db-server" / ".env.writer")
 
 # 1. 服务配置
 
 
 mcp = FastMCP(
     "PostgreSQL MCP Server",
+    stateless_http=True,
     host="0.0.0.0",
     port=8000,
     transport_security=TransportSecuritySettings(
@@ -153,6 +158,8 @@ def write_versioned_row(table, key, method, fields):
 
 
 BUSINESS_NUMBER_FIELDS = {
+    "product_categories": "category_code",
+    "product_attribute_templates": "template_code",
     "inventory_items": "item_code",
     "inventory_racks": "rack_code",
     "inventory_batches": "batch_code",
@@ -283,65 +290,61 @@ class TableRows:
         return self.write(statement, location)
 
 
-@mcp.tool()
-def list_tables(schema: str = "public") -> dict:
-    """列出指定业务 schema 下当前角色可读的普通表和分区表。"""
-    with get_connection() as conn:
-        tables = conn.execute(
-            """
-            SELECT c.relname AS name FROM pg_catalog.pg_class c
-            JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-            WHERE n.nspname::text = %s AND c.relkind IN ('r', 'p')
-              AND n.nspname !~ '^pg_' AND n.nspname NOT IN ('information_schema', 'auth')
-              AND has_schema_privilege(n.oid, 'USAGE') AND has_table_privilege(c.oid, 'SELECT')
-            ORDER BY c.relname
-        """,
-            (schema,),
-        ).fetchall()
-        return {"tables": [t["name"] for t in tables]}
+def readable_tables(conn, schema):
+    tables = conn.execute(
+        """
+        SELECT c.relname AS name FROM pg_catalog.pg_class c
+        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname::text = %s AND c.relkind IN ('r', 'p')
+          AND n.nspname !~ '^pg_' AND n.nspname NOT IN ('information_schema', 'auth')
+          AND has_schema_privilege(n.oid, 'USAGE') AND has_table_privilege(c.oid, 'SELECT')
+        ORDER BY c.relname
+    """,
+        (schema,),
+    ).fetchall()
+    return {"tables": [t["name"] for t in tables]}
 
 
-@mcp.tool()
 def describe_table(table: str, schema: str = "public") -> dict:
     """查看业务表字段、类型、主键、默认值、生成列及系统编号标记，schema 和 table 分别传入。"""
     with get_connection() as conn:
         return {"columns": list(table_columns(conn, schema, table).values())}
 
 
-@mcp.tool()
 def query_table(
     table: str, filters: dict[str, Any] | None = None, limit: int = 100, offset: int = 0, schema: str = "public"
 ) -> dict:
     """分页查询业务表，filters 为字段到精确值的映射，多个条件同时满足。"""
+    with get_connection() as conn:
+        return query_rows(conn, table, filters, limit, offset, schema)
+
+
+def query_rows(conn, table, filters=None, limit=100, offset=0, schema='public'):
     if not 1 <= limit <= 500 or offset < 0:
         raise ValueError("limit 范围为 1 至 500，offset 必须非负")
-    with get_connection() as conn:
-        rows = TableRows(conn, schema, table)
-        source, params = rows.filtered_source(filters)
-        records = conn.execute(
-            sql.SQL("SELECT to_jsonb(t.*) AS record")
-            + source
-            + sql.SQL(" ORDER BY t.tableoid, t.ctid LIMIT %s OFFSET %s"),
-            [*params, limit, offset],
-        ).fetchall()
-        return {"data": to_jsonable_python([row["record"] for row in records]), "count": len(records)}
+    rows = TableRows(conn, schema, table)
+    source, params = rows.filtered_source(filters)
+    records = conn.execute(
+        sql.SQL("SELECT to_jsonb(t.*) AS record")
+        + source
+        + sql.SQL(" ORDER BY t.tableoid, t.ctid LIMIT %s OFFSET %s"),
+        [*params, limit, offset],
+    ).fetchall()
+    return {"data": to_jsonable_python([row["record"] for row in records]), "count": len(records)}
 
 
-@mcp.tool()
 def insert_table_row(table: str, values: dict[str, Any], schema: str = "public") -> dict:
     """插入一行；系统编号字段请省略，由数据库生成。其他省略字段使用默认值。日期用 ISO 字符串，高精度金额可用十进制字符串。"""
     with rule_connection() as conn:
         return TableRows(conn, schema, table).insert(values)
 
 
-@mcp.tool()
 def update_table_row(table: str, filters: dict[str, Any], values: dict[str, Any], schema: str = "public") -> dict:
     """更新匹配的一行，仅写入 values 指定的字段；条件匹配多行时取消操作。"""
     with rule_connection() as conn:
         return TableRows(conn, schema, table).update(filters, values)
 
 
-@mcp.tool()
 def delete_table_row(table: str, filters: dict[str, Any], confirm: bool = False, schema: str = "public") -> dict:
     """按条件删除一行；用户确认后传 confirm=true，条件须唯一定位目标。"""
     if not confirm:
@@ -389,6 +392,11 @@ def session_user(token):
 class SessionAuth(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):
         path = request.url.path
+        if path.rstrip("/") == "/mcp":
+            denied = authorize_mcp(request)
+            if denied is not None:
+                return denied
+            return await call_next(request)
         if (
             not path.startswith("/api/")
             or path.startswith("/api/database/")
@@ -1872,6 +1880,7 @@ register_document_routes(mcp, get_connection, register_response, register_filter
 register_bom_routes(mcp, get_connection, register_response)
 register_product_routes(mcp, get_connection, register_response, register_filters, csv_cell)
 register_inventory_routes(mcp, get_connection, register_response, register_filters, csv_cell)
+register_database_tool(mcp, lambda: DB_CONFIG, TableRows, readable_tables, table_columns, query_rows, session_user)
 register_notification_routes(mcp, get_connection)
 register_plan_routes(mcp, get_connection, register_response)
 register_execution_routes(mcp, get_connection, register_response)

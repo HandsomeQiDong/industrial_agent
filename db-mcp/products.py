@@ -139,6 +139,10 @@ class CategoryForm(BaseModel):
     template_ids:list[UUID]=Field(default_factory=list,max_length=20)
     reason:str=Field(min_length=1,max_length=2000)
 
+def save_category(conn, body, actor):
+    payload=body.model_dump(mode='json',exclude={'category_id','version','reason'})
+    return conn.execute('SELECT public.save_product_category(%s,%s,%s,%s,%s,%s) AS category_id',(Jsonb(payload),body.category_id,int(body.version) if body.version else None,actor['user_id'],actor['csrf_token'],body.reason)).fetchone()
+
 class TemplateForm(BaseModel):
     model_config=ConfigDict(extra='forbid',str_strip_whitespace=True)
     template_id:UUID|None=None
@@ -238,8 +242,7 @@ def register_product_routes(mcp,get_connection,register_response,register_filter
     async def category_write(request):
         def save(body,actor):
             with get_connection() as conn:
-                payload=body.model_dump(mode='json',exclude={'category_id','version','reason'})
-                return conn.execute('SELECT public.save_product_category(%s,%s,%s,%s,%s,%s) AS category_id',(Jsonb(payload),body.category_id,int(body.version) if body.version else None,actor['user_id'],actor['csrf_token'],body.reason)).fetchone()
+                return save_category(conn, body, actor)
         try:
             body=CategoryForm.model_validate_json(await request.body())
             if (request.method=='PUT') != (body.category_id is not None and body.version is not None):raise ValueError('分类标识或版本无效')

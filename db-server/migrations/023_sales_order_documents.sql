@@ -209,7 +209,7 @@ CREATE VIEW public.sales_order_lines AS SELECT o.order_id AS line_id,o.sales_ord
  -- Published source lines are immutable; temporary products retain their quoted specifications too.
  (SELECT jsonb_build_object('dn',i.dn,'pressure',i.pressure,'material',i.material,'connection',i.connection,'actuator',i.actuator,'technical_requirements',i.technical_requirements)
   FROM public.quotation_items i WHERE i.item_id=o.source_quotation_item_id) AS source_technical_snapshot FROM public.orders o;
-GRANT SELECT ON public.sales_order_headers,public.sales_order_register,public.sales_order_lines TO mcp_reader,mcp_writer;
+GRANT SELECT ON public.sales_order_headers,public.sales_order_register,public.sales_order_lines TO dsh_operator,mcp_writer;
 GRANT UPDATE ON public.sales_order_headers TO mcp_writer;
 
 CREATE FUNCTION public.convert_quotation_to_sales_order(identifier UUID) RETURNS TEXT LANGUAGE plpgsql SET search_path=public,pg_temp AS $$

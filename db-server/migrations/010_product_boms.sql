@@ -187,7 +187,7 @@ BEGIN
 END $$;
 CREATE TRIGGER orders_bom_link BEFORE INSERT OR UPDATE ON public.orders
 FOR EACH ROW EXECUTE FUNCTION public.enforce_order_bom_link();
-GRANT SELECT ON public.product_boms TO mcp_reader;
+GRANT SELECT ON public.product_boms TO dsh_operator;
 GRANT SELECT,INSERT,UPDATE,DELETE ON public.product_boms TO mcp_writer;
 GRANT USAGE ON SEQUENCE public.product_bom_number_seq TO mcp_writer;
 COMMIT;

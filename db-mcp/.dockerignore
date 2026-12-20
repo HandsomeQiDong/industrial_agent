@@ -1,6 +1,7 @@
 *
 !requirements.txt
 !server.py
+!database_tool.py
 !product_bom.py
 !notifications.py
 !production_plan.py

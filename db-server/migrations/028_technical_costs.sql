@@ -78,7 +78,7 @@ BEGIN
 END $$;
 CREATE TRIGGER bind_technical AFTER UPDATE ON production_work_orders FOR EACH ROW EXECUTE FUNCTION bind_work_order_documents();
 CREATE TRIGGER bound_docs_immutable BEFORE UPDATE OR DELETE ON work_order_documents FOR EACH ROW EXECUTE FUNCTION inventory_immutable();
-GRANT SELECT ON technical_documents,work_order_documents,work_order_costs TO mcp_reader;
+GRANT SELECT ON technical_documents,work_order_documents,work_order_costs TO dsh_operator;
 GRANT SELECT,INSERT,UPDATE ON technical_documents,work_order_costs TO mcp_writer;
 GRANT SELECT ON work_order_documents TO mcp_writer;
 COMMIT;

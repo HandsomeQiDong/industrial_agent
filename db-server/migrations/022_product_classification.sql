@@ -230,7 +230,7 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.product_configuration_admin(UUID,TEXT,TEXT),public.save_product_template(JSONB,UUID,BIGINT,UUID,TEXT,TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.save_product_template(JSONB,UUID,BIGINT,UUID,TEXT,TEXT) TO mcp_writer;
-GRANT SELECT ON public.product_attribute_templates,public.product_attribute_template_versions,public.product_manufacturing_processes TO mcp_reader,mcp_writer;
+GRANT SELECT ON public.product_attribute_templates,public.product_attribute_template_versions,public.product_manufacturing_processes TO dsh_operator,mcp_writer;
 
 CREATE TABLE public.product_taxonomy_initializations(key TEXT PRIMARY KEY,created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE FUNCTION public.seed_product_category(node JSONB,parent UUID DEFAULT NULL,inherited_scopes TEXT[] DEFAULT ARRAY['product']) RETURNS UUID LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $$

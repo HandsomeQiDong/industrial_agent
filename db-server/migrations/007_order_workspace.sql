@@ -38,6 +38,6 @@ CREATE TABLE IF NOT EXISTS public.order_followups (
 );
 CREATE INDEX IF NOT EXISTS order_followups_order_time ON public.order_followups(order_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS order_followups_due ON public.order_followups(next_followup_at) WHERE status='待跟进';
-GRANT SELECT ON public.order_milestones, public.order_followups TO mcp_reader;
+GRANT SELECT ON public.order_milestones, public.order_followups TO dsh_operator;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.order_milestones, public.order_followups TO mcp_writer;
 COMMIT;

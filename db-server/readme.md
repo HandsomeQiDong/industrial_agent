@@ -6,10 +6,10 @@
 
 | 文件 | 作用 |
 |---|---|
-| `.env` | 数据库名称、管理员账号及 MCP 数据库账号密码配置。 |
+| `.env` | 数据库名称和管理员账号，密码由 `prepare_dsh.py` 另行生成。 |
 | `compose.yaml` | 部署 PostgreSQL 16，配置数据卷、网络、健康检查和首次初始化顺序。 |
 | `schema.sql` | 创建基础订单、生产事件、事件附件表及约束、索引。 |
-| `init.sh` | 创建 `mcp_reader`、`mcp_writer`，配置表权限和默认只读/读写事务。 |
+| `init.sh` | 创建 `mcp_writer` 与 `dsh_operator`，后者默认事务只读，写权限单独授予。 |
 | `readme.md` | 本目录文件用途与执行原则说明。 |
 
 ## migrations/：数据库升级
@@ -44,6 +44,7 @@
 | `migrations/024_number_reservations.sql` | 新建前预留正式编号，绑定账号和业务类型，保存时在同一事务中消费。 |
 | `migrations/031_sales_order_decimal_quantities.sql` | 销售订单计量单位支持最多6位小数，保留金额生成列、订单关联及视图权限。已有库需手动执行，见[升级步骤](../docs/sales-order-decimal-quantities.md)。 |
 | `migrations/032_quotation_decimal_quantities.sql` | 报价计量单位数量支持6位小数，保留历史金额、来源关联和权限；配合031保证转单精度。见[报价小数数量升级](../docs/quotation-decimal-quantities.md)。 |
+| `migrations/033_dsh_operator.sql` | 为独立 DSH 角色授权并创建写入审计表，适用于新库初始化。 |
 
 ## checks/：只读核对
 
@@ -77,7 +78,7 @@
 
 ## 执行原则
 
-- **新库：** 空数据卷首次启动时，Compose依次执行 `schema.sql`、`init.sh` 和004–024；001–003的能力已包含在基础初始化中。
-- **已有库：** 根据实际版本执行尚未应用的升级，先备份，按要求核对；不要重复执行全部脚本。
+- **新库：** 空数据卷首次启动时，Compose依次执行 `schema.sql`、`init.sh` 和004–033；001–003的能力已包含在基础初始化中。
+- **已有库：** 本次三角色改造使用新空卷，旧数据库不执行 033。
 - **维护与核对：** `maintenance/` 需人工调用，`checks/` 只读；不会随服务启动自动执行。
-- **数据存储：** 业务记录保存在外部数据卷。Compose 内部键为 `postgres-data`，实际卷名由 `POSTGRES_VOLUME_NAME` 指定，默认兼容原 `data-service_postgres-data`。已有部署先核对原容器挂载卷，全新安装须显式创建卷。切换步骤见[目录重命名部署](../docs/directory-renaming.md)。
+- **数据存储：** 业务记录保存在外部数据卷。Compose 内部键为 `postgres-data`，实际卷名由 `POSTGRES_VOLUME_NAME` 指定，默认 `industrial-postgres-033`。首次部署先执行 `python3 db-server/prepare_dsh.py` 并创建外部卷，详见[部署说明](../docs/dsh-database.md)。

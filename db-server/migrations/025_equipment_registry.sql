@@ -196,8 +196,8 @@ BEGIN
  END IF;RETURN NEW;
 END $$;
 CREATE TRIGGER equipment_availability BEFORE UPDATE OF status ON public.production_work_orders FOR EACH ROW EXECUTE FUNCTION public.equipment_work_order_guard();
-REVOKE ALL ON public.equipment,public.equipment_categories,public.equipment_locations,public.equipment_entries,public.equipment_changes,public.equipment_guard,public.equipment_requests FROM PUBLIC,mcp_writer,mcp_reader;
-GRANT SELECT ON public.equipment,public.equipment_categories,public.equipment_locations,public.equipment_entries,public.equipment_changes TO mcp_writer,mcp_reader;
+REVOKE ALL ON public.equipment,public.equipment_categories,public.equipment_locations,public.equipment_entries,public.equipment_changes,public.equipment_guard,public.equipment_requests FROM PUBLIC,mcp_writer,dsh_operator;
+GRANT SELECT ON public.equipment,public.equipment_categories,public.equipment_locations,public.equipment_entries,public.equipment_changes TO mcp_writer,dsh_operator;
 REVOKE ALL ON FUNCTION public.equipment_write(TEXT,JSONB,UUID,BIGINT,UUID,TEXT,TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.equipment_write(TEXT,JSONB,UUID,BIGINT,UUID,TEXT,TEXT) TO mcp_writer;
 COMMIT;

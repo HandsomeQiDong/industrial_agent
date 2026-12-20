@@ -14,7 +14,10 @@ services:
     command: ["python", "server.py"]    # 指定容器启动时运行：python server.py
 
     env_file:
-      - .env    # 表示读取 .env 文件，将其中定义的变量注入容器运行环境。
+      - .env
+      - ../db-server/.env.writer
+      - ../db-server/.env.dsh
+      - .env.dsh
 
     volumes:
       - ./:/workspace

@@ -52,6 +52,6 @@ CREATE TABLE IF NOT EXISTS public.quotation_items (
     UNIQUE (quotation_id, line_number)
 );
 CREATE INDEX IF NOT EXISTS quotations_customer ON public.quotations(customer_id, quote_date DESC);
-GRANT SELECT ON public.quotations, public.quotation_items TO mcp_reader;
+GRANT SELECT ON public.quotations, public.quotation_items TO dsh_operator;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.quotations, public.quotation_items TO mcp_writer;
 COMMIT;

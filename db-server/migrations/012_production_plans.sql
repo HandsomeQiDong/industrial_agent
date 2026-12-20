@@ -116,7 +116,7 @@ BEGIN
  RETURN NEW;
 END $$;
 CREATE TRIGGER orders_production_plans BEFORE UPDATE ON public.orders FOR EACH ROW EXECUTE FUNCTION public.protect_planned_order();
-GRANT SELECT ON public.production_plans TO mcp_reader;
+GRANT SELECT ON public.production_plans TO dsh_operator;
 GRANT SELECT,INSERT,UPDATE,DELETE ON public.production_plans TO mcp_writer;
 GRANT USAGE ON SEQUENCE public.production_plan_number_seq TO mcp_writer;
 COMMIT;

@@ -188,7 +188,7 @@ DO $$ DECLARE definition TEXT; updated TEXT; BEGIN
  IF updated=definition THEN RAISE EXCEPTION 'Expected production-plan name guard not found'; END IF;
  EXECUTE updated;
 END $$;
-GRANT SELECT ON public.products,public.product_changes TO mcp_reader;
+GRANT SELECT ON public.products,public.product_changes TO dsh_operator;
 GRANT SELECT,INSERT,UPDATE,DELETE ON public.products TO mcp_writer;
 GRANT SELECT ON public.product_changes TO mcp_writer;
 GRANT USAGE ON SEQUENCE public.product_number_seq TO mcp_writer;

@@ -4,7 +4,7 @@ const fs=require('node:fs'),assert=require('node:assert/strict');
 require('node:test')('legacy migration preserves history and enforces new writes', async () => {
 const databaseDir=path.resolve(__dirname, '..');
 const db=new PGlite();try{
-await db.exec('CREATE ROLE mcp_reader; CREATE ROLE mcp_writer;');
+await db.exec('CREATE ROLE dsh_operator; CREATE ROLE mcp_writer;');
 for(const f of ['schema.sql','migrations/005_customers.sql','migrations/006_quotations.sql','migrations/007_order_workspace.sql'])await db.exec(fs.readFileSync(path.join(databaseDir,f),'utf8'));
 await db.exec(`INSERT INTO customers(customer_id,customer_code,customer_name) VALUES
  ('11111111-1111-4111-8111-111111111111','A','唯一客户'),

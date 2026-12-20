@@ -322,7 +322,7 @@ BEGIN
 END $$;
 CREATE TRIGGER z_inventory_order BEFORE UPDATE ON public.orders FOR EACH ROW EXECUTE FUNCTION public.inventory_order_guard();
 REVOKE ALL ON FUNCTION public.inventory_order_guard() FROM PUBLIC;
-GRANT SELECT ON public.inventory_control,public.inventory_racks,public.inventory_items,public.inventory_batches,public.inventory_documents,public.inventory_balances,public.inventory_ledger,public.inventory_trace_links,public.inventory_changes TO mcp_reader,mcp_writer;
+GRANT SELECT ON public.inventory_control,public.inventory_racks,public.inventory_items,public.inventory_batches,public.inventory_documents,public.inventory_balances,public.inventory_ledger,public.inventory_trace_links,public.inventory_changes TO dsh_operator,mcp_writer;
 GRANT INSERT,UPDATE ON public.inventory_racks,public.inventory_items,public.inventory_batches TO mcp_writer;
 GRANT INSERT,UPDATE,DELETE ON public.inventory_documents TO mcp_writer;
 GRANT SELECT ON public.inventory_attachments TO mcp_writer;
