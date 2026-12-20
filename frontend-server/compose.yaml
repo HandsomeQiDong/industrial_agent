@@ -1,5 +1,9 @@
+# ============================================================
+# 前端服务部署配置
+# ============================================================
+
 services:
-  frontend-server:
+  frontend-server:    # Compose 服务名称，用于 Compose 内部管理和服务发现
 
     # ========================================================
     # 1. 基础配置
@@ -8,7 +12,7 @@ services:
     # 使用 Node.js 官方精简镜像
     image: node:24-bookworm-slim
 
-    # 容器名称
+    # 指定容器名称，方便通过 docker exec、docker logs 等命令操作
     container_name: frontend-server
 
     # 自动重启策略

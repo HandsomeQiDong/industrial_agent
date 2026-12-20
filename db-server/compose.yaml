@@ -53,6 +53,7 @@ services:
       - ./migrations/030_equipment_defaults.sql:/docker-entrypoint-initdb.d/29-equipment-defaults.sql:ro
 
       - ./migrations/031_sales_order_decimal_quantities.sql:/docker-entrypoint-initdb.d/30-sales-order-decimal-quantities.sql:ro
+      - ./migrations/032_quotation_decimal_quantities.sql:/docker-entrypoint-initdb.d/31-quotation-decimal-quantities.sql:ro
 
     networks:
       - industrial-network

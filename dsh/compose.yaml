@@ -2,11 +2,8 @@
 # DeepSeek Harness（DSH）服务部署配置
 # ============================================================
 
-# 定义当前 Docker Compose 项目包含的服务
 services:
-
-  # Compose 服务名称，用于 Compose 内部管理和服务发现
-  deepseek-harness:
+  deepseek-harness:   # Compose 服务名称，用于 Compose 内部管理和服务发现
 
     # ========================================================
     # 1. 基础配置
@@ -18,14 +15,7 @@ services:
     # 指定容器名称，方便通过 docker exec、docker logs 等命令操作
     container_name: dsh
 
-    # 禁止 Compose 自动从镜像仓库拉取镜像
-    # 仅使用宿主机已经下载的本地镜像
-    # 如果本地不存在该镜像，则启动失败
-    pull_policy: never
-
-    # 容器自动重启策略
-    # 容器异常退出或 Docker 服务重启后自动启动
-    # 如果人为停止容器，则不会自动启动
+    # 自动重启策略
     restart: unless-stopped
 
 

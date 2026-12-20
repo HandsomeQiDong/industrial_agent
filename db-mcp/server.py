@@ -1397,11 +1397,27 @@ class QuoteItem(BaseModel):
     connection: str | None = Field(default=None, max_length=100)
     actuator: str | None = Field(default=None, max_length=100)
     technical_requirements: str = ""
-    quantity: int = Field(gt=0, le=2147483647)
+    quantity: OrderQuantity
     unit: str = Field(default="台", min_length=1, max_length=20)
     unit_price: Annotated[Decimal, Field(ge=0, max_digits=16, decimal_places=4)]
     discount_percent: Annotated[Decimal, Field(ge=0, le=100, decimal_places=2)] = Decimal(0)
     tax_percent: Annotated[Decimal, Field(ge=0, le=100, decimal_places=2)] = Decimal(0)
+
+
+    @field_validator("quantity", mode="wrap")
+    @classmethod
+    def valid_quantity_precision(cls, value, handler):
+        try:
+            return handler(value)
+        except ValidationError as exc:
+            raise ValueError("数量须大于0且不超过2147483647，最多支持6位小数") from exc
+
+    @model_validator(mode="after")
+    def valid_quantity_unit(self):
+        # Omitted units are resolved from the configured default when writing.
+        if "unit" in self.model_fields_set:
+            validate_order_quantity(self.quantity, self.unit)
+        return self
 
 
 class QuoteHeader(BaseModel):
@@ -1584,6 +1600,7 @@ def save_quote_items(conn, quotation_id, items):
         fields = item.model_dump()
         if "unit" not in item.model_fields_set:
             fields["unit"] = default_unit
+        validate_order_quantity(fields["quantity"], fields["unit"])
         fields.update(quotation_id=quotation_id, line_number=number)
         names = sql.SQL(", ").join(map(sql.Identifier, fields))
         conn.execute(
@@ -1603,6 +1620,8 @@ def sync_quote_items(conn, quotation_id, items):
     item_values = [
         item.model_dump() | ({} if "unit" in item.model_fields_set else {"unit": default_unit}) for item in items
     ]
+    for values in item_values:
+        validate_order_quantity(values["quantity"], values["unit"])
     matches = []
     for item, values in zip(items, item_values):
         match = next(

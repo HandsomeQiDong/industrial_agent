@@ -43,6 +43,7 @@
 | `migrations/023_sales_order_documents.sql` | 增加销售订单表头和多产品明细，支持整份报价转单并保留原执行关联。 |
 | `migrations/024_number_reservations.sql` | 新建前预留正式编号，绑定账号和业务类型，保存时在同一事务中消费。 |
 | `migrations/031_sales_order_decimal_quantities.sql` | 销售订单计量单位支持最多6位小数，保留金额生成列、订单关联及视图权限。已有库需手动执行，见[升级步骤](../docs/sales-order-decimal-quantities.md)。 |
+| `migrations/032_quotation_decimal_quantities.sql` | 报价计量单位数量支持6位小数，保留历史金额、来源关联和权限；配合031保证转单精度。见[报价小数数量升级](../docs/quotation-decimal-quantities.md)。 |
 
 ## checks/：只读核对
 

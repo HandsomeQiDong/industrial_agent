@@ -20,6 +20,7 @@ import '../assets/styles/quotation-editor.css'
 import { brand } from '../config/platform.js'
 import { currentUser } from '../stores/auth.js'
 import { quoteAmounts } from '../utils/quotation.js'
+import { quantityRules, quantityError } from '../utils/orderQuantity.js'
 import { quotationCustomer } from '../utils/quotationCustomer.js'
 import CustomerPicker from './CustomerPicker.vue'
 import EditorDraftNotice from './EditorDraftNotice.vue'
@@ -36,6 +37,13 @@ const newItem = () => ({_product_snapshot:null,product_id:null,product:'',produc
   technical_requirements:'',quantity:1,unit:defaultCode('unit'),unit_price:'0',discount_percent:'0',tax_percent:'0'})
 const items = ref(props.quote ? props.quote.items.map(i => Object.fromEntries(Object.keys(newItem()).map(k => [k,k==='_product_snapshot'?(i.product_snapshot||null):k==='product_id'?(i.product_id||null):i[k] ?? '']))) : [newItem()])
 const totals = computed(() => quoteAmounts(items.value, form.value.shipping_fee))
+const quantityIssue = computed(() => {
+  for (const [index, item] of items.value.entries()) {
+    const message = quantityError(item.quantity, item.unit)
+    if (message) return '产品 ' + (index + 1) + '：' + message
+  }
+  return ''
+})
 const busy = ref(false)
 const error = ref(''), catalogReady = ref(false), changingCurrency = ref(false)
 async function readCatalog(force=false) {
@@ -90,6 +98,7 @@ function chooseCustomer(customer) {
 }
 async function save() {
   if(busy.value || changingCurrency.value || !choicesValid.value) return
+  if(quantityIssue.value){error.value=quantityIssue.value;return}
   busy.value = true
   error.value = ''
   try {
@@ -109,7 +118,7 @@ const headerFields = [
 const columns = [
   {key:'product',label:'产品',width:210,required:true,expand:true},
   {key:'product_model',label:'型号',width:144,maxlength:100},
-  {key:'quantity',label:'数量',width:84,required:true,type:'number',min:1,max:2147483647,step:1,numeric:true},
+  {key:'quantity',label:'数量',width:84,required:true,numeric:true},
   {key:'unit',label:'单位',width:78,required:true,maxlength:20},
   {key:'unit_price',label:'未税单价',width:120,required:true,inputmode:'decimal',numeric:true},
   {key:'discount_percent',label:'折扣率 %',width:78,required:true,inputmode:'decimal',numeric:true},
@@ -148,11 +157,12 @@ const technicalFields = [['dn','DN'],['pressure','公称压力'],['material','�
           <FormField label="币种" required><DictionarySelect :model-value="form.currency" category="currency" label="币种" :historical="quote?.currency" :disabled="busy || !catalogReady || changingCurrency" required @update:model-value="changeCurrency" /></FormField>
         </CompactForm></section>
         <section class="quote-form-card quote-products" aria-labelledby="quote-line-title">
-          <EditableDocumentTable v-model:rows="items" :columns="columns" :new-row="newItem" :disabled="busy || !catalogReady" :detail-status="technicalStatus" :detail-filled="item=>Boolean(item.product_id&&item._product_snapshot?.attribute_schema?.length)||technicalFields.some(([key])=>String(item[key]||'').trim())" add-at-top>
+          <EditableDocumentTable v-model:rows="items" :columns="columns" :new-row="newItem" :copy-row="row=>JSON.parse(JSON.stringify(row))" :disabled="busy || !catalogReady" :detail-status="technicalStatus" :detail-filled="item=>Boolean(item.product_id&&item._product_snapshot?.attribute_schema?.length)||technicalFields.some(([key])=>String(item[key]||'').trim())" add-at-top>
             <template #heading><div class="quote-card-heading quote-products-heading"><el-icon aria-hidden="true"><Box/></el-icon><h3 id="quote-line-title">产品明细</h3><span class="quote-line-count" aria-live="polite">{{items.length}} 项</span></div></template>
             <template #tools><el-popover trigger="click" :width="280"><template #reference><button type="button" class="quote-keyboard-help" aria-label="键盘操作帮助"><el-icon aria-hidden="true"><Tickets /></el-icon></button></template><p>Tab / Enter 切换单元格；Shift 反向切换；Alt + ↑↓ 切换产品行。下拉展开时由选项列表处理按键。</p></el-popover></template>
             <template #cell-product="{row,index,disabled}"><QuotationProductPicker :model-value="row.product" :linked="Boolean(row.product_id)" @unlink="row.product_id=null" @update:model-value="value=>{if(value!==row.product)row.product_id=null;row.product=value}" :label="'产品 '+(index+1)" :disabled="disabled" @select="selectProduct(row,$event)" /></template>
             <template #cell-product_model="{row,index,disabled}"><input v-model="row.product_model" :readonly="Boolean(row.product_id)" :tabindex="row.product_id?-1:0" :disabled="disabled" maxlength="100" :aria-label="'型号 '+(index+1)" :title="row.product_id?'型号沿用产品档案，修改产品名称可解除关联':undefined" /></template>
+            <template #cell-quantity="{row,index,disabled}"><input :value="row.quantity" @input="row.quantity=$event.target.value" required type="number" :min="quantityRules(row.unit).min" max="2147483647" :step="quantityRules(row.unit).step" :inputmode="quantityRules(row.unit).step==='1'?'numeric':'decimal'" :disabled="disabled" :aria-label="'数量 '+(index+1)" :aria-invalid="quantityError(row.quantity,row.unit)?'true':undefined"/></template>
             <template #cell-unit="{row,index,disabled}"><DictionarySelect v-model="row.unit" category="unit" :label="'单位 '+(index+1)" :historical="historicalUnit(row)" :disabled="disabled || Boolean(row.product_id)" required /></template>
             <template #cell-net_amount="{index}"><output class="quote-line-amount" :aria-label="'未税金额 '+(index+1)">{{formatAmount(totals?.rows[index]?.net)}}</output></template>
             <template #details="{row,index,disabled}">
@@ -176,7 +186,7 @@ const technicalFields = [['dn','DN'],['pressure','公称压力'],['material','�
         </CompactForm></section>
       </div>
       <DocumentFooter>
-        <template #notice><el-alert v-if="error" :title="error" type="error" :closable="false" role="alert" /><p v-if="catalogReady && !choicesValid" class="quote-catalog-error" role="alert">币种或单位未启用，请选择启用的选项；历史停用单位仅能由原产品行保留。</p><p v-if="!totals" class="quote-catalog-error" role="alert">请检查数量、单价、折扣、税率和运费格式</p></template>
+        <template #notice><p v-if="quantityIssue" class="quote-catalog-error" role="alert">{{quantityIssue}}</p><el-alert v-if="error" :title="error" type="error" :closable="false" role="alert" /><p v-if="catalogReady && !choicesValid" class="quote-catalog-error" role="alert">币种或单位未启用，请选择启用的选项；历史停用单位仅能由原产品行保留。</p><p v-if="!totals" class="quote-catalog-error" role="alert">请检查数量、单价、折扣、税率和运费格式</p></template>
         <template #summary><DocumentSummary show-symbol :net="totals?.net" :tax="totals?.tax" :shipping="form.shipping_fee" :total="totals?.total" :currency="form.currency" /></template>
         <el-button :disabled="busy || changingCurrency" @click="guard.requestClose">取消</el-button><el-button type="primary" native-type="submit" :loading="busy" :disabled="!totals || !form.customer_id || !choicesValid || changingCurrency">保存草稿</el-button>
       </DocumentFooter>
