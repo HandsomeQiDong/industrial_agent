@@ -31,5 +31,5 @@
 
 ## 更新范围
 
-同步 frontend-server/app 的改动并重启现有前端服务。镜像部署沿用对应的前端构建流程。
+同步 frontend-server/app 的改动并重启现有前端服务。
 本次无需执行 SQL，也不要求重启后端。项目目录从 frontend-service 改名为 frontend-server 后，旧路径启动的本机开发进程须从新目录重新启动。

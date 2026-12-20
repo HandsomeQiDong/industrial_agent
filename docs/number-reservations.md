@@ -46,7 +46,7 @@ sudo docker exec -i postgres sh -c \
 sudo docker start db-mcp frontend-server
 ```
 
-浏览器强制刷新，验证新增客户打开即有编号、保存编号相同、取消允许跳号和草稿恢复。镜像部署须按原Compose方式重建后端及前端，后端镜像须包含`number_reservations.py`；本次已同步Docker复制与忽略名单，无新增依赖或端口。
+浏览器强制刷新，验证新增客户打开即有编号、保存编号相同、取消允许跳号和草稿恢复。同步后端时请包含 `number_reservations.py`，无新增依赖或端口。
 
 可选发布更新通知：
 

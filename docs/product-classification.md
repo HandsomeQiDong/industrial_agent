@@ -144,7 +144,7 @@ sudo docker start db-mcp frontend-server
 sudo docker exec db-mcp python notifications.py releases/2026-12-product-classification.json
 ```
 
-无新增依赖。上述启动适用仓库当前源码挂载部署；镜像部署须更新相应源码后重建前后端镜像再启动。静态发布在 `frontend-server/app` 执行 `npm ci && npm run build` 并发布新的dist。Vite代理有新增路由，frontend-server必须重启；浏览器强制刷新。
+无新增依赖。上述启动适用仓库当前源码挂载部署。静态发布在 `frontend-server/app` 执行 `npm ci && npm run build` 并发布新的dist。Vite代理有新增路由，frontend-server必须重启；浏览器强制刷新。
 
 需要重复运行参考初始化时，仅执行 `db-server/maintenance/initialize_product_classification.sql`（同样经数据库owner执行），不要重跑022结构迁移。初始化标记存在时不覆盖企业配置或补回已停用/移动的分类。
 

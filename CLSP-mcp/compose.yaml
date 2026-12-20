@@ -1,22 +1,42 @@
-# 从 CLSP-mcp 目录执行 docker compose up -d --build。
+# 从 CLSP-mcp 目录执行 docker compose up -d --wait。
 # DSH 加入相同网络后，配置 Streamable HTTP 地址 http://clsp-mcp:8000/mcp。
 # industrial-network 应与现有 dsh 服务共用；首次创建用 docker network create industrial-network。
 services:
   clsp-mcp:
-    image: industrial-agent-clsp:local
+    image: python:3.11-slim
     container_name: clsp-mcp
-    build:
-      context: .
-      dockerfile: Dockerfile
+    user: "10001:10001"
+    working_dir: /app
+    command: ["/usr/local/bin/python", "-I", "/opt/mcp/start.py", "server.py"]
+    volumes:
+      - ./:/app:ro
+      - ../deploy/mcp:/opt/mcp:ro
+      # 使用基础镜像中对非 root 可写的 /var/tmp 初始化独立卷。
+      - clsp-python:/var/tmp
     restart: unless-stopped
     init: true
     environment:
+      PATH: /var/tmp/mcp/current/bin:/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
+      HOME: /tmp
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+      MPLBACKEND: Agg
+      MPLCONFIGDIR: /tmp/matplotlib
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
       CLSP_TRANSPORT: streamable-http
       CLSP_HOST: 0.0.0.0
       CLSP_PORT: "8000"
       CLSP_ALLOWED_HOSTS: "clsp-mcp:8000,localhost:8000,127.0.0.1:8000"
       # 可选。在宿主机环境变量设置令牌，并在 DSH 中配置 Authorization: Bearer <令牌>。
       CLSP_MCP_TOKEN: "${CLSP_MCP_TOKEN:-}"
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      interval: 15s
+      timeout: 5s
+      start_period: 5m
+      retries: 3
     expose:
       - "8000"
     # 默认仅容器网络可访问。需要本机调试时，可取消以下两行注释。
@@ -40,6 +60,9 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+volumes:
+  clsp-python:
 
 networks:
   industrial-network:

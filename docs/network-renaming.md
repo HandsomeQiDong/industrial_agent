@@ -6,7 +6,7 @@
 
 ## 1. 上传本地代码
 
-同步6个服务目录中的 `compose.yaml` 及相关文档。保留服务器原有 `.env`、`storage`、数据卷及依赖目录。
+同步6个服务目录中的 `compose.yaml`、两个 MCP 的依赖清单和 `deploy/mcp/` 共享脚本。保留服务器原有 `.env`、`storage`、数据卷及依赖目录。
 
 ## 2. 创建网络并检查配置
 
@@ -27,7 +27,7 @@ done
 
 ```bash
 for folder in db-server db-mcp CLSP-mcp dsh frontend-server nginx-server; do
-  sudo docker compose -f "$folder/compose.yaml" up -d --force-recreate --wait --wait-timeout 120 || break
+  sudo docker compose -f "$folder/compose.yaml" up -d --force-recreate --wait --wait-timeout 600 || break
 done
 ```
 

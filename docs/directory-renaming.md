@@ -61,7 +61,7 @@ sudo docker exec postgres sh -c 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB
 确认数据库就绪、原有表和业务记录存在，再继续启动业务服务。
 
 ```bash
-sudo docker compose -f db-mcp/compose.yaml up -d --build
+sudo docker compose -f db-mcp/compose.yaml up -d --wait
 sudo docker compose -f frontend-server/compose.yaml up -d
 sudo docker compose -f nginx-server/compose.yaml up -d
 sudo docker logs --tail 50 db-mcp

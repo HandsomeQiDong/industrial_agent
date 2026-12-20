@@ -50,7 +50,7 @@ sudo docker start db-mcp frontend-server
 sudo docker exec db-mcp python notifications.py releases/2026-12-product-master-foundation.json
 ```
 
-上述命令适用于仓库当前的源码挂载Compose部署。本次没有新增Python或前端依赖；Vite代理配置有更新，frontend-server必须重启。若使用自行构建的发布镜像，请在迁移成功后重建并启动相应前后端镜像；生产静态站点在 `frontend-server/app` 执行 `npm ci && npm run build`，发布新的dist。不要覆盖现有环境变量和DSH地址。
+上述命令适用于仓库当前的源码挂载Compose部署。本次没有新增Python或前端依赖；Vite代理配置有更新，frontend-server必须重启。生产静态站点在 `frontend-server/app` 执行 `npm ci && npm run build`，发布新的dist。不要覆盖现有环境变量和DSH地址。
 
 迁移在一个事务内执行，失败会回滚；失败时先查看psql报错并修正，不启动新代码。数据库变更不能仅靠回退前端文件撤销，需要按部署前备份恢复整个一致版本。
 

@@ -1,17 +1,15 @@
-# 应用包含的服务
 services:
   db-mcp:
+    image: python:3.11-slim
     container_name: db-mcp
-    build:
-      context: .    # compose.yaml所在目录，等效于docker build .
-      args:
-        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
-
     restart: unless-stopped
-
-    working_dir: /workspace   # 类似于执行cd /workspace
-
-    command: ["python", "server.py"]    # 指定容器启动时运行：python server.py
+    working_dir: /workspace
+    command: ["/usr/local/bin/python", "-I", "/opt/mcp/start.py", "server.py"]
+    environment:
+      PATH: /var/tmp/mcp/current/bin:/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
 
     env_file:
       - .env
@@ -20,15 +18,24 @@ services:
       - .env.dsh
 
     volumes:
-      - ./:/workspace
+      - ./:/workspace:ro
+      - ../deploy/mcp:/opt/mcp:ro
+      - db-python:/var/tmp
       - ../storage/staging:/data/staging
       - ../storage/orders:/data/orders
 
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      start_period: 5m
+      retries: 3
     networks:
       - industrial-network
 
+volumes:
+  db-python:
 
-# 要使用的网络资源
 networks:
   industrial-network:
     external: true

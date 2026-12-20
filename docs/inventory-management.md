@@ -46,7 +46,7 @@ sudo docker restart db-mcp frontend-server
 sudo docker exec db-mcp python notifications.py releases/2026-12-inventory.json
 ```
 
-项目使用源码挂载时重启加载变更；使用自建镜像时先按现有Compose部署方式重建前端、后端镜像（后端新增inventory.py），再启动服务。发布通知为可选步骤，固定通知ID可重复执行。
+同步包含 `inventory.py` 的后端源码及前端源码后重启对应服务。发布通知为可选步骤，固定通知ID可重复执行。
 
 核验：库存菜单可访问；新增货架、物料、批次后创建一张入库草稿，保存时库存不变，确认后增加；出库超过库存被拦截；移位总数量不变；批次和流水能回到来源单据；只读账号无写入入口。正式环境不要导入测试样例。
 

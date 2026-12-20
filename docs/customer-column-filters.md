@@ -48,7 +48,7 @@ sudo docker restart db-mcp frontend-server
 sudo docker exec db-mcp python notifications.py releases/2026-12-customer-column-filters.json
 ```
 
-上述适用于仓库当前源码挂载部署。自行构建的镜像需按既有Compose配置重建相应前后端镜像；静态前端在`frontend-server/app`执行`npm ci && npm run build`并发布新的dist。随后浏览器强制刷新。不要为本次筛选改动重跑数据库迁移或清空数据。
+上述适用于仓库当前源码挂载部署。静态前端在`frontend-server/app`执行`npm ci && npm run build`并发布新的dist。随后浏览器强制刷新。不要为本次筛选改动重跑数据库迁移或清空数据。
 
 部署后核对顶部阶段框已移除、四列图标、组合结果与导出、重置及失败重试。回退时一起恢复本期前后端文件并重启，无数据库降级步骤。
 

@@ -1,6 +1,10 @@
-# 数据库与 DSH（033，空库重建）
+# 容器部署
 
-请先阅读[三角色初始化与统一 MCP 接入](docs/dsh-database.md)。本版需要新空卷、独立凭据和重新构建 db-mcp。下方各历史版本的原卷升级步骤不适用于本次重建。
+六个服务直接使用现成镜像。已有 033 环境切换时按 [Python 服务部署说明](docs/mcp-runtime.md) 上传两个服务目录和公共的 `deploy/mcp/`，只重建两个 MCP 容器，保留数据库、凭据和 DSH 配置。后续仅更新业务源码时重启对应服务。
+
+## 数据库与 DSH（033，空库重建）
+
+请先阅读[三角色初始化与统一 MCP 接入](docs/dsh-database.md)。首次初始化 033 使用新空卷和独立凭据。下方各历史版本的原卷升级步骤不适用于本次重建。
 
 ## 目录重命名部署（历史说明）
 
@@ -100,7 +104,7 @@ sudo docker restart db-mcp frontend-server
 sudo docker exec db-mcp python notifications.py releases/2026-12-inventory.json
 ```
 
-上述重启适用于源码挂载部署；镜像部署需先按现有Compose配置重建前后端镜像。不要重跑全部旧迁移或删除数据卷。020不清空既有业务表，不创建示例物料、批次或库存，仅创建单仓库控制记录。新数据库通过db-server/compose.yaml自动按顺序初始化。
+上述重启适用于源码挂载部署。不要重跑全部旧迁移或删除数据卷。020不清空既有业务表，不创建示例物料、批次或库存，仅创建单仓库控制记录。新数据库通过db-server/compose.yaml自动按顺序初始化。
 
 部署后先建立真实货架、物料、批次，再录入期初库存。详细规则、范围与验证步骤见[库存管理说明](docs/inventory-management.md)。第一期不含库存预留、成本核算、采购自动收货和检验自动放行；资料附件限5MB的PDF/PNG/JPEG。
 
@@ -133,7 +137,7 @@ sudo docker exec db-mcp python notifications.py releases/2026-12-inventory.json
 | `frontend-server/app/src/views/process/Products.vue` | 列表、详情、筛选、导出、启停、删除及变更记录 |
 | `frontend-server/app/src/components/ProductEditor.vue`、`ProductPicker.vue`、`src/stores/productCatalog.js` | 档案表单、草稿、通用选品和共享分类选项 |
 | 报价、订单、BOM的编辑器与详情组件、`EditableDocumentTable.vue` | 关联带入、快照展示、业务跳转及只读控件的键盘导航 |
-| 前端页面注册/路由/代理、后端Dockerfile、规则文案与 `releases/2026-12-products.json` | 注册新页面、接口和部署模块，提供本期产品更新说明 |
+| 前端页面注册/路由/代理、规则文案与 `releases/2026-12-products.json` | 注册新页面、接口和部署模块，提供本期产品更新说明 |
 | `db-mcp/tests/test_products.py`、`docs/testing/ui-acceptance.md` | 数据完整性、权限、并发、导出、迁移与浏览器验收说明 |
 
 已完成018的环境，同步本期全部文件后，由部署人员在项目根目录手工执行：
@@ -144,7 +148,7 @@ sudo docker restart db-mcp frontend-server
 sudo docker exec db-mcp python notifications.py releases/2026-12-products.json
 ```
 
-019仅执行一次，失败会事务回滚，不要重跑旧迁移或删除数据卷。源码挂载部署需重启前后端；镜像部署重新构建后端（增加 `products.py`）和前端。新空库已挂载019。通知须由部署人员手动发布，源码更新不会自动发送。没有新增依赖，未连接ECS、DSH或生产数据库。
+019仅执行一次，失败会事务回滚，不要重跑旧迁移或删除数据卷。源码挂载部署需重启前后端。新空库已挂载019。通知须由部署人员手动发布，源码更新不会自动发送。没有新增依赖，未连接ECS、DSH或生产数据库。
 
 本地验证：前端构建通过；隔离数据库全部130项后端测试通过；004–019全量迁移及六类旧业务记录不变验证通过。真实本机Edge/Playwright验证建档、草稿恢复、启停、失败保留、CSV、报价选品、BOM、订单及关联详情、只读账号、1280/1440/1920和390px、深色。独立界面收尾复核结论为ship。
 
@@ -174,7 +178,7 @@ sudo docker exec db-mcp python notifications.py releases/2026-12-products.json
 | `frontend-server/app/vite.config.js` | 基础数据接口同源代理 |
 | `db-mcp/base_data.py`、`server.py`、`system_settings.py` | 统一字典API、报价币种字段、明细兼容保存和规则文案 |
 | `db-server/migrations/018_quotation_base_data.sql`、`db-server/compose.yaml` | 原子兼容迁移、字典种子、数据库校验及新库自动初始化挂载 |
-| `db-mcp/Dockerfile`、`releases/2026-12-quotation-compact.json` | 镜像包含基础数据模块、新的产品更新通知源 |
+| `db-mcp/base_data.py`、`releases/2026-12-quotation-compact.json` | 基础数据模块、新的产品更新通知源 |
 | `db-mcp/tests/test_quotation_base_data.py`、`db-mcp/tests/README.md`、本README、前端 `DESIGN.md` 和 `docs/testing/ui-acceptance.md` | 后端回归、交付和人工验收说明 |
 
 已有017的环境，由部署人员同步本期全部前后端及迁移文件后，手工执行（本次未连接ECS或执行生产迁移）：
@@ -185,7 +189,7 @@ sudo docker restart db-mcp frontend-server
 sudo docker exec db-mcp python notifications.py releases/2026-12-quotation-compact.json
 ```
 
-018仅执行一次，失败会事务回滚；不要重跑旧迁移或清空数据库。源码挂载部署重启前后端；镜像部署需重新构建后端（包含 `base_data.py`）和前端。新空库的Compose初始化已挂载018。部署后刷新页面；只更新前端而未迁移和更新后端会导致字典读取或保存失败。
+018仅执行一次，失败会事务回滚；不要重跑旧迁移或清空数据库。源码挂载部署重启前后端。新空库的Compose初始化已挂载018。部署后刷新页面；只更新前端而未迁移和更新后端会导致字典读取或保存失败。
 
 本地验证：隔离PostgreSQL测试库依序执行schema和004–018，全部116项后端回归通过；前端构建通过（沿用已有大分块提示）。浏览器检查与后续验收项目见[界面验收记录](docs/testing/ui-acceptance.md)。未连接ECS、DSH或任何生产数据库，未新增依赖。
 
@@ -195,7 +199,7 @@ sudo docker exec db-mcp python notifications.py releases/2026-12-quotation-compa
 
 远程分页列表复用 `useQueryFilterReset`，显式声明该页所有筛选字段，通过一次路由更新清除关键词、状态、日期及关联客户/订单/计划、负责人等条件，随后由原 `useRegister` 回到第一页并读取数据。详情选中参数和其他页面参数保持不变，不主动关闭详情；生产任务按原默认值恢复“仅看我的工单”和“仅看未结工单”，其他工单页默认不勾选。检验记录沿用本地筛选，设备台账025起使用远程分页筛选。用户管理编辑或执行账号操作时、客户导出期间，重置按钮沿用相应保护状态。
 
-本次仅修改前端并新增产品更新日志，无接口、依赖或数据库迁移变更。源码挂载部署同步后执行 `sudo docker restart frontend-server` 并刷新页面；镜像部署重新构建前端。发布通知可执行 `sudo docker exec db-mcp python notifications.py releases/2026-12-reset-filters.json`。未连接ECS；本地浏览器使用拦截的测试接口，覆盖16个页面的全部条件重置、默认勾选、分页回到1、单次请求、保留详情参数、禁用占位、独立清除及浅深色/窄屏，不代表生产接口连通性验收。
+本次仅修改前端并新增产品更新日志，无接口、依赖或数据库迁移变更。源码挂载部署同步后执行 `sudo docker restart frontend-server` 并刷新页面。发布通知可执行 `sudo docker exec db-mcp python notifications.py releases/2026-12-reset-filters.json`。未连接ECS；本地浏览器使用拦截的测试接口，覆盖16个页面的全部条件重置、默认勾选、分页回到1、单次请求、保留详情参数、禁用占位、独立清除及浅深色/窄屏，不代表生产接口连通性验收。
 
 ## 报价单据编辑器
 
@@ -207,7 +211,7 @@ sudo docker exec db-mcp python notifications.py releases/2026-12-quotation-compa
 
 前端金额继续调用原 `quoteAmounts` 精确十进制计算，含税总额包含运费；后端金额计算、字段校验、版本冲突和报价生命周期不变。编辑器仅保留“保存草稿”，后续“确认已报价”等操作仍在报价详情进行，不提供未实现的审批或重复创建按钮。草稿状态明确区分已保存服务端草稿与保存在当前标签页的未提交修改，沿用现有恢复与离开保护。
 
-本次无新增依赖、接口或数据库迁移。已完成017的源码挂载部署同步代码后执行 `sudo docker restart frontend-server` 并刷新浏览器；镜像部署重新构建前端。产品更新通知可执行 `sudo docker exec db-mcp python notifications.py releases/2026-12-quotation-editor.json`。验收仅使用本机临时PostgreSQL及本地前后端，未连接ECS，覆盖实际POST/PUT、金额对照、技术参数保留、草稿恢复、失败保留、100行与粘性表头、键盘、浅深色和窄屏。
+本次无新增依赖、接口或数据库迁移。已完成017的源码挂载部署同步代码后执行 `sudo docker restart frontend-server` 并刷新浏览器。产品更新通知可执行 `sudo docker exec db-mcp python notifications.py releases/2026-12-quotation-editor.json`。验收仅使用本机临时PostgreSQL及本地前后端，未连接ECS，覆盖实际POST/PUT、金额对照、技术参数保留、草稿恢复、失败保留、100行与粘性表头、键盘、浅深色和窄屏。
 
 ## 客户管理数据导出
 
@@ -215,7 +219,7 @@ sudo docker exec db-mcp python notifications.py releases/2026-12-quotation-compa
 
 下载文件为 `客户资料-北京时间日期-时间.csv`，UTF-8 BOM编码、中文表头，包含客户档案25项业务字段和创建/更新时间，不导出内部UUID或版本号。金额按数据库十进制值输出，空值为空，逗号、引号、换行按CSV标准转义；可能触发电子表格公式的文本前加单引号。无匹配客户时仅导出表头。接口沿用现有会话和读取权限，内部管理员、操作员及只读账号均可导出本人当前可查阅的客户；不新增数据范围权限或修改业务记录。
 
-本次无新增依赖、数据库表或迁移。已完成017的环境同步前后端代码后，源码挂载部署执行 `sudo docker restart db-mcp frontend-server`；镜像部署须重新构建前后端。Vite代理已包含新导出路径，不能只更新前端。需要发布产品更新通知时执行 `sudo docker exec db-mcp python notifications.py releases/2026-12-customer-export.json`。开发与验收仅使用本机隔离数据库，未连接ECS。
+本次无新增依赖、数据库表或迁移。已完成017的环境同步前后端代码后，源码挂载部署执行 `sudo docker restart db-mcp frontend-server`。Vite代理已包含新导出路径，不能只更新前端。需要发布产品更新通知时执行 `sudo docker exec db-mcp python notifications.py releases/2026-12-customer-export.json`。开发与验收仅使用本机隔离数据库，未连接ECS。
 
 ## 数据工具栏与刷新图标统一
 
@@ -223,7 +227,7 @@ sudo docker exec db-mcp python notifications.py releases/2026-12-quotation-compa
 
 客户档案和BOM物料结构/用料汇总提供CSV导出；其他列表不展示无功能导出按钮。搜索筛选、表格字段、新增入口、异常重试和DSH重新加载逻辑保持原样。工具栏样式调整本身仅修改前端及产品更新日志，无新增迁移或依赖；客户导出须按上文同时更新后端。
 
-已完成017的源码挂载环境，同步代码后执行 `sudo docker restart frontend-server` 并刷新浏览器；镜像部署重新构建前端。需要发布产品更新通知时，由部署人员执行 `sudo docker exec db-mcp python notifications.py releases/2026-12-table-toolbars.json`。本次开发未连接ECS，浏览器验收采用本地拦截的测试接口，覆盖12个列表路由及关联刷新入口、加载防重、失败恢复、筛选保留、BOM CSV、浅深色和窄屏；不代表生产接口连通性验证。
+已完成017的源码挂载环境，同步代码后执行 `sudo docker restart frontend-server` 并刷新浏览器。需要发布产品更新通知时，由部署人员执行 `sudo docker exec db-mcp python notifications.py releases/2026-12-table-toolbars.json`。本次开发未连接ECS，浏览器验收采用本地拦截的测试接口，覆盖12个列表路由及关联刷新入口、加载防重、失败恢复、筛选保留、BOM CSV、浅深色和窄屏；不代表生产接口连通性验证。
 
 ## 业务编号自动生成（迁移 017）
 
@@ -243,7 +247,7 @@ sudo docker start db-mcp frontend-server
 sudo docker exec db-mcp python notifications.py releases/2026-12-business-numbers.json
 ```
 
-同步迁移、后端及前端代码后再开放业务写入；源码挂载部署重启即可，镜像部署须重新构建。新数据库通过 Compose 自动执行到017。不需要清库、删除数据卷或重启 DSH。
+同步迁移、后端及前端代码后再开放业务写入；源码挂载部署重启即可。新数据库通过 Compose 自动执行到017。不需要清库、删除数据卷或重启 DSH。
 
 ## 服务配置与连接状态界面优化
 
@@ -293,7 +297,7 @@ sudo docker start db-mcp frontend-server
 sudo docker exec db-mcp python notifications.py releases/2026-12-system-settings.json
 ```
 
-随后刷新前端并分别用管理员、业务操作员或只读账号验收。无需重启DSH、清库或删除数据卷。新数据库通过Compose自动初始化到015。当前为源码挂载部署；镜像部署须重新构建包含 `system_settings.py` 的后端及新版前端。发布命令可重复执行，相同更新不会重复通知。
+随后刷新前端并分别用管理员、业务操作员或只读账号验收。无需重启DSH、清库或删除数据卷。新数据库通过Compose自动初始化到015。当前为源码挂载部署。发布命令可重复执行，相同更新不会重复通知。
 
 ## 内部用户管理（迁移 014）
 
@@ -319,7 +323,7 @@ sudo docker exec -it db-mcp python server.py --manage-user grant-admin --usernam
 sudo docker exec db-mcp python notifications.py releases/2026-12-user-management.json
 ```
 
-授权后该账号旧会话失效，重新登录即可进入用户管理。新建数据库按Compose初始化到014；若尚无账号，先执行 `sudo docker exec -it db-mcp python server.py --manage-user create --username admin` 交互设置初始密码，再执行上述显式授权命令，首次登录仍须改密。停用账号先用 `--manage-user enable` 启用后再授权。其他运维命令保留 `create`、`reset-password`、`disable`、`enable`，统一记录操作；不得为升级删除数据库卷。当前为源码挂载部署；若使用镜像部署，应构建包含 `user_management.py` 的新版后端镜像。
+授权后该账号旧会话失效，重新登录即可进入用户管理。新建数据库按Compose初始化到014；若尚无账号，先执行 `sudo docker exec -it db-mcp python server.py --manage-user create --username admin` 交互设置初始密码，再执行上述显式授权命令，首次登录仍须改密。停用账号先用 `--manage-user enable` 启用后再授权。其他运维命令保留 `create`、`reset-password`、`disable`、`enable`，统一记录操作；不得为升级删除数据库卷。当前为源码挂载部署。
 
 ## 生产执行二期（迁移 013）
 
@@ -343,7 +347,7 @@ sudo docker restart db-mcp frontend-server
 sudo docker exec db-mcp python notifications.py releases/2026-12-production-execution.json
 ```
 
-迁移 013 前向扩展一期函数，请勿重复执行或修改已经执行过的迁移 012。新数据库按 Compose 初始化同一结构，无示例业务记录；产品更新说明需显式发布，重复发布不会重复发送。`production_execution.py` 须与后端入口一起部署，镜像和前端代理已包含新模块。
+迁移 013 前向扩展一期函数，请勿重复执行或修改已经执行过的迁移 012。新数据库按 Compose 初始化同一结构，无示例业务记录；产品更新说明需显式发布，重复发布不会重复发送。`production_execution.py` 须与后端入口一起部署，前端代理已包含新模块。
 
 ## 生产计划一期（迁移 012）
 
@@ -363,7 +367,7 @@ sudo docker restart db-mcp frontend-server
 sudo docker exec db-mcp python notifications.py releases/2026-12-production-plans.json
 ```
 
-`production_plan.py` 必须与 `server.py` 一起部署，Dockerfile 和前端同源代理已包含相应模块。通知发布命令可重复执行，不重复发送同一更新。本次开发及验证仅使用本地工程和独立测试库，未连接 ECS。
+`production_plan.py` 必须与 `server.py` 一起部署，前端同源代理已包含相应模块。通知发布命令可重复执行，不重复发送同一更新。本次开发及验证仅使用本地工程和独立测试库，未连接 ECS。
 
 ## 消息通知中心（迁移 011）
 
@@ -379,7 +383,7 @@ sudo docker restart db-mcp frontend-server
 sudo docker exec db-mcp python notifications.py releases/2026-12-notifications.json
 ```
 
-先同步本次代码（含 `notifications.py` 和 `releases` 目录），再执行以上命令。新建数据库由 Compose 初始化迁移 011；发布内容需显式执行发布命令。容器绑定源目录时可直接使用 `releases`；镜像部署也已包含首批发布文件，后续通知文件可同步到容器或另行挂载。首次发布后，每个账号都会收到“消息通知中心上线”的产品更新。
+先同步本次代码（含 `notifications.py` 和 `releases` 目录），再执行以上命令。新建数据库由 Compose 初始化迁移 011；发布内容需显式执行发布命令。容器绑定源目录时可直接使用 `releases`。首次发布后，每个账号都会收到“消息通知中心上线”的产品更新。
 
 以后每次发布功能更新，在 `db-mcp/releases/` 新增一个 JSON 数组文件，使用新的稳定 `id`，部署时执行 `python notifications.py releases/<文件名>.json`。发布是一个事务，重复发布相同编号及内容不会重复通知；同一编号及接收范围的内容不得覆盖旧通知，更正内容须用新编号。发布命令仅由持有容器运维权限的管理员使用，不提供普通用户网页发布入口。
 
@@ -416,7 +420,7 @@ sudo docker exec -i postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USE
 sudo docker restart db-mcp frontend-server
 ```
 
-`product_bom.py` 必须和 `server.py` 一起部署；Dockerfile 已包含该模块，Vite 增加 `/api/boms` 同源代理。迁移文件只执行一次，不应重复执行，也不应为升级删除数据卷。
+`product_bom.py` 必须和 `server.py` 一起部署，Vite 增加 `/api/boms` 同源代理。迁移文件只执行一次，不应重复执行，也不应为升级删除数据卷。
 
 ## 业务数据一致性与编辑保护（迁移 008）
 

@@ -97,7 +97,7 @@ sudo docker logs --since 2m --tail 60 db-mcp
 sudo docker logs --since 2m --tail 40 frontend-server
 ```
 
-若使用自建镜像而非源码挂载，需先按现有Compose配置重建前后端镜像，后端镜像必须包含新增`sales_orders.py`及本次`server.py`；静态前端按现有流程重新执行`npm ci && npm run build`并发布`dist`。本期不需要开放新端口，不改DSH服务地址或网络配置。
+后端同步时请包含 `sales_orders.py` 和 `server.py`。静态前端按现有流程重新执行`npm ci && npm run build`并发布`dist`。本期不需要开放新端口，不改DSH服务地址或网络配置。
 
 浏览器强制刷新后验收一份原有订单及其生产引用，再用真实业务允许的草稿验证新建多行订单、报价转单金额、交期、草稿恢复和只读权限。可选发布本期产品通知（固定ID可重复执行且不会重复插入）：
 

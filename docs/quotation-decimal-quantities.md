@@ -37,8 +37,8 @@ sudo docker compose -f db-server/compose.yaml exec -T postgres sh -c 'pg_dump -U
 # 若尚未执行031，先执行；已执行则可跳过。
 sudo docker compose -f db-server/compose.yaml exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db-server/migrations/031_sales_order_decimal_quantities.sql
 sudo docker compose -f db-server/compose.yaml exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db-server/migrations/032_quotation_decimal_quantities.sql
-sudo docker compose -f db-mcp/compose.yaml up -d --build
-sudo docker compose -f frontend-server/compose.yaml up -d --build
+sudo docker compose -f db-mcp/compose.yaml up -d --force-recreate --wait
+sudo docker compose -f frontend-server/compose.yaml up -d --force-recreate --wait
 ```
 
 代码更新不能替代数据库迁移。小数记录产生后不能直接把数量列改回INTEGER；如需回退，应使用升级前备份或另行处理小数记录，不能直接强转取整。

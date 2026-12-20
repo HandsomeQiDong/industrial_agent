@@ -131,7 +131,7 @@ python -m pytest db-mcp/tests/test_organization.py -q -p no:cacheprovider
 
 ## 5. 常见维护操作
 
-使用当前源码挂载的容器部署，Python 代码同步后可重启后端。
+首次切换请按 [Python 服务部署说明](../docs/mcp-runtime.md) 重新创建容器并等待就绪。之后同步 Python 代码或锁定清单后重启后端。
 
 ```bash
 sudo docker restart db-mcp
@@ -162,15 +162,15 @@ sudo docker exec db-mcp python notifications.py releases/2026-12-organization.js
 
 | 位置 | 用途 |
 |---|---|
-| [requirements.txt](requirements.txt) | Python 直接依赖清单。当前包括 MCP、psycopg、pglast 和 dotenv，相关 Web 运行组件随现有依赖安装。 |
+| [requirements.txt](requirements.txt) | 由 [requirements.in](requirements.in) 生成的 Linux Python 3.11 依赖版本清单。 |
 | [compose.yaml](compose.yaml) | `db-mcp` 的启动命令、环境文件、源码和存储挂载、Docker 网络配置。 |
-| [Dockerfile](Dockerfile) | 构建 Python 镜像、安装依赖并复制后端文件及通知 JSON。 |
+| [共享启动脚本](../deploy/mcp/start.py) | 在独立卷安装、校验并复用 Python 依赖。 |
 | `.env` | 部署环境的数据库连接等配置，不在本文列出真实内容。 |
 | [releases/](releases/) | 供 `notifications.py` 发布的通知 JSON，作为源文件保留。 |
 | [../db-server/migrations/](../db-server/migrations/) | 数据库结构、约束、函数、触发器和权限的版本化 SQL。业务 Python 服务启动不会自动执行这些迁移。 |
 | [../docs/](../docs/) | 各业务模块交付、部署及人工验收说明。 |
 
-当前 Dockerfile 已复制全部16个业务 Python 模块，包括 `fulfillment.py`、`organization.py` 和 `casting_workspace.py`。当前 Compose 另将本目录完整挂载到 `/workspace`，源码挂载部署和镜像文件清单均应随新增模块同步维护。
+Compose 将本目录只读挂载到 `/workspace`。同步时请包含业务模块和 `releases/`，保留服务器凭据文件。
 
 ## 7. 修改代码时如何定位
 
@@ -179,5 +179,5 @@ sudo docker exec db-mcp python notifications.py releases/2026-12-organization.js
 - 多产品整单保存、订单表头或明细身份问题，先看 `sales_orders.py`，再核对 `server.py` 中的原明细接口。
 - 正式单据不能修改、数量超限或库存不能过账时，同时检查 Python 表单和对应 SQL 迁移中的约束。
 - 组织岗位权限问题，检查 `organization.py`、029 迁移，以及业务模块返回的权限错误。
-- 新增独立业务模块时，需要在 `server.py` 注册路由，并核对前端代理和 Dockerfile 的文件清单。
+- 新增独立业务模块时，需要在 `server.py` 注册路由，并核对前端代理及依赖清单。
 - 新增或修改业务规则后，选择对应 `tests/test_*.py` 验证，涉及公共规则时再运行全量回归。

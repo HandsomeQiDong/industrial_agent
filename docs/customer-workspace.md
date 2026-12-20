@@ -44,8 +44,8 @@
 按当前容器部署方式，在服务器项目根目录执行：
 
 ```bash
-sudo docker compose -f db-mcp/compose.yaml up -d --build
-sudo docker compose -f frontend-server/compose.yaml up -d --build
+sudo docker compose -f db-mcp/compose.yaml up -d --force-recreate --wait
+sudo docker compose -f frontend-server/compose.yaml up -d --force-recreate --wait
 ```
 
 如果服务器尚未切换共享网络，先按 [共享网络切换说明](network-renaming.md)完成 `industrial-network` 切换。部署后由负责人使用真实账号复核业务连通性；本地通过不代表服务器已更新。

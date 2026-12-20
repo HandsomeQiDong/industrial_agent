@@ -4,13 +4,13 @@
 
 ## 安装
 
-在服务器项目根目录执行。已有部署先停止原业务写入，确认 PostgreSQL 容器归属和挂载卷。检查 `db-server/.env` 中的 `POSTGRES_USER=postgres`、`POSTGRES_DB=delivery_db` 以及 `db-mcp/.env` 中的 `DB_USER=mcp_writer`，本版不使用旧 .env 中的数据库密码。清理旧的 `POSTGRES_VOLUME_NAME` 覆盖值，或将其设置为新的空卷名并同步调整下方创建命令。共享网络按[网络说明](network-renaming.md)准备。
+先同步 [共享启动脚本与依赖清单](mcp-runtime.md)，在服务器项目根目录执行。已有部署先停止原业务写入，确认 PostgreSQL 容器归属和挂载卷。检查 `db-server/.env` 中的 `POSTGRES_USER=postgres`、`POSTGRES_DB=delivery_db` 以及 `db-mcp/.env` 中的 `DB_USER=mcp_writer`，本版不使用旧 .env 中的数据库密码。清理旧的 `POSTGRES_VOLUME_NAME` 覆盖值，或将其设置为新的空卷名并同步调整下方创建命令。共享网络按[网络说明](network-renaming.md)准备。
 
 ```bash
 python3 db-server/prepare_dsh.py
 sudo docker volume create industrial-postgres-033
 sudo docker compose -f db-server/compose.yaml up -d --wait
-sudo docker compose -f db-mcp/compose.yaml up -d --build --force-recreate
+sudo docker compose -f db-mcp/compose.yaml up -d --force-recreate --wait --wait-timeout 600
 sudo docker exec -it db-mcp python server.py --manage-user create --username admin
 sudo docker exec -it db-mcp python server.py --manage-user grant-admin --username admin
 ```

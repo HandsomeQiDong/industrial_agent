@@ -13,8 +13,8 @@
 ```sh
 sudo docker compose -f db-server/compose.yaml exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > before-sales-decimals.dump
 sudo docker compose -f db-server/compose.yaml exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db-server/migrations/031_sales_order_decimal_quantities.sql
-sudo docker compose -f db-mcp/compose.yaml up -d --build
-sudo docker compose -f frontend-server/compose.yaml up -d --build
+sudo docker compose -f db-mcp/compose.yaml up -d --force-recreate --wait
+sudo docker compose -f frontend-server/compose.yaml up -d --force-recreate --wait
 ```
 
 本地验收使用隔离数据库。源码修改不会自动更新服务器；只有重新构建容器而没有执行031时，小数数量仍无法保存。
