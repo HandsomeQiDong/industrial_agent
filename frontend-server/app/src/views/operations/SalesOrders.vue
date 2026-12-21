@@ -27,6 +27,16 @@ const { data, loading, error, refresh } = useRegister('/api/sales-orders',
 const editorOpen = ref(false)
 const editing = ref(null)
 const writing = ref(false)
+async function exportOrders(){
+ if(writing.value)return
+ writing.value=true
+ try{
+  const {data:blob}=await axios.get('/api/sales-orders',{params:{export:1,keyword:keyword.value,customer:customer.value,category:category.value},responseType:'blob',timeout:30000})
+  const link=document.createElement('a')
+  link.href=URL.createObjectURL(blob);link.download='销售订单.csv';link.click()
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+ }catch{ElMessage.error('订单导出失败，请重试')}finally{writing.value=false}
+}
 const current = computed(() => data.value?.selected?.order_id === order.value ? data.value.selected : null)
 // 历史链接可能使用订单明细 ID，等本次查询完成后再定位所属订单。
 watch(data, result => {
@@ -39,7 +49,7 @@ function selectOrder(id) {
   order.value = id
 }
 function statusTone(status) {
-  return { '待生产': 'neutral', '生产中': 'info', '待发运': 'warning', '已交付': 'success', '已取消': 'neutral' }[status] || 'neutral'
+  return { '已签收':'success','已出库':'info','已完工':'success','待生产': 'neutral', '生产中': 'info', '待发运': 'warning', '已交付': 'success', '已取消': 'neutral' }[status] || 'neutral'
 }
 async function openEditor(row = null) {
   if(writing.value)return
@@ -78,7 +88,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
   <div class="crm-workspace sales-orders-workspace">
   <DocumentWorkspace label="销售订单" :selected="order" :rows="data?.items" id-key="order_id"
     :ready="Boolean(current)" :busy="writing" :loading="loading" :error="error" @select="selectOrder" @retry="refresh()">
-<ListWorkspace title="销售订单" register-label="订单档案" :loading="loading" :error="error"
+<ListWorkspace :export-action="exportOrders" title="销售订单" register-label="订单档案" :loading="loading" :error="error"
     :has-data="Boolean(data)" :total="data?.total" count-unit="条订单" :page="data?.page" :page-size="data?.page_size"
     :refresh="()=>refresh()" :disabled="writing || editorOpen" :filters-active="filtersActive" :reset-filters="resetFilters"
     :create-label="canWrite?'新增订单':undefined" @create="openEditor()" @page-change="refresh">

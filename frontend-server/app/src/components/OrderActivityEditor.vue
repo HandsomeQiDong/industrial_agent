@@ -6,13 +6,7 @@ import { useEditProtection } from '../composables/useEditProtection.js'
 import '../assets/styles/sales-workspace.css'
 const props = defineProps({ orderId: String, kind: String, record: Object })
 const emit = defineEmits(['close','saved'])
-function newId() {
-  const bytes = crypto.getRandomValues(new Uint8Array(16))
-  bytes[6] = (bytes[6] & 15) | 64
-  bytes[8] = (bytes[8] & 63) | 128
-  const hex = Array.from(bytes, b => b.toString(16).padStart(2,'0')).join('')
-  return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-')
-}
+import {executionId as newId} from '../utils/executionId.js'
 function localTime(value) {
   return value ? new Date(new Date(value).getTime()+8*3600000).toISOString().slice(0,16) : ''
 }

@@ -1,5 +1,5 @@
 <script setup>
-import {ref,watch} from 'vue'
+import {ref,watch,nextTick} from 'vue'
 import {ElMessageBox,ElMessage} from 'element-plus'
 import {canSell as canWrite,canApprove as isAdmin} from '../stores/auth.js'
 import {endpoint,useSalesFlow,postSales,errorText} from '../composables/useSalesFlow.js'
@@ -13,6 +13,27 @@ function open(){
  recipient.value=props.quote.customer_current?.contact_name||props.quote.customer_snapshot?.customer_name||''
  link.value='';dialog.value=true
 }
+const linkField=ref(null),copying=ref(false)
+async function copyLink(){
+ if(copying.value||!link.value)return
+ copying.value=true
+ const text=link.value,payload={...key(),share:shareId.value}
+ let copied=false
+ try{
+   if(window.isSecureContext&&navigator.clipboard?.writeText){
+     try{await navigator.clipboard.writeText(text);copied=true}catch{/* Try the selected text below. */}
+   }
+   if(!copied){
+     const area=linkField.value?.textarea
+     if(area&&area.value===text){
+       area.focus();area.select()
+       try{copied=document.execCommand('copy')===true}catch{/* Leave selected for manual copy. */}
+     }
+   }
+   ElMessage[copied?'success':'warning'](copied?'链接已复制，请通过可信渠道发给客户':'链接已生成，请手动复制文本框中的链接')
+   await postSales('delivery',{...payload,copied}).catch(()=>ElMessage.warning('复制结果未能记录，链接仍可用'))
+ }finally{copying.value=false;refresh()}
+}
 async function send(){
  if(sending.value)return
  sending.value=true
@@ -21,10 +42,8 @@ async function send(){
    const result=await postSales('send',{...payload,recipient:recipient.value})
    shareId.value=result.share
    link.value=location.origin+location.pathname+'#/quotation-receipt?token='+result.token
-   let copied=false
-   try{await navigator.clipboard.writeText(link.value);copied=true}catch{}
-   ElMessage[copied?'success':'warning'](copied?'链接已复制，请通过可信渠道发给客户':'请手动复制下方链接')
-   await postSales('delivery',{...payload,share:result.share,copied})
+   await nextTick()
+   await copyLink()
  }catch(e){ElMessage.error(errorText(e))}
  finally{sending.value=false;refresh()}
 }
@@ -37,10 +56,12 @@ async function approve(){
 <div class="delivery-actions">
  <span v-if="error">{{error}} <el-button link @click="refresh">重试</el-button></span>
  <template v-if="data">
- <router-link v-if="data.missing.length" :to="{name:'process.bom'}">第 {{data.missing.join('、')}} 行无可用 BOM{{data.blocked?'，待补齐后转单':''}}</router-link>
- <span v-if="data.risks.length">{{data.pending?'待特价审批':'特价已批准'}} · 第 {{data.risks.join('、')}} 行</span>
+ <router-link v-if="data.missing.length" :to="{name:'process.bom'}">第 {{data.missing.join('、')}} 行无可用 BOM{{data.bom_blocked?'，待补齐后转单':''}}</router-link>
+ <span v-if="data.credit_code" role="alert">{{data.credit_code==='CREDIT_LIMIT'?'超出客户剩余信用额度':'客户存在逾期应收'}}，请联系财务后再转单</span>
+ <span v-if="data.unlinked?.length" role="alert">请为第 {{data.unlinked.join('、')}} 行关联产品档案</span>
+ <span v-if="data.risks.length">{{data.pending?(quote.status==='草稿'?'特价或折扣超限，提交后需审批':'待特价审批'):'特价已批准'}} · 第 {{data.risks.join('、')}} 行</span>
  <el-button v-if="isAdmin&&data.pending&&['已报价','已接受'].includes(quote.status)" :disabled="busy" @click="approve">审批通过</el-button>
- <el-button v-if="canWrite&&quote.status==='已报价'" :disabled="data.pending||quote.expired" type="primary" plain @click="open">发送给客户</el-button>
+ <el-button v-if="canWrite&&quote.status==='已报价'" :disabled="data.pending||quote.expired||!!data.unlinked?.length" :title="quote.expired?'报价已过期':data.pending?'需先通过特价审批':''" type="primary" plain @click="open">发送给客户</el-button>
  <el-button link type="primary" @click="events=true">发送与反馈（{{data.events.length}}）</el-button>
  </template>
 </div>
@@ -49,9 +70,10 @@ async function approve(){
  <label>接收方<el-input v-model="recipient" maxlength="200"/></label>
  <p>链接有效至 {{quote.valid_until}}，重新生成会使旧链接失效。持有链接的人可以查看和回复此报价。</p>
  </template>
- <el-input v-else :model-value="link" readonly type="textarea" aria-label="客户确认链接" @focus="$event.target.select()"/>
+ <el-input v-else ref="linkField" :model-value="link" readonly type="textarea" aria-label="客户确认链接" @focus="$event.target.select()"/>
  <template #footer><el-button @click="dialog=false">关闭</el-button><el-button v-if="!link" type="primary" :loading="sending" :disabled="!recipient.trim()" @click="send">生成并复制链接</el-button>
- <a v-else :href="endpoint+'?op=pdf&id='+shareId" download>下载 PDF</a></template>
+ <el-button v-else :loading="copying" @click="copyLink">复制链接</el-button>
+ <a v-if="link" :href="endpoint+'?op=pdf&id='+shareId" download>下载 PDF</a></template>
 </el-dialog>
 <el-drawer v-model="events" append-to-body title="发送与反馈" size="min(480px,96vw)">
  <el-timeline><el-timeline-item v-for="(e,i) in data?.events" :key="i" :timestamp="new Date(e.created_at).toLocaleString()">

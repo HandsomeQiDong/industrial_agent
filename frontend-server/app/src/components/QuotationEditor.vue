@@ -1,4 +1,5 @@
 <script setup>
+import {vFieldFeedback} from '../utils/fieldFeedback.js'
 import CompactForm from './common/CompactForm.vue'
 import FormField from './common/FormField.vue'
 import DictionarySelect from './common/DictionarySelect.vue'
@@ -120,6 +121,7 @@ function chooseCustomer(customer) {
     form.value.payment_terms = customer.payment_terms || ''
   }
 }
+const disabledReason=computed(()=>!form.value.customer_id?'请先选择客户':!choicesValid.value?'请核对币种和单位':changingCurrency.value?'正在更新币种':!totals.value?quantityIssue.value||'请核对明细数量、单价、税率和运费':'')
 async function save() {
   if(busy.value || changingCurrency.value || !choicesValid.value) return
   if(quantityIssue.value){error.value=quantityIssue.value;return}
@@ -173,11 +175,12 @@ const technicalFields = [['dn','DN'],['pressure','公称压力'],['material','�
 <template>
   <el-dialog v-if="numbering.ready.value" class="crm-editor-dialog quote-editor-dialog business-document" data-density="compact" append-to-body align-center :model-value="true" width="min(1680px,90vw)" :before-close="guard.requestClose">
     <template #header="{titleId}"><DocumentHeader :title-id="titleId" :title="quote ? '编辑报价草稿' : '新建报价'" :identity="'报价编号：'+(quote ? quote.quotation_number : numbering.number.value)" :version="'V'+(quote?.revision??1)" /></template>
-    <form @submit.prevent="save" class="quote-editor">
+    <form v-field-feedback @submit.prevent="save" class="quote-editor">
       <EditorDraftNotice v-if="guard.draft.value" :guard="guard" />
       <div class="quote-document-scroll">
         <p v-if="baseDataError" class="quote-catalog-error" role="alert">{{baseDataError}} <el-button text :disabled="busy" @click="readCatalog(true)">重新读取</el-button></p>
         <section class="quote-form-card" aria-labelledby="quote-basic-title"><div class="quote-card-heading"><el-icon aria-hidden="true"><Document/></el-icon><h3 id="quote-basic-title">基础信息</h3></div>
+        <p v-if="!quote&&!rules.lead_days" class="quote-catalog-error">尚未设置计划交付天数，请填写计划交付日期。</p>
         <CompactForm title="基础信息" class="quote-head-fields" :disabled="busy">
           <FormField label="客户" required><CustomerPicker v-model="form.customer_id" search-icon :disabled="busy" :snapshot="quote ? quotationCustomer(quote) : initialCustomer" @select="chooseCustomer" /></FormField>
           <FormField v-for="[key,label,type] in headerFields" :key="key" :label="label" required>
@@ -222,6 +225,7 @@ const technicalFields = [['dn','DN'],['pressure','公称压力'],['material','�
       <DocumentFooter>
         <template #notice><p v-if="quantityIssue" class="quote-catalog-error" role="alert">{{quantityIssue}}</p><el-alert v-if="error" :title="error" type="error" :closable="false" role="alert" /><p v-if="catalogReady && !choicesValid" class="quote-catalog-error" role="alert">币种或单位未启用，请选择启用的选项；历史停用单位仅能由原产品行保留。</p><p v-if="!totals" class="quote-catalog-error" role="alert">请检查数量、单价、折扣、税率和运费格式</p></template>
         <template #summary><DocumentSummary show-symbol :net="totals?.net" :tax="totals?.tax" :shipping="form.shipping_fee" :total="totals?.total" :currency="form.currency" /></template>
+        <small v-if="disabledReason" role="status">{{disabledReason}}</small>
         <el-button :disabled="busy || changingCurrency" @click="guard.requestClose">取消</el-button><el-button type="primary" native-type="submit" :loading="busy" :disabled="!totals || !form.customer_id || !choicesValid || changingCurrency">保存草稿</el-button>
       </DocumentFooter>
     </form>

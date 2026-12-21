@@ -19,7 +19,7 @@ const {data,loading,error:sourceError,load}=useResource(async(id,signal)=>{
  const [a,b]=await Promise.all([axios.get('/api/production-plans',{params:{selected:id,keyword:id},signal,timeout:15000}),axios.get('/api/production-plans/options',{params:{owner_id:form.value.owner_id},signal,timeout:15000})]);return {plan:a.data.selected,owners:b.data.owners}
 })
 const guard=useEditProtection({numbering,key:'work-order:'+(props.record?.work_order_id||'new'),version:props.record?.version||'',busy,state:()=>({form:form.value,requestId:requestId.value}),restore:s=>{if(s.form){form.value={...form.value,...s.form};requestId.value=s.requestId||requestId.value}},close:()=>emit('close')})
-watch(()=>form.value.plan_id,async id=>{await load(id);const p=data.value?.plan;if(!props.record&&p&&!form.value.owner_id){form.value.owner_id=data.value.owners.find(u=>u.user_id===p.owner_id&&u.is_active)?.user_id||'';form.value.start_date=p.start_date;form.value.finish_date=p.finish_date;form.value.quantity=Math.max(1,p.quantity-Number(p.good_quantity)-Number(p.pending_quantity))}},{immediate:true})
+watch(()=>form.value.plan_id,async id=>{await load(id);const p=data.value?.plan;if(!props.record&&p&&!form.value.owner_id){form.value.owner_id=data.value.owners.find(u=>u.user_id===p.owner_id&&u.is_active)?.user_id||'';form.value.start_date=p.start_date;form.value.finish_date=p.finish_date;form.value.quantity=Math.max(1,Math.min(Number(p.gap)||p.quantity,p.quantity-Number(p.good_quantity)-Number(p.pending_quantity)))}},{immediate:true})
 let searchRequest
 async function search(word=''){
  searchRequest?.abort();const abort=new AbortController();searchRequest=abort;searching.value=true
@@ -39,6 +39,6 @@ async function save(){if(busy.value||loading.value)return;busy.value=true;error.
 <label>工单数量 *<input v-model.number="form.quantity" required type="number" min="1" max="2147483647" step="1" aria-label="工单数量"/></label>
 <label>工单负责人 *<el-select v-model="form.owner_id" :disabled="busy||loading" aria-label="工单负责人" placeholder="选择负责账号"><el-option v-for="u in data?.owners||[]" :key="u.user_id" :value="u.user_id" :label="u.username" :disabled="!u.is_active"/></el-select></label>
 <label>计划开工 *<input v-model="form.start_date" type="date" required aria-label="工单开工日期"/></label><label>计划完工 *<input v-model="form.finish_date" :min="form.start_date" type="date" required aria-label="工单完工日期"/></label>
-<label class="wide">备注 / 补产说明<textarea v-model="form.remark" maxlength="10000" rows="3" aria-label="工单备注"/></label>
+<label class="wide">{{!record&&data?.plan?.gap>0?'补产原因 * · 原工单 '+data.plan.originals:'备注 / 补产说明'}}<textarea :required="!record&&data?.plan?.gap>0" v-model="form.remark" maxlength="10000" rows="3" aria-label="工单备注"/></label>
 </fieldset></div><el-alert v-if="error" :title="error" role="alert" type="error" :closable="false"/><div class="sales-editor-actions"><el-button :disabled="busy" @click="guard.requestClose">取消</el-button><el-button type="primary" native-type="submit" :loading="busy" :disabled="loading||data?.plan?.status!=='已确认'||['已取消','已交付'].includes(data?.plan?.order_status)||!form.owner_id||Boolean(sourceError)">保存草稿</el-button></div></form></el-dialog></template>
 <style scoped>.work-note{color:var(--muted);font-size:13px;line-height:1.8;margin:0}</style>

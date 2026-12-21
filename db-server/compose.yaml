@@ -57,6 +57,7 @@ services:
       - ./migrations/035_sales_parameters.sql:/docker-entrypoint-initdb.d/34-sales-parameters.sql:ro
       - ./migrations/036_sales_access.sql:/docker-entrypoint-initdb.d/35-sales-access.sql:ro
       - ./migrations/037_quote_documents.sql:/docker-entrypoint-initdb.d/36-quote-documents.sql:ro
+      - ./migrations/038_sales_fulfillment.sql:/docker-entrypoint-initdb.d/37-sales-fulfillment.sql:ro
 
     networks:
       - industrial-network

@@ -61,10 +61,12 @@ class ReportCreate(ReportForm):
     report_id:UUID=Field(default_factory=uuid4)
 
 WO_COLUMNS='''w.*,w.xmin::text AS version,t.good_quantity,t.scrap_quantity,t.minutes,p.plan_number,p.status AS plan_status,
+ least(ex.scrap_quantity,greatest(p.quantity-ex.good_quantity,0)) AS gap,
+ ex.good_quantity AS plan_good,ex.scrap_quantity AS plan_scrap,
  p.quantity AS plan_quantity,p.owner_id AS plan_owner_id,p.finish_date AS plan_finish_date,(w.finish_date>p.finish_date) AS schedule_risk,o.customer,o.sales_order_id,o.line_number AS order_line_number,o.status AS order_status,b.bom_code,b.revision AS bom_revision,
  (w.status NOT IN ('已完工','已取消') AND w.finish_date<(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date) AS overdue'''
 SOURCE='''public.production_work_orders w JOIN public.work_order_totals t USING(work_order_id)
- JOIN public.production_plans p USING(plan_id) JOIN public.orders o ON o.order_id=w.order_id
+ JOIN public.production_plans p USING(plan_id) JOIN public.plan_execution ex ON ex.plan_id=p.plan_id JOIN public.orders o ON o.order_id=w.order_id
  JOIN public.product_boms b ON b.bom_id=w.bom_id'''
 
 def register_execution_routes(mcp,get_connection,register_response):
@@ -96,6 +98,15 @@ def register_execution_routes(mcp,get_connection,register_response):
                 if current:
                     if all(current[k]==v for k,v in fields.items()):return str(body.work_order_id)
                     raise ValueError('此新增请求已保存，请刷新列表，勿重复创建')
+                gap=conn.execute("""SELECT least(ex.scrap_quantity,greatest(p.quantity-ex.good_quantity-ex.pending_quantity,0)) qty
+                  FROM production_plans p JOIN plan_execution ex USING(plan_id) WHERE p.plan_id=%s""",(body.plan_id,)).fetchone()
+                if gap and gap['qty']>0:
+                    if not (body.remark or '').strip():raise ValueError('请填写补产原因')
+                    from sales_flow import event
+                    originals=conn.execute("""SELECT w.work_order_number FROM production_work_orders w JOIN work_order_totals t USING(work_order_id)
+                      WHERE w.plan_id=%s AND t.scrap_quantity>0""",(body.plan_id,)).fetchall()
+                    event(conn,'plan',body.plan_id,'新建补产工单',actor,reason=body.remark,gap=gap['qty'],
+                          work_order=body.work_order_id,originals=[r['work_order_number'] for r in originals])
                 conn.execute(sql.SQL('INSERT INTO public.production_work_orders ({}) VALUES ({})').format(sql.SQL(',').join(map(sql.Identifier,fields)),sql.SQL(',').join([sql.Placeholder()]*len(fields))),list(fields.values()))
             else:
                 current=lock(conn,body.work_order_id)

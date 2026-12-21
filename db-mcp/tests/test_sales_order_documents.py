@@ -129,16 +129,16 @@ def test_production_reports_still_reference_stable_document_line(client,customer
     first=workspace['items'][0]
     assert first['order_id']==line['order_id'] and first['good_quantity']==1 and first['planned_quantity']==2
     assert first['report_count']==1 and workspace['related_counts']=={'plans':1,'work_orders':1}
-    assert current(client,d['order_id'])['status']=='待生产'
+    assert current(client,d['order_id'])['status']=='未排产'
 
 
 def test_mixed_status_ignores_cancelled_lines_for_active_document(client,customer):
     d=create(client,customer);payload=body(d);payload['items'][1]['status']='已取消'
     response=client.put('/api/sales-orders',json=payload);assert response.status_code==200,response.text
-    d=current(client,d['order_id']);assert d['status']=='待生产'
+    d=current(client,d['order_id']);assert d['status']=='未排产'
     payload=body(d);payload['items'][0].update(status='已交付',actual_delivery_date=TODAY.isoformat())
     assert client.put('/api/sales-orders',json=payload).status_code==200
-    assert current(client,d['order_id'])['status']=='已交付'
+    assert current(client,d['order_id'])['status']=='已签收'
 
 
 def test_concurrent_quote_conversion_commits_only_one_document(client,customer,service):

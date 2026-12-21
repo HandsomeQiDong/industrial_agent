@@ -143,3 +143,6 @@
 @media (prefers-reduced-motion: reduce) {
   .crm-workspace *, .crm-editor-dialog * { transition: none !important; }
 }
+
+.crm-editor-dialog .sales-field-invalid { border-color:var(--el-color-danger); }
+.crm-editor-dialog [data-field-error] { display:block; color:var(--el-color-danger); font-size:12px; line-height:1.5; }

@@ -86,7 +86,7 @@ def test_customer_link_required_and_snapshot_stays_historical(client, customer):
     result = client.post('/api/orders', json=body)
     assert result.status_code == 201, result.text
     body['order_id'] = result.json()['order_id']
-    service.update_table_row('customers', {'customer_id': customer['customer_id']}, {'customer_name': '客户新名称'})
+    service.update_table_row('customers', {'customer_id': customer['customer_id']}, {'customer_name': '客户新名称'+str(customer['customer_id'])[:8]})
     order = service.query_table('orders', {'order_id': body['order_id']})['data'][0]
     assert order['customer'] == customer['customer_name']
     assert order['customer_snapshot']['customer_name'] == customer['customer_name']
@@ -132,7 +132,7 @@ def test_conversion_atomic_and_preserves_snapshot(client, customer):
     identifier = create_quote(client, customer)
     assert action(client, identifier, 'publish').status_code == 200
     assert action(client, identifier, 'accept').status_code == 200
-    service.update_table_row('customers', {'customer_id': customer['customer_id']}, {'customer_name': '转单前已改名'})
+    service.update_table_row('customers', {'customer_id': customer['customer_id']}, {'customer_name': '转单前已改名'+str(customer['customer_id'])[:8]})
     item = read('SELECT * FROM public.quotation_items WHERE quotation_id=%s ORDER BY line_number', (identifier,))[0]
     # A generic single-row call cannot forge a half-completed multi-row conversion.
     with pytest.raises(ValueError, match='同一事务'):

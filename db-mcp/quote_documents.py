@@ -187,6 +187,9 @@ def listing(c, params, actor, admin):
     size = min(100,max(1,int(params.get('size',20))))
     args = [admin,actor]
     where = ['(%s OR created_by=%s)']
+    if params.get('customer_id'):
+        where.append("customer_id=%s")
+        args.append(UUID(params['customer_id']))
     if params.get('keyword'):
         where.append("concat_ws(' ',quote_no,title,customer_name) ILIKE %s")
         args.append('%'+params['keyword'].strip()+'%')

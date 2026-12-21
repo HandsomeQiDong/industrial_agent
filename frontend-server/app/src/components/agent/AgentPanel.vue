@@ -23,6 +23,12 @@ const frameMounted = ref(workspace.agentOpen && !agentAdapter.value)
 const frameRevision = ref(0)
 const frame = ref(null)
 const frameFailed = ref(false)
+const checkedUrl=ref(''),confirmedUrl=ref(''),frameReason=ref('')
+watch(dshUrl,()=>{checkedUrl.value='';confirmedUrl.value='';frameFailed.value=false;frameReason.value=''})
+function confirmSession(){
+  confirmedUrl.value=dshUrl.value
+  reloadFrame()
+}
 const checking = ref(false)
 const panel = ref(null)
 const settingsOpen = ref(false)
@@ -47,19 +53,32 @@ watch(agentAdapter, adapter => {
 watch([()=>workspace.agentOpen,frameMounted,dshUrl,frameRevision,agentAdapter,activeDshError],([open,mounted,url,,adapter,invalid],_,cleanup)=>{
   checking.value=false
   if(!open||!mounted||!url||adapter||invalid)return
+  if(checkedUrl.value===url&&frame.value)return
   checking.value=true
+  frameReason.value=''
   const controller=new AbortController()
   let stale=false
   const timer=setTimeout(()=>{if(!stale){frameFailed.value=true;checking.value=false;controller.abort()}},8000)
   cleanup(()=>{stale=true;clearTimeout(timer);controller.abort()})
   // Browsers can fire iframe load for network error pages as well.
-  window.fetch(url,{mode:'no-cors',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:controller.signal})
-    .then(response=>{if(!stale&&response.type!=='opaque'&&!response.ok)frameFailed.value=true})
+  const sameOrigin=new URL(url,location.href).origin===location.origin
+  window.fetch(url,{mode:sameOrigin?'same-origin':'no-cors',credentials:'same-origin',cache:'no-store',referrerPolicy:'no-referrer',signal:controller.signal})
+    .then(response=>{
+      if(stale)return
+      const policy=response.headers.get('content-security-policy')||''
+      if(response.status===401||response.redirected)frameReason.value='请先在当前浏览器单独打开 DSH 并完成登录。'
+      else if(/frame-ancestors\s+'none'/i.test(policy)||response.headers.get('x-frame-options')?.toUpperCase()==='DENY')frameReason.value='DSH 禁止嵌入此页面，请单独打开并检查登录状态。'
+      else if(response.type==='opaque'&&confirmedUrl.value!==url)frameReason.value='地址可访问，浏览器无法核实跨域登录状态。请先单独打开 DSH，完成登录后再加载。'
+      else if(response.type==='opaque'||response.ok)checkedUrl.value=url
+      else frameReason.value='DSH 返回错误（HTTP '+response.status+'），请检查服务地址。'
+      frameFailed.value=!!frameReason.value
+    })
     .catch(()=>{if(!stale)frameFailed.value=true}).finally(()=>{clearTimeout(timer);if(!stale)checking.value=false})
 },{immediate:true})
 function reloadFrame() {
   settingsOpen.value = false
   frameFailed.value = false
+  checkedUrl.value=''
   frameRevision.value++
 }
 function applyAddress(){applyDshAddress();settingsOpen.value=false;frameFailed.value=false}
@@ -140,16 +159,17 @@ function attach(file) {
       <section v-if="activeDshError && !agentAdapter" class="dsh-error" role="alert"><p>{{activeDshError}}</p><router-link :to="{name:'system.configuration',query:{tab:'services'}}">设置 DSH 服务地址</router-link></section>
       <p v-if="checking" role="status">正在检查 DSH 连接…</p>
       <div v-if="frameMounted && dshConnection.ready && dshUrl && !activeDshError && !agentAdapter && !diagnostic && !checking && !frameFailed" class="dsh-help">
-        <small>若连接被拒绝，请核对 DSH 服务地址</small>
+        <small>若嵌入被拒绝，请单独登录 DSH 并核对框架策略</small>
         <el-button link type="primary" @click="reloadFrame">重新检查</el-button>
         <a :href="dshUrl" target="_blank" rel="noopener noreferrer">单独打开</a>
       </div>
-      <iframe v-if="frameMounted && dshConnection.ready && dshUrl && !activeDshError" v-show="!agentAdapter && !diagnostic && !frameFailed && !checking" ref="frame" :key="frameRevision" :src="dshUrl"
+      <iframe v-if="checkedUrl===dshUrl && frameMounted && dshConnection.ready && dshUrl && !activeDshError" v-show="!agentAdapter && !diagnostic && !frameFailed && !checking" ref="frame" :key="frameRevision" :src="dshUrl"
         class="dsh-frame" title="DSH 原生 AI 工作区" @error="frameFailed = true"></iframe>
       <section v-if="frameFailed && !checking && !agentAdapter && !diagnostic" class="dsh-error" role="alert">
-        <h2>无法载入 DSH 工作区</h2><p>{{desiredDsh.loopback?'当前地址指向你的电脑，请在系统配置中核对服务器地址。':'连接失败或超时，请检查服务地址与网络，或打开原生页面完成配对。'}}</p>
-        <el-button @click="reloadFrame">重新检查并加载 DSH</el-button>
-        <a :href="dshUrl" target="_blank" rel="noopener noreferrer">打开 DSH 原生页面</a>
+        <h2>无法载入 DSH 工作区</h2><p>{{frameReason||(desiredDsh.loopback?'当前地址指向你的电脑，请在系统配置中核对服务器地址。':'连接失败或超时，请检查服务地址与网络，或打开原生页面完成配对。')}}</p>
+        <router-link :to="{name:'system.configuration',query:{tab:'services'}}">核对服务地址</router-link>
+        <a :href="dshUrl" target="_blank" rel="noopener noreferrer">去 DSH 登录 / 单独打开</a>
+        <el-button @click="confirmSession">已登录，重新检查并加载</el-button>
       </section>
       <div v-if="agentAdapter && !diagnostic" class="agent-input-area">
         <form class="agent-compose" @submit.prevent="send">

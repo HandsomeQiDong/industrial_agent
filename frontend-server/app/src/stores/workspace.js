@@ -12,13 +12,14 @@ export function businessContext(route) {
 }
 
 export const useWorkspace = defineStore('workspace', () => {
-  const agentOpen = ref(true)
+  const agentOpen = ref(false)
   const narrow = ref(window.innerWidth < 1000)
   window.addEventListener('resize',()=>{narrow.value=window.innerWidth<1000})
   const compactNav = computed({get:()=>preferences.compact_nav??narrow.value,set:value=>{preferences.compact_nav=value}})
   const agentWidth = computed({get:()=>preferences.agent_width,set:value=>{preferences.agent_width=value}})
   const navExpanded = computed({get:()=>preferences.nav_expanded,set:value=>{preferences.nav_expanded=value}})
-  watch(preferenceOwner,()=>{agentOpen.value=true})
+  watch(preferenceOwner,()=>{agentOpen.value=false})
+  watch(narrow,value=>{if(value)agentOpen.value=false})
   const revision = ref(0)
   const analysis = ref('')
   const operation = ref('')

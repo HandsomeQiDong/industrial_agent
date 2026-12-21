@@ -1,4 +1,5 @@
 <script setup>
+import {canSell} from '../stores/auth.js'
 import {watch} from 'vue'
 import axios from 'axios'
 import RequestState from './RequestState.vue'
@@ -14,6 +15,11 @@ const records=useResource(async({customerId,page},signal)=>{
 })
 const {data,loading,error}=records
 function load(page=1){return records.load({customerId:props.customerId,page})}
+const docs=useResource(async(id,page,signal)=>(await axios.get('/api/quotes',{params:{customer_id:id,page,size:10},signal,timeout:15000})).data)
+watch([()=>props.customerId,()=>props.active,canSell],([id,active,allowed])=>{
+ docs.reset()
+ if(quotes&&allowed&&active&&id)docs.load(id,1)
+},{immediate:true})
 watch(()=>props.customerId,()=>records.reset())
 watch([()=>props.customerId,()=>props.active],([id,active])=>{if(id&&active&&!data.value)load()},{immediate:true})
 watch(data,value=>{if(value?.customerId===props.customerId)emit('total',{customerId:props.customerId,total:value.total})})
@@ -31,5 +37,12 @@ watch(data,value=>{if(value?.customerId===props.customerId)emit('total',{custome
  <p v-else-if="data" class="customer-records-empty" role="status">{{quotes?'暂无报价记录':'暂无销售订单'}}</p>
  </RequestState>
  <el-pagination v-if="data&&data.total>data.page_size" layout="prev, pager, next" :current-page="data.page" :page-size="data.page_size" :total="data.total" @current-change="load"/>
- </section></template>
+ <details v-if="quotes&&canSell" class="documents">
+ <summary>报价单文档（仅打印，不参与交易） {{docs.data.value?.total??''}}</summary>
+ <RequestState :error="docs.error.value" :loading="docs.loading.value" @retry="docs.load(customerId,1)">
+ <p v-if="docs.data.value?.total===0">暂无关联文档</p>
+ <p v-for="doc in docs.data.value?.items" :key="doc.id"><router-link :to="{name:'sales.quote-documents',query:{document:doc.id}}">{{doc.quote_no}} · {{doc.title}} · {{doc.quote_date}}</router-link></p>
+ <el-pagination v-if="docs.data.value?.total>10" :total="docs.data.value.total" :current-page="docs.data.value.page" :page-size="10" layout="prev,pager,next" @current-change="docs.load(customerId,$event)"/>
+ </RequestState>
+</details></section></template>
 <style scoped>.customer-business-records{background:var(--surface);border:1px solid var(--edge);border-radius:12px;padding:16px;min-width:0}.customer-records-empty{margin:12px 0;color:var(--muted);font-size:14px}.customer-business-records a{color:var(--accent);text-decoration:underline;text-underline-offset:3px}.customer-business-records :deep(.el-pagination){justify-content:flex-end;margin-top:16px}.customer-business-records :deep(td .cell){overflow-wrap:anywhere}</style>

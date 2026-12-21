@@ -165,6 +165,17 @@ def register_fulfillment_routes(mcp, get_connection, register_response):
             conn.execute("SELECT set_config('app.actor',%s,true)", (actor,))
             conn.execute('SELECT inventory_lock_for_write()')
             old = conn.execute(sql.SQL('SELECT * FROM {} WHERE {}=%s FOR UPDATE').format(sql.Identifier(table), sql.Identifier(key)), (identifier,)).fetchone()
+            if resource=='shipments' and fields.get('status')=='已签收':
+                if old and old['status']=='已签收' and all(old[k]==v for k,v in fields.items()):
+                    return old
+                progress=conn.execute("""SELECT p.* FROM inventory_documents d JOIN auth.sales_lines p ON p.line_id=d.order_id
+                    WHERE d.document_id=%s""",(body.document_id,)).fetchone()
+                if progress and progress['scrap'] and progress['good']<progress['planned']:
+                    gap=min(progress['scrap'],progress['planned']-progress['good'])
+                    if not body.remark.strip():raise ValueError(f"报废后尚缺 {gap} {progress['unit']} 合格品，请在备注说明补产或库存覆盖依据")
+                    from sales_flow import event
+                    event(conn,'line',progress['line_id'],'报废缺口签收复核',actor,gap=gap,
+                          reason=body.remark,document=body.document_id,shipment=body.shipment_id)
             if method == 'POST' and old:
                 if all(old[k]==v if isinstance(v,bytes) else to_jsonable_python(old[k])==to_jsonable_python(v) for k,v in fields.items()):
                     return old

@@ -51,7 +51,7 @@ const legacy=computed(()=>props.order.pricing_mode==='legacy')
 function note(row){if(row.legacy_commercial)return '';try{const parsed=JSON.parse(row.remark);if(parsed&&typeof parsed==='object'&&'报价单' in parsed&&'报价单运费' in parsed)return ''}catch{}return row.remark||''}
 const price=value=>value==null?'未定价':formatAmount(value)
 const priority=value=>['最低','较低','普通','较高','最高'][Number(value)-1]||'未指定'
-const deliveryText=computed(()=>{const d=data.value;if(!d)return '正在核对交付情况';if(['已取消','已交付'].includes(d.delivery_state))return d.delivery_state;return d.days_until_due<0?'逾期 '+Math.abs(d.days_until_due)+' 天':d.days_until_due===0?'今日到期':d.delivery_state==='预计延期'?'预计延期':'距承诺交期 '+d.days_until_due+' 天'})
+const deliveryText=computed(()=>{const d=data.value;if(!d)return '正在核对交付情况';if(d.delivery_state==='已交付')return '已签收';if(d.delivery_state==='已取消')return d.delivery_state;return d.days_until_due<0?'逾期 '+Math.abs(d.days_until_due)+' 天':d.days_until_due===0?'今日到期':d.delivery_state==='预计延期'?'预计延期':'距承诺交期 '+d.days_until_due+' 天'})
 const deliveryRisk=computed(()=>data.value&&!['已取消','已交付'].includes(data.value.delivery_state)&&(data.value.days_until_due<=0||data.value.delivery_state==='预计延期'))
 
 </script>
@@ -59,7 +59,7 @@ const deliveryRisk=computed(()=>data.value&&!['已取消','已交付'].includes(
   <div class="sales-order-detail">
   <header><div class="document-title">
     <h2>{{order.order_id}}</h2>
-    <span class="crm-status" :data-tone="order.status==='已交付'?'success':order.status==='待发运'?'warning':'neutral'">{{order.status}}</span>
+    <span class="crm-status" :data-tone="order.status==='已签收'?'success':order.status==='已出库'?'warning':'neutral'">{{order.status}}</span>
     <div class="workspace-actions">
       <el-button v-if="canWrite" type="primary" :disabled="disabled" @click="$emit('edit',order)">编辑订单</el-button>
       <el-button @click="tab='progress'">生产与履约</el-button>
@@ -67,6 +67,9 @@ const deliveryRisk=computed(()=>data.value&&!['已取消','已交付'].includes(
       <el-button @click="tab='related'">关联单据</el-button>
     </div>
   </div>
+  <el-steps v-if="progress&&progress.phase<6" simple :active="progress.phase===5?6:progress.phase" finish-status="success">
+    <el-step v-for="step in ['未排产','已排产','生产中','已完工','已出库','已签收']" :key="step" :title="step"/>
+  </el-steps>
   <dl class="order-summary-grid"><div><dt>成交客户</dt><dd><SalesSource v-if="order.customer_id" :to="{name:'sales.customers',query:{customer:order.customer_id}}">{{order.customer}}</SalesSource><span v-else>{{order.customer}} · 未关联档案</span></dd></div>
   <div><dt>销售负责人</dt><dd>{{order.owner_name||'未分配'}}</dd></div><div><dt>{{order.items_count>1?'最近承诺交付日期':'承诺交付日期'}}</dt><dd>{{order.due_date}} <span :class="{'order-risk':deliveryRisk}">{{error?'交付情况暂未读取':deliveryText}}</span></dd></div>
   <div><dt>{{legacy?'历史货款（元）':'未税货款（元）'}}</dt><dd class="order-amount">{{price(order.amount)}}</dd></div>
@@ -85,7 +88,7 @@ const deliveryRisk=computed(()=>data.value&&!['已取消','已交付'].includes(
       <el-table-column v-if="!legacy" label="折扣 / 税率" min-width="110" align="right"><template #default="{row}">{{row.discount_percent}}% / {{row.tax_percent}}%</template></el-table-column>
       <el-table-column :label="legacy?'历史货款（元）':'未税货款（元）'" min-width="120" align="right"><template #default="{row}">{{price(row.line_net_amount)}}</template></el-table-column>
       <el-table-column prop="status" label="明细状态" min-width="100"/><el-table-column prop="due_date" label="承诺交付日期" min-width="135"/>
-      <el-table-column label="库存与交付" min-width="155"><template #default="{row}"><SalesSource :to="{name:'inventory.movements',query:{kind:'销售出库',order:row.order_id}}">销售出库</SalesSource> · <SalesSource :to="{name:'sales.deliveries',query:{order:row.order_id}}">物流与签收</SalesSource></template></el-table-column>
+      <el-table-column label="库存与交付" min-width="155"><template #default="{row}"><SalesSource :to="{name:'inventory.movements',query:{kind:'销售出库',order:row.order_id,create:'1'}}">销售出库</SalesSource> · <SalesSource :to="{name:'sales.deliveries',query:{order:row.order_id}}">物流与签收</SalesSource></template></el-table-column>
       <el-table-column label="成交技术资料" min-width="180"><template #default="{row}"><DocumentSpecs :item="row" :note="note(row)" /></template></el-table-column></el-table>
       <section class="order-commercial"><h4 class="order-section-title">商务与交付</h4><dl class="order-summary-grid"><div><dt>付款条件</dt><dd>{{order.payment_terms||lines.find(row=>row.legacy_commercial)?.legacy_commercial?.付款条件||'未登记'}}</dd></div><div><dt>交货地点</dt><dd>{{order.delivery_address||lines.find(row=>row.legacy_commercial)?.legacy_commercial?.交货地点||'未登记'}}</dd></div>
       <div><dt>{{legacy?'来源报价运费（整份报价）':'运费（含税）'}}</dt><dd>{{legacy?(data?.quote?formatAmount(data.quote.shipping_fee):lines.find(row=>row.legacy_commercial)?.legacy_commercial?.报价单运费??'未登记'):formatAmount(order.shipping_fee)}} {{legacy?(data?.quote?.currency||'（来源币种未登记）'):'元'}}</dd></div><div><dt>{{legacy?'计价说明':'税额合计（元）'}}</dt><dd>{{legacy?'保留历史货款口径，报价税费和运费未分摊':price(order.tax_total)}}</dd></div></dl>

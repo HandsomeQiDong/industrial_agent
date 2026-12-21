@@ -34,7 +34,7 @@ async function change(){
  <p>承诺 {{line.due_date}}　{{line.history.some(h=>h.action==='人工承诺')?'人工承诺':''}}
  <el-button v-if="canSell&&line.stage<5" link type="primary" @click="promise={id:line.line_id,original:line.due_date,date:line.due_date,reason:''}">调整承诺</el-button></p>
  <p>系统建议 {{line.eta||'待评估'}} · {{line.basis}} <small v-if="line.stage<3&&!line.eta">{{line.causes.join(' · ')}}</small></p>
- <p><SalesSource :to="{name:'inventory.stock',query:{keyword:line.product}}">库存 {{line.stock??'无记录'}}</SalesSource>
+ <p><SalesSource :to="{name:'inventory.stock',query:{keyword:line.product}}">现存 {{line.stock??'无记录'}} · 已占用 {{line.reserved}} · 本单 {{line.allocated}} · 本单可用 {{line.available}}</SalesSource>
  <SalesSource v-if="line.manufacture" :to="{name:'process.bom',query:line.bom?{bom:line.bom}:{keyword:line.product}}">{{line.bom?'查看 BOM':'待补 BOM'}}</SalesSource>
  <SalesSource v-if="line.manufacture" :to="{name:'process.routes',query:{product:line.product_id}}">{{line.process_ready?'查看工艺路线':'待补工艺路线'}}</SalesSource>
  <SalesSource :to="{name:'planning.plans',query:{order:line.line_id}}">已确认排产 {{line.planned}}</SalesSource></p>
@@ -48,9 +48,9 @@ async function change(){
  </template>
  <p><SalesSource v-for="p in line.plans" :key="p.plan_id" :to="{name:'planning.plans',query:{plan:p.plan_id}}">{{p.plan_number}} · {{p.status}}</SalesSource>
  <SalesSource v-for="w in line.works" :key="w.work_order_id" :to="{name:'planning.work-orders',query:{workOrder:w.work_order_id}}">{{w.work_order_number}} · {{w.status}}</SalesSource></p>
- <p>合格报工 {{line.good}} · 已出库 {{line.shipped}} · 已签收 {{line.signed}}
+ <p>合格报工 {{line.good}} · 报废 {{line.scrap}} · 成品入库 {{line.received}} · 已出库 {{line.shipped}} · 已签收 {{line.signed}}
  <SalesSource :to="{name:'sales.deliveries',query:{order:line.line_id}}">查看发运与签收</SalesSource></p>
- <p v-for="s in line.shipments" :key="s.document_id"><SalesSource :to="{name:'inventory.movements',query:{record:s.document_id}}">{{s.document_number}} · {{s.status}}</SalesSource>{{s.tracking_number}} {{s.signed_date}}</p>
+ <p v-for="s in line.shipments" :key="s.document_id"><SalesSource :to="{name:'inventory.movements',query:{record:s.document_id}}">{{s.document_number}} · {{s.status}}</SalesSource>{{s.tracking_number}} {{s.signed_date}} {{s.batches}}</p>
  <details><summary>履约记录（{{line.history.length}}）</summary>
  <p v-for="(h,i) in line.history" :key="i">{{new Date(h.created_at).toLocaleString()}} · {{h.actor}} · {{h.action}} · {{h.action==='履约阶段'?stages[h.detail.after]:h.action==='人工承诺'?h.detail.before+' → '+h.detail.after:h.detail.status}} {{h.detail.reason}} {{h.detail.id}}</p></details>
 </section>

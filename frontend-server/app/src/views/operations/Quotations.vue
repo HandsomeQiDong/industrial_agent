@@ -1,211 +1,334 @@
 <script setup>
-import {ref,computed,watch} from 'vue'
-import {useRoute,useRouter} from 'vue-router'
-import axios from 'axios'
-import {ElMessage,ElMessageBox} from 'element-plus'
 import ListWorkspace from '../../components/common/ListWorkspace.vue'
 import DocumentWorkspace from '../../components/common/DocumentWorkspace.vue'
-import RowActions from '../../components/common/RowActions.vue'
-import QuoteDocumentEditor from '../../components/QuoteDocumentEditor.vue'
-import {useResource} from '../../composables/useResource.js'
-import {usePageQuery} from '../../composables/usePageQuery.js'
-import {currentUser,canSell} from '../../stores/auth.js'
-import {addDays,blankLine,states,storedGross} from '../../utils/quoteDocument.js'
+import DocumentDrawer from '../../components/common/DocumentDrawer.vue'
+import DocumentSpecs from '../../components/common/DocumentSpecs.vue'
+import RequestState from '../../components/RequestState.vue'
+import { useResource } from '../../composables/useResource.js'
+import { present, quotationVersions } from '../../utils/documentDetails.js'
+import ColumnFilter from '../../components/common/ColumnFilter.vue'
+import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
+import { canSell as canWrite } from '../../stores/auth.js'
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { ArrowDown, Search } from '@element-plus/icons-vue'
+import axios from 'axios'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { useRegister } from '../../composables/useRegister.js'
+import { usePageQuery } from '../../composables/usePageQuery.js'
+import { useRoute, useRouter } from 'vue-router'
+import QuoteDelivery from '../../components/QuoteDelivery.vue'
+const control=ref(null)
+import QuotationEditor from '../../components/QuotationEditor.vue'
+import { printQuotation } from '../../utils/quotation.js'
+import { quotationCustomer } from '../../utils/quotationCustomer.js'
+const route = useRoute()
+const router = useRouter()
+const keyword = usePageQuery('keyword')
+const category = usePageQuery('category')
+const customer = usePageQuery('customer')
+const owner = usePageQuery('owner')
+const dateFrom = usePageQuery('date_from')
+const dateTo = usePageQuery('date_to')
+const selectedId = usePageQuery('quote', { record:true })
+const {data,loading,error,refresh} = useRegister('/api/quotations',
+  () => ({keyword:keyword.value,category:category.value,customer:customer.value,owner:owner.value,
+    date_from:dateFrom.value,date_to:dateTo.value}),selectedId,{retainData:true})
+const detail = computed(() => data.value?.selected?.quotation_id === selectedId.value ? data.value.selected : null)
+const terms = computed(() => Object.entries({
+  付款条件:detail.value?.payment_terms, 交货地点:detail.value?.delivery_address, 修订原因:detail.value?.revision_reason,
+  客户反馈:detail.value?.feedback, 备注:detail.value?.remark
+}).filter(([,value]) => present(value)))
+const editorOpen = ref(false)
+const editing = ref(null)
+const initialCustomer=ref(null)
+let prefillRequest
+onBeforeUnmount(()=>prefillRequest?.abort())
+const busy = ref(false)
+const historyOpen = ref(false)
+const versions = useResource((number, signal) => quotationVersions(number, async page =>
+  (await axios.get('/api/quotations',{params:{keyword:number,page}, signal, timeout:15000})).data, signal))
+watch(selectedId, () => { historyOpen.value = false;control.value=null })
+function statusTone(status) {
+  return { '草稿': 'neutral', '已报价': 'info', '已接受': 'success', '已拒绝': 'warning', '已作废': 'neutral', '已修订': 'neutral' }[status] || 'neutral'
+}
+const customers = ref([])
+let searchId = 0
+async function searchCustomers(keyword = '') {
+  const id = ++searchId
+  try { const {data} = await axios.get('/api/customers',{params:{keyword,selected:customer.value || undefined},timeout:15000})
+    if(id === searchId) {
+      customers.value=data.items
+      if(data.selected && !data.items.some(row => row.customer_id===data.selected.customer_id)) customers.value.unshift(data.selected)
+    }
+  } catch { ElMessage.error('客户选项读取失败') }
+}
+onMounted(() => {if(route.query.create!=='1')searchCustomers()})
+const customerDraft = ref('')
+const dateDraft = ref({ from: '', to: '' })
+const customerSummary = computed(() => customer.value
+  ? '报价客户：'+(customers.value.find(row=>row.customer_id===customer.value)?.customer_name || customer.value)
+  : '筛选报价客户')
+const dateSummary = computed(() => dateFrom.value || dateTo.value
+  ? '报价日期：'+(dateFrom.value || '不限')+' 至 '+(dateTo.value || '不限')
+  : '筛选报价日期')
+function applyColumnFilters(values) {
+  const query = { ...route.query }
+  for (const [key, value] of Object.entries(values)) query[key] = value || undefined
+  delete query.page
+  return router.replace({ query })
+}
+function openCustomerFilter() { customerDraft.value = customer.value; searchCustomers() }
+function applyCustomerFilter({ clear }) { return applyColumnFilters({ customer: clear ? '' : customerDraft.value }) }
+function applyDateFilter({ clear }) {
+  return applyColumnFilters({ date_from: clear ? '' : dateDraft.value.from, date_to: clear ? '' : dateDraft.value.to })
+}
 
-const api='/api/quotes'
-const route=useRoute(),router=useRouter()
-const selected=usePageQuery('document',{record:true})
-const legacy=usePageQuery('quote',{record:true,clear:['customer']})
-const activeId=computed(()=>legacy.value||selected.value)
-const empty=()=>({keyword:'',status:'',dates:[],valid:[]})
-const filters=ref(empty()),page=ref(1),busy=ref(false),editor=ref(null),options=ref(null)
-const filtered=computed(()=>Object.values(filters.value).some(v=>v?.length))
-const list=useResource(async (params,signal)=>(await axios.get(api,{params,signal})).data,
-  {retainData:(next,prev)=>JSON.stringify(next)===JSON.stringify(prev)})
-const {data,loading,error}=list
-let timer
-function refresh(){
-  clearTimeout(timer)
-  if(!canSell.value)return
-  const {keyword,status,dates,valid}=filters.value
-  return list.load({keyword,status,from:dates?.[0],to:dates?.[1],valid_from:valid?.[0],valid_to:valid?.[1],page:page.value})
-}
-watch(filters,(_,prev,cleanup)=>{
-  page.value=1
-  list.reset()
-  timer=setTimeout(refresh,240)
-  cleanup(()=>clearTimeout(timer))
-},{deep:true,immediate:true})
-function changePage(n){page.value=n;refresh()}
-const detail=useResource(async(id,historical,signal)=>{
-  if(!historical)return (await axios.get(api+'/'+id,{signal})).data
-  // Preserve inbound links to historical snapshots, without exposing legacy actions.
-  const {data:{selected:q}}=await axios.get('/api/quotations',{params:{selected:id},signal})
-  if(!q)return null
-  const customer=q.customer_snapshot||{}
-  return {quote_no:q.quotation_number,title:q.title,quote_company_name:q.seller_name,
-    quote_date:q.quote_date,valid_until:q.valid_until,customer_name:customer.customer_name,
-    contact_name:customer.contact_name,contact_phone:customer.phone,sales_owner:q.owner_name,
-    currency:q.currency,items:(q.items||[]).map(i=>({...i,product_name:i.product,model_spec:[i.product_model,i.dn,i.pressure,i.material,i.connection,i.actuator,i.technical_requirements].filter(Boolean).join('\n'),
-      gross_amount:storedGross(i),
-      discount_rate:i.discount_percent,tax_rate:i.tax_percent})),net_total:q.net_total,tax_total:q.tax_total,
-    freight_amount:q.shipping_fee,gross_total:q.grand_total,payment_terms:q.payment_terms,
-    delivery_place:q.delivery_address,delivery_period:q.delivery_date,quote_note:q.remark}
-})
-const {data:doc}=detail
-function loadDoc(){if(activeId.value)detail.load(activeId.value,!!legacy.value);else detail.reset()}
-watch([selected,legacy],loadDoc,{immediate:true})
-function select(id){
-  if(legacy.value&&!canSell.value){
-    if(route.query.customer)router.replace({name:'sales.customers',query:{customer:route.query.customer}})
-    else router.replace({name:'sales.orders'})
-  }else if(legacy.value)legacy.value=''
-  else selected.value=id
-}
-function printUrl(id,action){return api+'/'+id+'/'+action}
-function newForm(o,no,c){
-  return {title:'产品报价单',quote_no:no,quote_company_name:o.company_name,customer_id:c?.customer_id||null,
-    customer_name:c?.customer_name||'',contact_name:c?.contact_name||'',contact_phone:c?.phone||'',
-    quote_date:o.today,valid_until:addDays(o.today,o.validity_days),sales_owner_id:currentUser.value.user_id,
-    currency:'CNY',freight_amount:'0',items:[blankLine()],payment_terms:c?.payment_terms||'月结30天',
-    delivery_place:c?.shipping_address||c?.address||'',delivery_period:'',warranty:'',quote_note:'',internal_remark:''}
-}
-async function act(action,row,customerId=''){
-  if(busy.value||!canSell.value)return
-  if(action==='view'){select(row.id);return}
-  const path=row&&api+'/'+row.id
-  if(action==='print'||action==='pdf'){window.open(printUrl(row.id,action),'_blank','noopener');return}
-  busy.value=true
-  try{
-    if(action==='void'){
-      const {value}=await ElMessageBox.prompt('作废后内容锁定，打印将显示作废水印。','作废 '+row.quote_no,
-        {inputPlaceholder:'作废原因（选填）',inputValidator:v=>!v||v.length<=500||'最多 500 字',confirmButtonText:'确认作废',type:'warning'})
-      await axios.post(path+'/void',{version:row.version,void_reason:value||''})
-      ElMessage.success('报价单已作废')
-      refresh();loadDoc();return
-    }
-    options.value=(await axios.get(api+'/options')).data
-    if(action==='copy'){
-      if(row.status==='VOID')await ElMessageBox.confirm('来源已作废，仍要复制为新草稿吗？','复制报价单')
-      editor.value=(await axios.post(path+'/copy')).data
-      ElMessage.success('已复制为新草稿')
-      refresh()
-    }else if(action==='edit'){
-      const {data:q}=await axios.get(path)
-      if(q.status!=='DRAFT'){refresh();loadDoc();ElMessage.warning('报价单已锁定');return}
-      editor.value=q
-    }else{
-      const c=customerId?(await axios.get('/api/customers',{params:{selected:customerId}})).data.selected:null
-      if(customerId&&c?.customer_id!==customerId){ElMessage.error('请核对客户档案');return}
-      const {data:{quote_no}}=await axios.post(api+'/reserve')
-      editor.value=newForm(options.value,quote_no,c)
-    }
-  }catch(e){
-    if(!['cancel','close'].includes(e))ElMessage.error(e.response?.data?.error||'操作失败，请刷新后重试')
-  }finally{busy.value=false}
-}
-watch(()=>route.query.create,async flag=>{
-  if(flag!=='1'||!canSell.value)return
-  const customer=route.query.customer
-  await router.replace({query:{}})
-  if(route.name==='sales.quotes')act('new',null,customer)
+function edit(quote = null) { if(!canWrite.value)return;initialCustomer.value=null;editing.value=quote; editorOpen.value=true }
+watch(()=>[route.query.create,customer.value,canWrite.value],async([create,id,allowed])=>{
+ prefillRequest?.abort()
+ if(create!=='1'||!id)return
+ if(!allowed)return
+ const request=new AbortController();prefillRequest=request
+ try{
+  const {data}=await axios.get('/api/customers',{params:{selected:id,page_size:20},signal:request.signal,timeout:15000})
+  if(request.signal.aborted)return
+  if(data.selected?.customer_id!==id)throw Error('客户不存在或已删除，请返回客户列表核对')
+  customers.value=data.items||[]
+  if(!customers.value.some(row=>row.customer_id===id))customers.value.unshift(data.selected)
+  initialCustomer.value=data.selected;editing.value=null;editorOpen.value=true
+  const query={...route.query};delete query.create
+  await router.replace({query})
+ }catch(cause){if(!request.signal.aborted)ElMessage.error(cause.response?.data?.error||cause.message||'客户资料读取失败，请重试')}
 },{immediate:true})
-function saved(q){
-  refresh()
-  if(q.status==='FINALIZED'){
-    editor.value=null
-    if(selected.value===q.id)loadDoc()
-    else selected.value=q.id
-  }else{
-    editor.value=q
-    if(selected.value===q.id)loadDoc()
-  }
+async function saved(id) {
+  editorOpen.value=false
+  if(selectedId.value === id) await refresh()
+  else selectedId.value=id
+  ElMessage.success('报价草稿已保存')
 }
-function close(){
-  const id=editor.value?.id
-  editor.value=null
-  if(selected.value&&id&&selected.value!==id)selected.value=id
+const statuses = ['草稿','已报价','已接受','已拒绝','已作废','已修订']
+const permittedActions = computed(() => {
+  if(!canWrite.value)return []
+  const q=detail.value
+  if(!q) return []
+  if(q.status==='草稿') return [['publish','标记已报价']]
+  if(q.status==='已报价') return [['accept','记录接受'],['reject','记录拒绝'],['revise','修订'],['cancel','作废报价']]
+  if(q.status==='已拒绝') return [['revise','修订'],['cancel','作废报价']]
+  if(q.status==='已接受' && !q.converted_at && (q.currency||'CNY')==='CNY') return [['convert','生成订单']]
+  return []
+})
+const feedbackActions=computed(()=>permittedActions.value.filter(([action])=>['accept','reject'].includes(action)))
+const mainActions=computed(()=>permittedActions.value.filter(([action])=>!['accept','reject','cancel'].includes(action)))
+const secondaryActions=computed(()=>permittedActions.value.filter(([action])=>action==='cancel'))
+const actionsDisabled=computed(()=>busy.value||loading.value||Boolean(error.value))
+function menuAction(action){
+  if(actionsDisabled.value)return
+  if(action==='delete')return removeDraft()
+  const entry=permittedActions.value.find(([key])=>key===action)
+  if(entry)return act(...entry)
 }
-const columns=[
- ['product_name','产品名称',135],['model_spec','型号 / 技术规格',155],['unit','单位',65],['quantity','数量',90],
- ['unit_price','未税单价',95],['discount_rate','折扣率 %',88],['net_amount','未税金额',105],
- ['tax_rate','税率 %',82],['tax_amount','税额',88],['gross_amount','含税金额',110],['line_remark','行备注',120]
-]
+async function act(action,label) {
+  if(busy.value) return
+  busy.value=true
+  try {
+    const body={quotation_id:detail.value.quotation_id,version:detail.value.version,action}
+    if(action==='revise') {
+      const {value}=await ElMessageBox.prompt('填写本次议价或修订的原因','修订报价',
+        {inputValidator:v=>Boolean(v?.trim()) || '请填写修订原因',confirmButtonText:'创建新版本',cancelButtonText:'取消'})
+      body.revision_reason=value
+    } else if(action==='accept' || action==='reject') {
+      const {value}=await ElMessageBox.prompt('填写客户反馈（可选）',label,{confirmButtonText:'确认',cancelButtonText:'取消'})
+      body.feedback=value || ''
+    } else {
+      await ElMessageBox.confirm(action==='convert'
+        ? '将整份报价生成一张销售订单，每条产品对应一行明细；沿用成交价格、折扣、税率和商务条款，整单运费只计一次。确认生成？'
+        : action==='publish'
+          ? '将草稿标记为已报价，后续修改需创建修订版本。此操作不会自动发送给客户。确认继续？'
+          : action==='cancel'
+            ? '作废后保留报价记录，该版本不能继续成交或转单。确认作废？'
+            : '确认执行「'+label+'」？',label,{confirmButtonText:'确认',cancelButtonText:'取消'})
+    }
+    const {data:result}=await axios.patch('/api/quotations',body)
+    if(selectedId.value===result.quotation_id) await refresh()
+    else selectedId.value=result.quotation_id
+    if(result.order_id) await router.push({name:'sales.orders',query:{order:result.order_id}})
+    ElMessage.success('报价已更新')
+  } catch(cause) {
+    if(cause==='cancel'||cause==='close') return
+    if(cause.response?.data?.order_id){
+      ElMessage.info('此版本已转单，正在打开已有订单')
+      return router.push({name:'sales.orders',query:{order:cause.response.data.order_id}})
+    }
+    ElMessage.error(cause.response?.data?.error||'操作失败，请刷新后重试')
+    await refresh()
+  } finally {busy.value=false}
+}
+async function removeDraft() {
+  if(actionsDisabled.value)return
+  busy.value=true
+  try {
+    await ElMessageBox.confirm('删除后无法恢复。确认删除当前草稿及产品明细？','删除报价草稿',{confirmButtonText:'确认删除',cancelButtonText:'取消',type:'warning'})
+    await axios.delete('/api/quotations',{data:{quotation_id:detail.value.quotation_id,version:detail.value.version}})
+    selectedId.value=''
+  } catch(cause) {
+    if(cause!=='cancel'&&cause!=='close') ElMessage.error(cause.response?.data?.error||'删除失败')
+  } finally {busy.value=false}
+}
+function print() { try{printQuotation(detail.value)}catch(cause){ElMessage.error(cause.message)} }
+function showHistory() {
+  historyOpen.value = true
+  versions.load(detail.value.quotation_number)
+}
+const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,customer,owner,date_from:dateFrom,date_to:dateTo})
 </script>
 <template>
-<DocumentWorkspace label="产品报价" :selected="activeId" :rows="legacy?[]:data?.items||[]" id-key="id"
-  :loading="detail.loading.value" :ready="!!doc" :error="detail.error.value" :busy="busy" @select="select" @retry="loadDoc">
- <ListWorkspace title="产品报价" register-label="报价单列表" :loading="loading" :error="error" :has-data="!!data"
-  :total="data?.total||0" count-unit="张报价单" :page="data?.page||1" :page-size="20" :refresh="refresh"
-  :filters-active="filtered" :reset-filters="()=>filters=empty()" :disabled="busy"
-  :create-label="canSell?'新建报价单':''" @create="act('new')" @page-change="changePage">
-  <template #filters>
-   <label class="crm-search-field">搜索报价单<el-input v-model="filters.keyword" clearable placeholder="单号、标题或客户名称"/></label>
-   <label>状态<el-select v-model="filters.status" clearable placeholder="全部状态" style="width:128px">
-     <el-option v-for="(s,k) in states" :key="k" :value="k" :label="s"/></el-select></label>
-   <label v-for="[key,label] in [['dates','报价日期'],['valid','有效期至']]" :key="key">{{label}}
-    <el-date-picker v-model="filters[key]" type="daterange" range-separator="至" start-placeholder="起始日期" end-placeholder="结束日期" value-format="YYYY-MM-DD" style="width:246px"/>
-   </label>
+  <QuotationEditor v-if="editorOpen" :quote="editing" :initial-customer="initialCustomer" @close="editorOpen=false" @saved="saved" />
+  <DocumentWorkspace label="产品报价" :selected="selectedId" :rows="data?.items" id-key="quotation_id"
+    :busy="busy" :ready="Boolean(detail)" :loading="loading" :error="error" @select="selectedId=$event" @retry="refresh()">
+  <ListWorkspace title="产品报价" register-label="报价档案" :loading="loading" :error="error"
+    :has-data="Boolean(data)" :total="data?.total" count-unit="条报价版本" :page="data?.page" :page-size="data?.page_size"
+    :refresh="()=>refresh()" :disabled="busy" :filters-active="filtersActive" :reset-filters="resetFilters"
+    :create-label="canWrite?'新建报价':undefined" table-hint="左右滑动表格，查看完整报价资料"
+    @create="edit()" @page-change="refresh">
+    <template #filters>
+      <div class="crm-search-field"><label for="quote-search">搜索报价</label><el-input id="quote-search" v-model="keyword" :prefix-icon="Search" clearable placeholder="单号、客户或主题" aria-label="搜索报价" /></div>
+    </template>
+      <el-table :data="data?.items" row-key="quotation_id" :row-class-name="({row}) => row.quotation_id === selectedId ? 'crm-row-selected' : ''" @row-click="q=>selectedId=q.quotation_id">
+        <el-table-column label="报价单 / 主题" min-width="240"><template #default="{row}">
+          <el-button class="crm-record-link" link type="primary" @click.stop="selectedId=row.quotation_id">{{row.quotation_number}} / V{{row.revision}}</el-button>
+          <span class="crm-secondary">{{row.title}}</span>
+        </template></el-table-column>
+        <el-table-column label="客户 / 负责人" min-width="190">
+          <template #header><div class="quote-party-filters">
+            <ColumnFilter label="客户" :active-override="Boolean(customer)" :summary="customerSummary" :width="300" @open="openCustomerFilter" @apply="applyCustomerFilter">
+              <template #fields><label class="column-filter-field" for="quote-customer-filter">报价客户</label>
+                <el-select id="quote-customer-filter" v-model="customerDraft" clearable filterable remote :remote-method="searchCustomers" :teleported="false" placeholder="全部客户" aria-label="筛选报价客户" class="quote-customer-select">
+                  <el-option v-for="c in customers" :key="c.customer_id" :value="c.customer_id" :label="c.customer_name" />
+                </el-select>
+              </template>
+            </ColumnFilter>
+            <span class="muted" aria-hidden="true">/</span>
+            <ColumnFilter label="负责人" :model-value="owner" :allow-empty="false" placeholder="输入销售负责人姓名" @apply="({value})=>applyColumnFilters({owner:value})" />
+          </div></template>
+          <template #default="{row}"><span>{{quotationCustomer(row).customer_name}}</span><span class="crm-secondary">{{row.owner_name || '未分配'}}</span></template></el-table-column>
+        <el-table-column label="状态" min-width="120"><template #header>
+          <ColumnFilter label="状态" :model-value="category" :options="statuses" @apply="({value})=>applyColumnFilters({category:value})" />
+        </template><template #default="{row}"><span class="crm-status" :data-tone="statusTone(row.status)">{{row.status}}</span><span v-if="row.converted_at" class="crm-secondary">已转单</span><span v-if="row.expired && ['草稿','已报价'].includes(row.status)" class="crm-secondary sales-warning">已过期</span></template></el-table-column>
+        <el-table-column prop="item_count" label="产品项数" min-width="100" align="right" />
+        <el-table-column label="含税总额 / 币种" min-width="160" align="right"><template #default="{row}"><span class="sales-amount">{{row.grand_total}} {{row.currency || 'CNY'}}</span></template></el-table-column>
+        <el-table-column prop="quote_date" label="报价日期" min-width="150"><template #header>
+          <ColumnFilter label="报价日期" :active-override="Boolean(dateFrom||dateTo)" :summary="dateSummary" :width="280"
+            @open="dateDraft={from:dateFrom,to:dateTo}" @apply="applyDateFilter">
+            <template #fields>
+              <label class="column-filter-field">起始日期<input v-model="dateDraft.from" type="date" :max="dateDraft.to || undefined" aria-label="报价起始日期" /></label>
+              <label class="column-filter-field">截止日期<input v-model="dateDraft.to" type="date" :min="dateDraft.from || undefined" aria-label="报价截止日期" /></label>
+            </template>
+          </ColumnFilter>
+        </template></el-table-column>
+        <el-table-column prop="valid_until" label="有效期至" min-width="120" />
+        <template #empty><div class="crm-empty"><h3>{{ keyword||category||customer||owner||dateFrom||dateTo ? '没有找到匹配的报价' : '还没有产品报价' }}</h3><p>{{ keyword||category||customer||owner||dateFrom||dateTo ? '试试其他关键词，或重置筛选条件。' : canWrite?'从下方新建报价，开始维护报价与产品明细。':'请联系具有报价维护权限的人员新建报价。' }}</p></div></template>
+      </el-table>
+  </ListWorkspace>
+  <template #document>
+    <template v-if="detail">
+      <header class="document-title">
+        <h2>{{detail.title || '产品报价单'}}</h2>
+        <span class="crm-status" :data-tone="statusTone(detail.status)">{{detail.status}}</span>
+        <span v-if="!detail.expired&&['已报价','草稿'].includes(detail.status)&&Date.parse(detail.valid_until+'T23:59:59+08:00')-Date.now()<3*86400000" class="sales-warning">即将过期</span>
+        <span v-if="detail.converted_at" class="muted">已转单</span>
+        <span v-if="detail.expired && ['草稿','已报价'].includes(detail.status)" class="sales-warning">已过期</span>
+        <div class="workspace-actions quote-actions" role="group" aria-label="报价操作">
+          <el-button v-if="canWrite&&detail.status==='草稿'" :disabled="actionsDisabled" @click="edit(detail)">编辑</el-button>
+          <el-dropdown v-if="feedbackActions.length" trigger="click" :disabled="actionsDisabled" @command="menuAction">
+            <el-button type="primary" :disabled="actionsDisabled">客户反馈<el-icon><ArrowDown/></el-icon></el-button>
+            <template #dropdown><el-dropdown-menu><el-dropdown-item v-for="[action,label] in feedbackActions" :key="action" :command="action">{{label}}</el-dropdown-item></el-dropdown-menu></template>
+          </el-dropdown>
+          <el-button v-for="([action,label],index) in mainActions" :type="index===0&&!feedbackActions.length?'primary':undefined" :key="action" :disabled="actionsDisabled||(action==='convert'&&(!control||control.pending||control.blocked))" @click="act(action,label)">{{label}}</el-button>
+          <el-button :disabled="actionsDisabled" title="打开打印预览，可打印或另存为 PDF" @click="print">打印 / PDF</el-button>
+          <el-dropdown v-if="secondaryActions.length||(canWrite&&detail.status==='草稿')" trigger="click" :disabled="actionsDisabled" @command="menuAction">
+            <el-button :disabled="actionsDisabled">更多<el-icon><ArrowDown/></el-icon></el-button>
+            <template #dropdown><el-dropdown-menu>
+              <el-dropdown-item v-for="[action,label] in secondaryActions" :key="action" :command="action" class="quote-danger">{{label}}</el-dropdown-item>
+              <el-dropdown-item v-if="canWrite&&detail.status==='草稿'" command="delete" class="quote-danger">删除草稿</el-dropdown-item>
+            </el-dropdown-menu></template>
+          </el-dropdown>
+        </div>
+      </header>
+      <QuoteDelivery :key="detail.quotation_id+detail.version" :quote="detail" @control="control=$event"/>
+      <div class="quote-context">
+        <div><strong>{{quotationCustomer(detail).customer_name}}</strong>
+          <span>{{detail.quotation_number}}</span>
+          <el-button link type="primary" :disabled="actionsDisabled" aria-label="查看报价历史版本" @click="showHistory">V{{detail.revision}} · 历史版本</el-button>
+        </div>
+        <div>含税总额（{{detail.currency || 'CNY'}}）<strong class="quote-amount">{{detail.grand_total}}</strong></div>
+      </div>
+      <dl class="document-facts">
+        <div><dt>报价企业</dt><dd>{{detail.seller_name}}</dd></div>
+        <div><dt>联系人 / 电话</dt><dd>{{[quotationCustomer(detail).contact_name,quotationCustomer(detail).phone].filter(Boolean).join(' / ') || '—'}}</dd></div>
+        <div><dt>报价日期</dt><dd>{{detail.quote_date}}</dd></div>
+        <div><dt>有效期至</dt><dd>{{detail.valid_until}}</dd></div>
+        <div><dt>计划交付</dt><dd>{{detail.delivery_date}}</dd></div>
+        <div><dt>销售负责人</dt><dd>{{detail.owner_name || '未分配'}}</dd></div>
+      </dl>
+      <h3 class="quote-section">产品明细 · {{detail.items?.length || 0}} 项</h3>
+      <el-table :key="detail.quotation_id" :data="detail.items || []" class="quote-items">
+        <el-table-column label="产品" min-width="140"><template #default="{row}"><router-link v-if="row.product_id" :to="{name:'process.products',query:{product:row.product_id}}">{{row.product}}</router-link><span v-else>{{row.product}}<small class="crm-secondary">未关联产品档案</small></span></template></el-table-column><el-table-column label="型号 / 技术规格" min-width="190"><template #default="{row}">
+          {{row.product_model || '—'}}<div><DocumentSpecs :item="row" /></div>
+        </template></el-table-column>
+        <el-table-column label="数量" align="right"><template #default="{row}">{{row.quantity}} {{row.unit}}</template></el-table-column>
+        <el-table-column prop="unit_price" label="未税单价" align="right" min-width="110" />
+        <el-table-column prop="discount_percent" label="折扣 %" align="right" />
+        <el-table-column prop="net_amount" label="未税金额" align="right" min-width="110" />
+        <el-table-column prop="tax_percent" label="税率 %" align="right" />
+        <el-table-column prop="tax_amount" label="税额" align="right" />
+        <el-table-column label="关联订单" min-width="150"><template #default="{row}">
+          <router-link v-if="row.generated_order_id" :to="{name:'sales.orders',query:{order:row.generated_document_id||row.generated_order_id}}">{{row.generated_document_id||row.generated_order_id}}</router-link><span v-else>—</span>
+        </template></el-table-column>
+      </el-table>
+      <p v-if="detail.currency && detail.currency!=='CNY'" class="sales-remark">报价币种：{{detail.currency}}，不自动换汇；销售订单当前仅支持人民币，外币报价暂不可转单。</p>
+      <dl class="sales-totals quote-totals" aria-label="报价金额汇总"><div><dt>未税金额</dt><dd>{{detail.net_total}}</dd></div><div><dt>税额</dt><dd>{{detail.tax_total}}</dd></div><div><dt>运费（含税）</dt><dd>{{detail.shipping_fee}}</dd></div><div class="sales-total-final"><dt>含税总额（{{detail.currency || 'CNY'}}）</dt><dd>{{detail.grand_total}}</dd></div></dl>
+
+      <template v-if="terms.length">
+        <h3 class="quote-section">商务条款与反馈</h3>
+        <dl class="document-facts"><div v-for="[key,value] in terms" :key="key"><dt>{{key}}</dt><dd>{{value}}</dd></div></dl>
+      </template>
+      <DocumentDrawer :open="historyOpen" title="报价历史版本" @close="historyOpen=false">
+        <p class="muted">{{detail.quotation_number}}</p>
+        <RequestState :loading="versions.loading.value" :error="versions.error.value" @retry="showHistory">
+          <div v-for="version in versions.data.value" :key="version.quotation_id" class="version-row">
+            <div>
+              <strong>V{{version.revision}} · {{version.status}}</strong>
+              <span>{{version.quote_date}} · {{version.grand_total}} {{version.currency || 'CNY'}}</span>
+              <span v-if="version.revision_reason">{{version.revision_reason}}</span>
+            </div>
+            <span v-if="version.quotation_id===selectedId" class="muted">当前查看</span>
+            <el-button v-else link type="primary" @click="selectedId=version.quotation_id">查看此版本</el-button>
+          </div>
+          <el-empty v-if="!versions.data.value?.length" description="没有找到报价版本" />
+        </RequestState>
+      </DocumentDrawer>
+    </template>
   </template>
-  <el-table :data="data?.items||[]" row-key="id" :empty-text="filtered?'暂无符合条件的报价单':'暂无报价单'" @row-click="r=>select(r.id)">
-   <el-table-column label="报价单号 / 报价标题" min-width="210">
-    <template #default="{row}"><el-button link type="primary" @click.stop="select(row.id)">{{row.quote_no}}</el-button><small class="crm-secondary">{{row.title}}</small></template>
-   </el-table-column>
-   <el-table-column label="客户名称" min-width="190"><template #default="{row}">{{row.customer_name||'—'}}</template></el-table-column>
-   <el-table-column prop="quote_date" label="报价日期" width="118"/>
-   <el-table-column label="有效期至" width="128"><template #default="{row}">{{row.valid_until}}<small v-if="row.expired" class="expired">已过期</small></template></el-table-column>
-   <el-table-column prop="gross_total" label="含税总额（元）" align="right" min-width="144"/>
-   <el-table-column label="状态" width="108"><template #default="{row}"><span :class="['state',row.status]">{{states[row.status]}}</span></template></el-table-column>
-   <el-table-column prop="sales_owner" label="销售负责人" min-width="116"/>
-   <el-table-column label="操作" width="80" align="center" fixed="right"><template #default="{row}">
-    <RowActions :label="row.quote_no" :disabled="busy" @command="cmd=>act(cmd,row)">
-     <template #menu>
-      <el-dropdown-item command="view">查看</el-dropdown-item>
-      <el-dropdown-item v-if="row.status==='DRAFT'" command="edit">编辑</el-dropdown-item>
-      <el-dropdown-item command="copy">复制为新报价单</el-dropdown-item>
-      <el-dropdown-item command="print">{{row.status==='DRAFT'?'打印预览':'打印'}}</el-dropdown-item>
-      <el-dropdown-item command="pdf">下载 PDF</el-dropdown-item>
-      <el-dropdown-item v-if="row.status!=='VOID'" divided command="void"><span class="danger">作废</span></el-dropdown-item>
-     </template>
-    </RowActions>
-   </template></el-table-column>
-  </el-table>
- </ListWorkspace>
- <template #document>
-  <div class="document-title">
-   <h2>{{doc.title}}　<span :class="['state',doc.status]">{{legacy?'历史报价':states[doc.status]}}</span>
-    <small v-if="doc.expired" class="expired">已过期</small></h2>
-   <div v-if="!legacy" class="workspace-actions">
-    <el-button v-if="doc.status==='DRAFT'" type="primary" :disabled="busy" @click="act('edit',doc)">编辑草稿</el-button>
-    <el-button :disabled="busy" @click="act('copy',doc)">复制为新报价单</el-button>
-    <el-button @click="act('print',doc)">{{doc.status==='DRAFT'?'打印预览':'打印'}}</el-button>
-    <el-button @click="act('pdf',doc)">下载 PDF</el-button>
-    <el-button v-if="doc.status!=='VOID'" :disabled="busy" type="danger" text @click="act('void',doc)">作废</el-button>
-   </div>
-  </div>
-  <h3>{{doc.quote_company_name}}</h3>
-  <dl class="document-facts"><div v-for="[k,label] in [['quote_no','报价单号'],['quote_date','报价日期'],['valid_until','有效期至'],['sales_owner','销售负责人'],['customer_name','客户名称'],['contact_name','联系人'],['contact_phone','联系电话'],['currency','币种']]" :key="k"><dt>{{label}}</dt><dd>{{doc[k]||'—'}}</dd></div></dl>
-  <el-table :data="doc.items" empty-text="暂无产品明细">
-    <el-table-column v-for="([k,label,w],i) in columns" :key="k" :label="label" :min-width="w" :align="i>=3&&i<=9?'right':'left'">
-      <template #default="{row}"><span class="break">{{row[k]??'—'}}</span></template>
-    </el-table-column>
-  </el-table>
-  <dl class="sales-totals"><div><dt>未税合计</dt><dd>{{doc.net_total}}</dd></div><div><dt>税额合计</dt><dd>{{doc.tax_total}}</dd></div>
-    <div><dt>运费 / 其他费用（含税）</dt><dd>{{doc.freight_amount}}</dd></div><div class="sales-total-final"><dt>含税总额（{{doc.currency}}）</dt><dd>{{doc.gross_total}}</dd></div></dl>
-  <p v-if="doc.amount_in_words" class="words">人民币大写　{{doc.amount_in_words}}</p>
-  <h3>商务条款</h3>
-  <dl class="document-facts"><div v-for="[k,label] in [['payment_terms','付款条件'],['delivery_place','交货地点'],['delivery_period','交货周期'],['warranty','质保期']]" :key="k"><dt>{{label}}</dt><dd>{{doc[k]||'—'}}</dd></div></dl>
-  <p class="break" v-if="doc.quote_note">报价说明　{{doc.quote_note}}</p>
-  <p class="break" v-if="doc.internal_remark">内部备注　{{doc.internal_remark}}</p>
-  <p class="break" v-if="doc.void_reason">作废原因　{{doc.void_reason}}</p>
- </template>
-</DocumentWorkspace>
-<QuoteDocumentEditor v-if="editor" :key="editor.id?editor.id+'-'+editor.version:editor.quote_no" :initial="editor" :options="options" @close="close" @saved="saved"/>
+  </DocumentWorkspace>
 </template>
 <style scoped>
-label{display:grid;gap:6px;color:var(--muted);font-size:13px;font-weight:550}
-.state{font-size:13px;color:var(--muted)}.state:before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:6px;vertical-align:middle}
-.FINALIZED{color:var(--accent)}.danger,.VOID{color:var(--el-color-danger)}
-.expired{display:block;font-size:12px;color:var(--el-color-warning-dark-2)}
-h3{font-size:16px;margin:20px 0 12px}.words{text-align:right;color:var(--muted)}.break{white-space:pre-wrap;overflow-wrap:anywhere}
+.quote-actions .el-button+.el-button{margin-left:0}
+.quote-actions .el-icon{margin-left:6px}
+.quote-danger{color:var(--danger)}
+
+.quote-party-filters { display:inline-flex; align-items:center; gap:4px; }
+.quote-customer-select { width:100%; }
+.column-filter-field { display:flex; flex-direction:column; gap:6px; margin-bottom:12px; color:var(--muted); font-size:var(--type-small); }
+.column-filter-field input { box-sizing:border-box; width:100%; min-height:var(--control-height); padding:5px 8px; border:1px solid var(--edge); border-radius:var(--radius-control); background:var(--surface); color:var(--text); font:inherit; }
+.column-filter-field input:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+
+.quote-context, .version-row { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; border-bottom:1px solid var(--edge); padding-block:var(--s3); color:var(--muted); }
+.quote-context { padding-top:0; }
+.quote-context > div { display:flex; gap:var(--s3); flex-wrap:wrap; align-items:baseline; overflow-wrap:anywhere; }
+.quote-context strong, .version-row strong { color:var(--text); }
+.quote-context .quote-amount { font-size:20px; color:var(--accent); font-variant-numeric:tabular-nums; }
+.version-row > div { display:grid; gap:var(--s1); overflow-wrap:anywhere; }
+.quote-section { font-size:14px; margin:var(--s5) 0 var(--s2); }
+.quote-totals { position:sticky; bottom:0; z-index:2; background:var(--surface); margin-top:0; padding-block:var(--s3); gap:var(--s3) var(--s6); }
+@container (max-width:700px) { .quote-totals { position:static; } }
 </style>

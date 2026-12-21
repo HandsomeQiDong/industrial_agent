@@ -154,6 +154,12 @@ def write_versioned_row(table, key, method, fields, actor=None):
         statement += sql.SQL(" WHERE {}::text = %s AND xmin::text = %s").format(primary_key)
         params = [*fields.values(), identifier, version]
     statement += sql.SQL(" RETURNING {}::text AS {}").format(primary_key, primary_key)
+    if table=="orders" and method in ("POST","PUT"):
+        with get_connection() as conn:
+            if conn.execute("""SELECT 1 FROM auth.sales_config WHERE discount_limit IS NOT NULL OR require_bom OR tax IS NOT NULL
+                         OR EXISTS(SELECT 1 FROM auth.sales_prices WHERE product_id=%s)""",(fields.get("product_id"),)).fetchone():
+                raise ValueError("销售定价已启用，请在销售订单中填写价格与税率")
+            return conn.execute(statement, tuple(params)).fetchall()
     if actor:
         with get_connection() as conn:
             audit_context(conn, actor, "维护客户", method)
@@ -809,13 +815,14 @@ async def sales_orders(request: Request) -> JSONResponse:
     featured = request.query_params.get("featured") == "1"
     return await register_response(
         request,
-        query="o.*, o.xmin::text AS version",
-        source="public.orders o",
+        query="""o.*,o.xmin::text AS version,o.status AS registered_status,f.fulfillment_status AS status,
+                 f.actual_delivery_date AS actual_delivery_date,f.changed AS updated_at,f.shipped,f.signed""",
+        source="public.orders o JOIN auth.sales_lines f ON f.line_id=o.order_id",
         key="o.order_id",
         sort="o.due_date, o.order_id" if featured else "o.order_date DESC, o.order_id",
         search="o.order_id, o.sales_order_id, o.customer, o.product, o.product_model",
-        equals={"category": "o.status", "customer": "o.customer_id::text"},
-        choices={"categories": "o.status"},
+        equals={"category": "f.fulfillment_status", "customer": "o.customer_id::text"},
+        choices={"categories": "f.fulfillment_status"},
         base_filters=("o.is_key_order",) if featured else (),
     )
 
@@ -898,6 +905,8 @@ async def write_sales_order(request: Request) -> JSONResponse:
 
     try:
         rows = await run_in_threadpool(write_versioned_row, "orders", "order_id", method, fields)
+    except ValueError as exc:
+        return JSONResponse({"error":str(exc)},status_code=409)
     except psycopg.errors.UniqueViolation:
         return JSONResponse({"error": "订单号已存在"}, status_code=409)
     except psycopg.errors.ForeignKeyViolation:
@@ -925,12 +934,12 @@ async def pending_order_summary(request: Request) -> JSONResponse:
     """按当前状态汇总仍需交付的订单，每行订单计为一笔。"""
     sql = """
         SELECT status AS name,
-               COUNT(*) FILTER (WHERE actual_delivery_date IS NULL AND status <> '已交付') AS value,
-               COUNT(*) FILTER (WHERE actual_delivery_date IS NULL AND status <> '已交付'
+               COUNT(*) FILTER (WHERE actual_delivery_date IS NULL AND status <> '已签收') AS value,
+               COUNT(*) FILTER (WHERE actual_delivery_date IS NULL AND status <> '已签收'
                                 AND due_date < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date) AS overdue,
                trim_scale((CASE WHEN COUNT(*) = 0 THEN 0 ELSE SUM(amount) END) * 0.0001)::text AS sales_amount_wan,
                COUNT(*) FILTER (WHERE amount IS NULL) AS unpriced
-        FROM public.sales_order_register
+        FROM auth.sales_documents
         WHERE status <> '已取消'
         GROUP BY GROUPING SETS ((), (status))
         ORDER BY GROUPING(status) DESC, value DESC, status
@@ -978,7 +987,7 @@ def read_order_workspace(order_id, page, user=None):
         order = conn.execute(
             """SELECT *,
             due_date - (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date AS days_until_due
-            FROM public.sales_order_register WHERE order_id=public.resolve_sales_order(%s)""",
+            FROM auth.sales_documents WHERE order_id=public.resolve_sales_order(%s)""",
             (order_id,),
         ).fetchone()
         if order:
@@ -1035,14 +1044,15 @@ def read_order_workspace(order_id, page, user=None):
             (order["source_quotation_id"],),
         ).fetchone()
         items = conn.execute(
-            "SELECT " + SALES_ORDER_ITEMS + " FROM public.sales_order_register d WHERE d.order_id=%s", (order_id,)
+            "SELECT " + SALES_ORDER_ITEMS + " FROM auth.sales_documents d WHERE d.order_id=%s", (order_id,)
         ).fetchone()["items"]
         for item in items:
             item["legacy_commercial"] = (
                 legacy_commercial(item.get("remark")) if order["pricing_mode"] == "legacy" else None
             )
         plans = conn.execute(
-            """SELECT p.plan_id,p.plan_number,p.order_id,p.product,p.product_model,p.quantity,p.unit,p.status,p.start_date,p.finish_date,
+            """SELECT p.plan_id,p.plan_number,p.order_id,p.product,p.product_model,p.quantity,p.unit,
+            CASE WHEN p.status='已确认' AND x.open_count=0 AND x.good_quantity>=p.quantity THEN '可关闭' ELSE p.status END status,p.start_date,p.finish_date,
             x.good_quantity,x.scrap_quantity,x.work_order_count FROM public.production_plans p JOIN public.plan_execution x USING(plan_id)
             WHERE p.order_id IN (SELECT order_id FROM public.orders WHERE sales_order_id=%s) ORDER BY p.created_at DESC LIMIT 100""",
             (order_id,),
@@ -1611,6 +1621,7 @@ LEFT JOIN public.customers quote_customer ON quote_customer.customer_id = q.cust
 # Latest customer identity/contact data is read live. The saved snapshot and
 # quotation terms remain untouched, including for accepted/converted versions.
 QUOTE_COLUMNS = """q.*, q.xmin::text AS version, totals.item_count,
+    (SELECT order_id FROM sales_order_headers h WHERE h.source_quotation_id=q.quotation_id) AS converted_order_id,
     CASE WHEN quote_customer.customer_id IS NOT NULL THEN jsonb_build_object(
         'customer_id', quote_customer.customer_id, 'customer_code', quote_customer.customer_code,
         'customer_name', quote_customer.customer_name, 'contact_name', quote_customer.contact_name,
@@ -1832,6 +1843,8 @@ def mutate_quote(method, body, actor=None):
                 "cancel": (row["status"], "已作废"),
             }
             source, target = transitions[body.action]
+            if body.action == "accept":
+                sales_flow.guard_quote(conn, row)
             if row["status"] != source or row["status"] in ("已作废", "已修订", "已接受"):
                 raise ValueError("当前状态不支持此操作")
             if body.action in ("publish", "accept") and row["expired"]:
@@ -1875,7 +1888,7 @@ async def write_quotation(request):
     except psycopg.errors.CheckViolation as exc:
         await run_in_threadpool(sales_flow.record_credit_block,get_connection,request.state.user['username'],
                                 getattr(body,'quotation_id',None),exc.diag.message_primary)
-        return JSONResponse({"error": business_constraint_message(exc)}, status_code=409)
+        return JSONResponse(sales_flow.rejection(business_constraint_message(exc)), status_code=409)
     except psycopg.IntegrityError:
         return JSONResponse({"error": "报价与数据库记录冲突，请检查客户、产品档案、编号和关联订单"}, status_code=409)
     except psycopg.Error:
@@ -1945,7 +1958,7 @@ async def latest_production_events(request: Request) -> JSONResponse:
 # 11. 服务启动与命令行入口
 
 
-register_document_routes(mcp, get_connection, register_response, register_filters)
+register_document_routes(mcp, get_connection, register_response, register_filters, csv_cell)
 register_bom_routes(mcp, get_connection, register_response)
 register_product_routes(mcp, get_connection, register_response, register_filters, csv_cell)
 register_inventory_routes(mcp, get_connection, register_response, register_filters, csv_cell)

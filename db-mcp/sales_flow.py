@@ -34,24 +34,28 @@ def history(c, entity, ref):
 
 def assess(r):
     qty = r['quantity']
-    stock = r['stock']
+    stock = r.get('available', r['stock'])
     causes = []
     if r['manufacture']:
         if not r['bom']: causes.append('NO_BOM')
         if not r['process_ready']: causes.append('NO_PROCESS')
     if stock is None: causes.append('NO_STOCK_DATA')
-    elif stock < qty: causes.append('SHORT')
+    elif stock < qty - r.get('shipped',0): causes.append('SHORT')
     eta = None
     if r.get('stage') == 6:
         basis = '已取消'
     elif r.get('stage') == 5:
-        eta, basis = r['signed_date'], '已签收'
+        eta, basis = r['actual_delivery_date'], '已签收'
+        causes.clear()
     elif r.get('stage') == 4:
         basis = '已出库，待签收'
+        causes.clear()
+    elif r.get('allocated',0) >= qty-r.get('shipped',0):
+        eta, basis = today(), '本单已占用足量成品'
     elif r.get('stage') == 3:
-        eta, basis = today(), '报工已齐，待出库'
-    elif stock is not None and stock >= qty:
-        eta, basis = today(), '现存量覆盖，未锁库'
+        basis = '已完工未入库' if r['received']<r['good'] else '已入库，待核对可用库存'
+    elif r.get('scrap') and r['good']<qty:
+        basis = '报废后合格不足，待补产或确认库存'
     elif r.get('planned',0) >= qty:
         eta, basis = r['finish_date'], '确认计划完工日'
     else:
@@ -61,30 +65,34 @@ def assess(r):
 
 
 PROGRESS = """WITH lines AS (
- SELECT p.*,r.*,CASE WHEN p.stage=5 THEN p.signed_date WHEN p.stage IN (4,6) THEN NULL
- WHEN p.stage=3 OR r.stock>=p.quantity THEN (now() AT TIME ZONE 'Asia/Shanghai')::date
+ SELECT p.*,r.*,coalesce(a.reserved,0) reserved,
+ CASE WHEN r.stock IS NOT NULL THEN greatest(0,r.stock-coalesce(a.reserved,0))+p.allocated END available,
+ CASE WHEN p.stage=5 THEN p.actual_delivery_date WHEN p.stage IN (4,6) THEN NULL
+ WHEN p.allocated>=p.quantity-p.shipped THEN (now() AT TIME ZONE 'Asia/Shanghai')::date
+ WHEN p.stage=3 OR (p.scrap>0 AND p.good<p.quantity) THEN NULL
  WHEN p.planned>=p.quantity THEN p.finish_date END suggestion
- FROM auth.sales_progress p
+ FROM auth.sales_lines p
+ LEFT JOIN auth.sales_reserved a ON a.product_id=p.product_id AND a.unit=p.unit
  CROSS JOIN LATERAL auth.sales_ready(p.product_id,p.product,p.product_model,p.unit,p.customer_id,
  (SELECT bom_id FROM orders WHERE order_id=p.line_id)) r
  WHERE (%(id)s='' OR p.sales_order_id=%(id)s)
 ), summary AS (
  SELECT sales_order_id AS order_id,min(stage) phase,sum(plan_count) plans,sum(work_count) works,
  max(changed) changed,CASE WHEN bool_and(stage=6 OR suggestion IS NOT NULL) THEN max(suggestion) END eta,
- CASE WHEN min(stage)=5 THEN max(signed_date) END signed_date,
+ CASE WHEN min(stage)=5 THEN max(actual_delivery_date) END signed_date,
  jsonb_agg(to_jsonb(lines) ORDER BY line_number) lines
  FROM lines GROUP BY sales_order_id
 )
 SELECT s.*,d.customer,d.customer_id,d.owner_name,d.status,d.due_date,d.quantity,d.unit,d.items_count,
- d.actual_delivery_date,d.grand_total,(d.status<>'已取消' AND b.overdue>0) payment_overdue,count(*) OVER() total
- FROM summary s JOIN sales_order_register d USING(order_id)
+ d.actual_delivery_date,d.updated_at,d.shipped,d.signed,d.grand_total,(d.status<>'已取消' AND b.overdue>0) payment_overdue,count(*) OVER() total
+ FROM summary s JOIN auth.sales_documents d USING(order_id)
  JOIN auth.sales_balances b USING(order_id)
  WHERE (%(q)s='' OR concat_ws(' ',d.order_id,d.customer) ILIKE '%%'||%(q)s||'%%')
  AND (%(team)s::text[] IS NULL OR d.customer_id IN (SELECT customer_id FROM customers WHERE owner_name=ANY(%(team)s::text[])))
  AND (%(owner)s='' OR d.owner_name ILIKE '%%'||%(owner)s||'%%')
  AND (%(phase)s=-1 OR s.phase=%(phase)s)
  AND d.due_date BETWEEN coalesce(nullif(%(start)s,'')::date,'-infinity') AND coalesce(nullif(%(end)s,'')::date,'infinity')
- ORDER BY s.changed DESC,d.order_id LIMIT 50 OFFSET %(offset)s"""
+ ORDER BY d.updated_at DESC,d.order_id LIMIT 50 OFFSET %(offset)s"""
 
 
 def tracking(c, params,team=None):
@@ -97,13 +105,20 @@ def tracking(c, params,team=None):
         risks = {'回款逾期'} if doc['payment_overdue'] else set()
         for line in doc['lines']:
             stage = line['stage']
-            line['stage_name'] = STAGES[stage]
+            line['status'] = line['stage_name'] = STAGES[stage]
             line.update(assess(line))
             flags = []
+            if stage in (4,5) and line['open_count']:flags.append('工单待结案')
             if stage<5 and line['due_date']<today().isoformat():
                 flags.append(['超期未排产','超期未完工','超期未完工','逾期未交付','逾期未签收'][stage])
             if stage<5 and line['eta'] and str(line['eta'])>line['due_date']: flags.append('预计延期')
-            if stage==3: flags.append('已完工未出库')
+            gap=min(line['scrap'],max(0,line['planned']-line['good']))
+            line['gap']=gap
+            if gap and stage<5:
+                coverage=min(gap,max(0,line['allocated']+line['shipped']-line['received']))
+                line['coverage']=coverage
+                flags.append(f"合格缺口 {gap} {line['unit']}，库存覆盖 {coverage}，"+('请核对补产' if coverage<gap else '按占用发货'))
+            if stage==3: flags.append('已完工未入库' if line['received']<line['good'] else '已完工未出库')
             if 0<line['signed']<line['quantity']: flags.append('部分签收')
             if 0<line['shipped']<line['quantity']: flags.append('部分出库')
             if stage==1 and not line['planned']: flags.append('计划待确认')
@@ -111,13 +126,17 @@ def tracking(c, params,team=None):
             risks.update(flags)
             if args['id']:
                 key=(line['line_id'],)
-                line['plans']=c.execute("SELECT plan_number,plan_id,status FROM production_plans WHERE order_id=%s ORDER BY created_at",key).fetchall()
+                line['plans']=c.execute("SELECT plan_number,plan_id,CASE WHEN status='已确认' AND ex.open_count=0 AND ex.good_quantity>=p.quantity THEN '可关闭' ELSE status END status FROM production_plans p JOIN plan_execution ex USING(plan_id) WHERE order_id=%s ORDER BY created_at",key).fetchall()
                 line['works']=c.execute("SELECT work_order_number,work_order_id,status FROM production_work_orders WHERE order_id=%s ORDER BY created_at",key).fetchall()
-                line['shipments']=c.execute("""SELECT document_number,document_id,d.status,x.tracking_number,x.signed_date
+                line['shipments']=c.execute("""SELECT document_number,document_id,d.status,x.tracking_number,x.signed_date,
+                  (SELECT string_agg(b.batch_code||' × '||trim_scale(-l.quantity)::text,'、')
+                   FROM inventory_ledger l JOIN inventory_batches b USING(batch_id)
+                   WHERE l.document_id=d.document_id AND l.reverses_id IS NULL) batches
                   FROM inventory_documents d LEFT JOIN delivery_shipments x USING(document_id)
                   WHERE order_id=%s AND kind='销售出库' ORDER BY d.created_at""",key).fetchall()
                 line['history']=history(c,'line',line['line_id'])
         doc['risks']=sorted(risks)
+        doc['causes']=sorted({cause for line in doc['lines'] for cause in line['causes']})
     return dict(items=rows,page=page,total=rows[0]['total'] if rows else 0)
 
 
@@ -174,14 +193,24 @@ def review(c,q):
         facts.append([i['line_number'],p['price'],i['unit_price'],i['discount_percent'],p['floor'],rules['discount_limit']])
     saved=c.execute('SELECT * FROM auth.sales_actions WHERE quotation_id=%s',(q['quotation_id'],)).fetchone()
     facts=to_jsonable_python(facts)
-    return dict(risks=risks,missing=missing,blocked=bool(missing and rules['require_bom']),snapshot=facts,
+    balance=credit(c,q['customer_id'])
+    gross=sum(i['net_amount']+i['tax_amount'] for i in items)+(q['shipping_fee'] or 0)
+    code=None
+    if balance and not q['converted_at']:
+        if balance['overdue']>0:code='CREDIT_OVERDUE'
+        elif balance['remaining'] is not None and gross>balance['remaining']:code='CREDIT_LIMIT'
+    bom_blocked=bool(missing and rules['require_bom'])
+    unlinked=[i['line_number'] for i in items if not i['product_id'] and (rules['require_bom'] or rules['discount_limit'] is not None)]
+    return dict(risks=risks,missing=missing,blocked=bool(code or bom_blocked or unlinked),snapshot=facts,
+                bom_blocked=bom_blocked,unlinked=unlinked,credit_code=code,
                 pending=bool(risks and not(saved and saved['approved'] and saved['snapshot']==facts)))
 
 
 def guard_quote(c,q,convert=False):
     check=review(c,q)
     if check['pending']: raise ValueError('特价或超折扣报价须先经销售主管或管理员审批')
-    if convert and check['blocked']: raise ValueError('存在缺少可用 BOM 的自产产品，暂不能转单')
+    if check['unlinked']:raise ValueError('请先关联产品档案，再进行审批、发送或转单')
+    if convert and check['bom_blocked']: raise ValueError('存在缺少可用 BOM 的自产产品，暂不能转单')
 
 
 def check_prices(c,qid,reason,actor):
@@ -192,6 +221,12 @@ def check_prices(c,qid,reason,actor):
     if changes or check['risks']:
         event(c,'quote',qid,'价格复核',actor,changes=changes,risks=check['risks'],reason=reason)
     c.execute('DELETE FROM auth.sales_actions WHERE quotation_id=%s',(qid,))
+
+
+def rejection(message):
+    if '信用额度' in message:return dict(error=message,code='CREDIT_LIMIT')
+    if '逾期应收' in message:return dict(error=message,code='CREDIT_OVERDUE')
+    return dict(error=message)
 
 
 def record_credit_block(connection,actor,ref,reason):
@@ -381,8 +416,16 @@ def dispatch(c,op,d,user,customer_form):
         for key in ('tax','discount_limit'):
             if config[key] is not None: config[key]=float(config[key])
         if user['role']=='admin':
+            config['setup']=c.execute("""SELECT
+              EXISTS(SELECT FROM products) products,EXISTS(SELECT FROM product_boms WHERE status='已启用') bom,
+              EXISTS(SELECT FROM technical_documents WHERE kind='工艺路线' AND status='已发布') routes,
+              EXISTS(SELECT FROM auth.sales_prices WHERE price IS NOT NULL) prices,
+              EXISTS(SELECT FROM inventory_balances WHERE quantity>0) stock,
+              EXISTS(SELECT FROM auth.platform_settings WHERE dsh_web_url IS NOT NULL) dsh""").fetchone()
             config['members']=c.execute("""SELECT u.user_id,u.username,m.job,m.team FROM auth.users u
               LEFT JOIN auth.sales_members m USING(user_id) WHERE u.role='operator' AND u.is_active ORDER BY username""").fetchall()
+        config['has_sales_member']=bool(c.execute("""SELECT 1 FROM auth.sales_members JOIN auth.users USING(user_id)
+          WHERE job IN ('sales','manager') AND is_active AND role='operator' LIMIT 1""").fetchone())
         config['owners']=team if team is not None else [x['username'] for x in c.execute('SELECT username FROM auth.users WHERE is_active ORDER BY username')]
         return config
     if op=='prices':
@@ -392,8 +435,10 @@ def dispatch(c,op,d,user,customer_form):
     if op=='product':
         pid=UUID(d['product_id'])
         cid=UUID(d['customer_id']) if d.get('customer_id') else None
-        row=c.execute("""SELECT r.* FROM products p CROSS JOIN LATERAL
-          auth.sales_ready(p.product_id,p.product_name,p.product_model,p.unit,%s) r WHERE product_id=%s""",(cid,pid)).fetchone()
+        row=c.execute("""SELECT r.*,coalesce(a.reserved,0) reserved,
+          CASE WHEN r.stock IS NOT NULL THEN greatest(0,r.stock-coalesce(a.reserved,0)) END available
+          FROM products p LEFT JOIN auth.sales_reserved a ON a.product_id=p.product_id AND a.unit=p.unit
+          CROSS JOIN LATERAL auth.sales_ready(p.product_id,p.product_name,p.product_model,p.unit,%s) r WHERE p.product_id=%s""",(cid,pid)).fetchone()
         if not row: raise ValueError('产品不存在')
         row.update(price_info(c,pid,cid,d.get('currency','CNY')))
         if user['role']!='admin':row.pop('floor')
@@ -448,7 +493,9 @@ def dispatch(c,op,d,user,customer_form):
                 raise ValueError('发送记录不存在')
             if d.get('copied') is not True:
                 logging.getLogger(__name__).warning('sales.quote.clipboard_failed')
-            event(c,'quote',ref,'链接已复制' if d.get('copied') is True else '复制失败，请手动复制或重试',actor,share=sid)
+            action='链接已复制' if d.get('copied') is True else '复制失败，请手动复制或重试'
+            if not c.execute("SELECT 1 FROM auth.sales_events WHERE entity='quote' AND ref=%s AND action=%s AND detail->>'share'=%s",(ref,action,str(sid))).fetchone():
+                event(c,'quote',ref,action,actor,share=sid)
             return {}
         if q['status']!='已报价' or q['valid_until']<today():raise ValueError('仅可发送有效期内已报价的版本')
         guard_quote(c,q)
@@ -494,8 +541,8 @@ def dispatch(c,op,d,user,customer_form):
         access(user)
         old=c.execute('SELECT * FROM auth.sales_config FOR UPDATE').fetchone()
         new=c.execute("""UPDATE auth.sales_config SET validity_days=%s,lead_days=%s,tax=%s,discount_limit=%s,
-            require_bom=%s,auto_plan=%s,industries=%s,sources=%s RETURNING *""",
-            (d['validity_days'],d.get('lead_days') or None,d.get('tax'),d.get('discount_limit'),d['require_bom'],d['auto_plan'],d['industries'],d['sources'])).fetchone()
+            require_bom=%s,auto_plan=%s,industries=%s,sources=%s,require_trace=%s RETURNING *""",
+            (d['validity_days'],d.get('lead_days') or None,d.get('tax'),d.get('discount_limit'),d['require_bom'],d['auto_plan'],d['industries'],d['sources'],d.get('require_trace',old['require_trace']))).fetchone()
         event(c,'settings','sales','销售规则',actor,before=old,after=new)
         return {}
     if op=='price':

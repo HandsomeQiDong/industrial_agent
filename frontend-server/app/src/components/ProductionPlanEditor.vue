@@ -11,7 +11,7 @@ const props=defineProps({plan:Object,orderId:{type:String,default:''}}),emit=def
 const numbering=useNumberReservation('production-plans',Boolean(props.plan),()=>emit('close'))
 const axios=numbering.client(baseAxios)
 const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date())
-function id(){const b=crypto.getRandomValues(new Uint8Array(16));b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;return [...b].map((x,i)=>([4,6,8,10].includes(i)?'-':'')+x.toString(16).padStart(2,'0')).join('')}
+import {executionId as id} from '../utils/executionId.js'
 const defaults={order_id:props.orderId,bom_id:null,owner_id:'',quantity:1,start_date:today,finish_date:today,priority:'普通',delay_reason:'',remark:''}
 const form=ref(Object.fromEntries(Object.keys(defaults).map(k=>[k,props.plan?.[k]??defaults[k]]))),requestId=ref(id()),busy=ref(false),error=ref(''),search=ref(''),orders=ref([]),searching=ref(false)
 const {data,loading,error:optionError,load}=useResource(async(order,signal)=>{

@@ -1,4 +1,5 @@
 <script setup>
+import {vFieldFeedback} from '../utils/fieldFeedback.js'
 import {currentUser} from '../stores/auth.js'
 import AutoNumberField from './AutoNumberField.vue'
 import { ref,computed } from 'vue'
@@ -40,9 +41,10 @@ async function save() {
 <template>
   <el-dialog v-if="numbering.ready.value" class="crm-editor-dialog" :model-value="true" :title="customer ? '编辑客户' : '新增客户'" width="min(800px, 95vw)" top="6vh"
     :before-close="guard.requestClose" @opened="focusRequestedField">
-    <form class="customer-editor" @submit.prevent="save">
+    <form v-field-feedback class="customer-editor" @submit.prevent="save">
       <EditorDraftNotice :guard="guard" />
       <p class="crm-form-intro">填写客户资料，带 <span class="required-mark" aria-hidden="true">*</span> 为必填项。</p>
+      <p v-if="settings?.has_sales_member===false" class="crm-form-intro">尚未分配销售岗位，请管理员在订单跟踪的销售规则中分配团队。</p>
       <div class="customer-form-scroll">
         <fieldset v-for="group in customerGroups" :key="group.title" :disabled="busy">
           <legend>{{ group.title }}</legend>
@@ -61,6 +63,8 @@ async function save() {
               :required="field.required" :maxlength="field.max" :min="field.type === 'number' ? 0 : undefined"
               :max="field.type === 'number' ? 2147483647 : undefined" :step="field.type === 'number' ? 1 : undefined"
               :inputmode="field.type === 'money' ? 'decimal' : undefined" />
+            <el-button v-if="field.key==='shipping_address'&&form.billing_address" text type="primary" @click.prevent="form.shipping_address=form.billing_address">同账单地址</el-button>
+            <el-button v-if="field.key==='billing_address'&&form.shipping_address" text type="primary" @click.prevent="form.billing_address=form.shipping_address">同收货地址</el-button>
           </label>
           </template>
         </fieldset>

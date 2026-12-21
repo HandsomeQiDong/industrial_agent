@@ -14,6 +14,11 @@ def test_quote_link_and_tracking(client,customer):
         return res.json()
     first=send()
     share=send()
+    for copied in (False,False,True):
+        assert client.post(API,json=dict(op='delivery',id=q,share=share['share'],copied=copied)).status_code==200
+    controls=client.get(API,params=dict(op='quote',id=q)).json()
+    actions=[r['action'] for r in controls['events']]
+    assert actions.count('生成确认链接')==2 and actions.count('链接已复制')==1 and actions.count('复制失败，请手动复制或重试')==1
     assert client.get(API,params=dict(op='pdf',id=share['share'])).content.startswith(b'%PDF-')
     assert client.post(API+'/receipt',json={'token':first['token']}).status_code==409
     cookie=client.cookies.get('delivery_session')
@@ -33,6 +38,9 @@ def test_quote_link_and_tracking(client,customer):
     assert result.status_code==200,result.text
     oid=result.json()['order_id']
     assert action(client,q,'convert').json()['order_id']==oid
+    quote=client.get('/api/quotations',params={'selected':q}).json()['selected']
+    assert quote['converted_order_id']==oid
+    assert client.get('/api/sales-orders',params={'selected':oid}).json()['selected']['source_quotation_id']==q
     assert client.post(API+'/receipt',json={'token':share['token'],'reply':'已拒绝'}).status_code==409
     result=client.get(API,params=dict(op='tracking',id=oid))
     assert result.status_code==200,result.text
@@ -66,12 +74,38 @@ def test_receipt_expiry_and_manual_correction(client,customer,monkeypatch):
 def test_credit_enforced(client,customer):
     from test_business_integrity import service
     with service.get_connection() as c:
-        c.execute('UPDATE customers SET credit_limit=1 WHERE customer_id=%s',(customer['customer_id'],))
-    q=create_quote(client,customer)
+        c.execute('UPDATE customers SET credit_limit=100 WHERE customer_id=%s',(customer['customer_id'],))
+    q=create_quote(client,customer,items=[dict(product='球阀',quantity=2,unit_price='120',discount_percent='15',tax_percent='13')])
+    control=client.get(API,params=dict(op='quote',id=q)).json()
+    assert control['blocked'] and control['credit_code']=='CREDIT_LIMIT'
     for state in ['publish','accept']: assert action(client,q,state).status_code==200
     result=action(client,q,'convert')
-    assert result.status_code==409 and '信用额度' in result.text
+    assert result.status_code==409 and '信用额度' in result.text and result.json()['code']=='CREDIT_LIMIT'
     assert not read('SELECT 1 FROM sales_order_headers WHERE source_quotation_id=%s',(q,))
+
+
+def test_stock_hold_concurrent_and_release(client,customer,service,product,stock):
+    from concurrent.futures import ThreadPoolExecutor
+    from test_inventory import create
+    pid=product['product_id']
+    item=create(client,'items',dict(product_id=pid,item_name=product['product_name'],model=product['product_model'],
+        category='成品',unit=product['unit'],batch_tracked=True,sourcing='自制'))
+    target=dict(rack=stock['rack'],item=item,batch=create(client,'batches',dict(item_id=item['item_id'])))
+    post(client,document(client,target,'期初入库','6'))
+    def reserve(_):
+        return service.insert_table_row('orders',order_form(customer,product_id=pid,product=product['product_name'],
+            product_model=product['product_model'],unit=product['unit'],quantity=4))
+    with ThreadPoolExecutor(max_workers=2) as pool:list(pool.map(reserve,range(2)))
+    def holds():return read('SELECT * FROM auth.sales_holds WHERE product_id=%s ORDER BY quantity',(pid,))
+    small,big=holds()
+    assert [small['quantity'],big['quantity']]==[2,4]
+    with service.get_connection() as c:
+        c.execute("UPDATE orders SET status='已取消' WHERE order_id=%s",(big['line_id'],))
+    assert len(holds())==1 and holds()[0]['quantity']==2
+    post(client,document(client,target,'销售出库','2',order_id=small['line_id']))
+    assert [r['quantity'] for r in holds()]==[2]  # 2 still to ship, released stock now available
+    post(client,document(client,target,'销售出库','2',order_id=small['line_id']))
+    assert not holds()
 
 
 def test_customer_and_settings(client,customer):
@@ -94,8 +128,27 @@ def test_shipping_and_history(client,production,stock):
         result=client.get(API,params=dict(op='tracking',id=oid))
         assert result.status_code==200,result.text
         return result.json()['items'][0]
-    assert progress()['stage']=='已完工'
-    post(client,document(client,target,'生产入库','6',work_order_id=target['work']))
+    from test_production_execution import action as work_action
+    assert progress()['stage']=='生产中'
+    assert work_action(client,target['work'],'finish').status_code==200
+    assert '已完工未入库' in progress()['risks']
+    params=dict(kind='生产入库',work_order_id=target['work'])
+    def suggest():return client.get('/api/inventory/requirements',params=params).json()
+    info=suggest()
+    assert info['item']['item_id']==target['item']['item_id'] and int(info['remaining'])==6
+    receipt=document(client,target,'生产入库','6',work_order_id=target['work'])
+    assert suggest()['draft']['document_id']==receipt['document_id']
+    from test_business_integrity import service
+    from test_inventory import act
+    with service.get_connection() as c:c.execute('UPDATE auth.sales_config SET require_trace=true')
+    try:
+        refusal=act(client,receipt)
+        assert refusal.status_code==409 and '投入' in refusal.text
+    finally:
+        with service.get_connection() as c:c.execute('UPDATE auth.sales_config SET require_trace=false')
+    post(client,receipt)
+    params=dict(kind='销售出库',order_id=oid)
+    assert float(suggest()['remaining'])==6
     outbound=document(client,target,'销售出库','6',order_id=oid)
     post(client,outbound)
     assert progress()['stage']=='已出库'
@@ -105,8 +158,20 @@ def test_shipping_and_history(client,production,stock):
     update={**body,'version':response.json()['version'],'status':'已签收','signed_date':TODAY.isoformat(),'signed_quantity':'6','receiver':'收货员'}
     result=client.put('/api/fulfillment/shipments',json=update)
     assert result.status_code==200,result.text
+    repeated=client.put('/api/fulfillment/shipments',json=update)
+    assert repeated.status_code==200 and repeated.json()['version']==result.json()['version']
     doc=progress()
-    assert doc['stage']=='已签收'
+    assert doc['lines'][0]['plans'][0]['status']=='可关闭'
+    assert doc['lines'][0]['shipments'][0]['batches']
+    assert doc['stage']==doc['status']=='已签收'
+    assert doc['actual_delivery_date']==str(TODAY) and doc['updated_at']
+    header=client.get('/api/sales-orders',params={'selected':oid}).json()['selected']
+    assert header['status']==header['items'][0]['status']==doc['stage']
+    assert header['actual_delivery_date']==str(TODAY)
+    assert header['updated_at']==doc['updated_at']
+    export=client.get('/api/sales-orders',params=dict(export=1,keyword=oid))
+    assert export.status_code==200 and '已签收' in export.text and str(TODAY) in export.text
+    assert client.get('/api/orders',params={'selected':oid}).json()['selected']['status']=='已签收'
     assert [h['detail']['after'] for h in reversed(doc['lines'][0]['history']) if h['action']=='履约阶段']==list(range(6))
 
 
@@ -170,6 +235,54 @@ def test_prices_approval_finance(admin,customer,product):
         assert ('回款逾期' in risks)==(kind=='收款计划')
     assert data['balance']['overdue'] in ('0','0.00')
     assert data['balance']['outstanding']=='153.40'
+
+
+def test_initialized_terms_and_discount_control(admin,customer,product):
+    from test_sales_order_documents import form
+    client,_=admin
+    config=client.get(API,params=dict(op='settings')).json()
+    assert 'members' in config and 'setup' in config
+    try:
+        policy=dict(config,op='config',lead_days=7,discount_limit=10,tax=13,industries=['铸造'],sources=['官网'])
+        assert client.post(API,json=policy).status_code==200
+        assert client.post(API,json=dict(op='price',id=product['product_id'],currency='CNY',price='120',floor='80')).status_code==200
+        item=linked_item(product,unit_price='120',discount_percent='15')
+        q=create_quote(client,customer,items=[item],payment_terms='月结30天',delivery_address='成品仓')
+        assert action(client,q,'publish').status_code==200
+        key=dict(id=q,version=quote_version(q))
+        assert client.get(API,params=dict(op='quote',id=q)).json()['pending']
+        assert action(client,q,'accept').status_code==409
+        assert client.post(API,json=dict(op='send',recipient='测试',**key)).status_code==409
+        manual=form(customer)
+        manual['items']=[dict(item,due_date=str(TODAY+timedelta(days=7)))]
+        line=manual['items'][0]
+        line['line_unit_price']=line.pop('unit_price')
+        assert client.post('/api/sales-orders',json=manual).status_code==409
+        line.update(discount_percent=0,tax_percent=None)
+        assert client.post('/api/sales-orders',json=manual).status_code==409
+        line.update(tax_percent=13,line_unit_price=None)
+        assert client.post('/api/sales-orders',json=manual).status_code==409
+        assert client.post('/api/orders',json=order_form(customer)).status_code==409
+        assert client.post(API,json=dict(op='approve',reason='授权优惠',**key)).status_code==200
+        assert client.post(API,json=dict(op='send',recipient='测试',**key)).status_code==200
+        assert action(client,q,'accept').status_code==200
+        oid=action(client,q,'convert').json()['order_id']
+        order=client.get('/api/sales-orders',params={'selected':oid}).json()['selected']
+        assert order['grand_total']=='230.52' and order['payment_terms']=='月结30天' and order['delivery_address']=='成品仓'
+    finally:
+        assert client.post(API,json=dict(config,op='config')).status_code==200
+
+
+def test_customer_separates_sales_and_print_documents(client,customer):
+    from test_quote_documents import data,ok
+    cid=customer['customer_id']
+    q=create_quote(client,customer)
+    no=ok(client.post('/api/quotes/reserve'))['quote_no']
+    doc=ok(client.post('/api/quotes',json=dict(data(),customer_id=cid,quote_no=no)))
+    assert [r['id'] for r in ok(client.get('/api/quotes',params=dict(customer_id=cid)))['items']]==[doc['id']]
+    assert ok(client.get('/api/quotes',params=dict(customer_id=str(uuid4()))))['total']==0
+    assert [r['quotation_id'] for r in ok(client.get('/api/quotations',params=dict(customer=cid)))['items']]==[q]
+    assert ok(client.get('/api/customers',params=dict(selected=cid)))['selected']['quotation_count']==1
 
 
 def test_customer_csv(client):

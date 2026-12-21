@@ -20,10 +20,7 @@ const defaults = {product_id:null,product_code:'',product_name:'',product_model:
 const form = ref(Object.fromEntries(Object.keys(defaults).map(key=>[key,props.bom?.[key] ?? defaults[key]])))
 const components = ref(JSON.parse(JSON.stringify(props.bom?.components || [])))
 const busy = ref(false), error = ref('')
-function id() {
-  const bytes = crypto.getRandomValues(new Uint8Array(16)); bytes[6]=(bytes[6]&15)|64; bytes[8]=(bytes[8]&63)|128
-  return [...bytes].map((n,i)=>([4,6,8,10].includes(i)?'-':'')+n.toString(16).padStart(2,'0')).join('')
-}
+import {executionId as id} from '../utils/executionId.js'
 function newLine(parent=null) {return {line_id:id(),item_id:null,parent_line_id:parent,material_code:'',material_name:'',model:'',kind:'外购件',quantity:'1',unit:'件',loss_percent:'0',fixed_loss:'0',remark:''}}
 const guard = useEditProtection({numbering,key:'bom:'+(props.bom?.bom_id || 'new'),version:props.bom?.version || '',
   state:()=>({form:form.value,components:components.value}),

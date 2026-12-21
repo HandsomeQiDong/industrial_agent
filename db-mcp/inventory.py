@@ -173,9 +173,40 @@ def register_inventory_routes(mcp,get_connection,register_response,register_filt
                 incoming=conn.execute('''SELECT COALESCE(sum(GREATEST(0,(l->>'quantity')::numeric-(SELECT COALESCE(sum(g.quantity),0) FROM inventory_ledger g JOIN inventory_documents d USING(document_id) WHERE d.purchase_id=p.purchase_id AND g.item_id=%s AND d.status='已过账' AND g.reverses_id IS NULL))),0) AS n FROM purchase_orders p CROSS JOIN LATERAL jsonb_array_elements(p.lines) l WHERE p.status='已确认' AND (l->>'item_id')::uuid=%s''',(identifier,identifier)).fetchone()['n']
                 result.append({'item':item,'required':required,'net_issued':issued,'suggested':suggested,'on_hand':available,'shortage':max(Decimal(0),suggested-available),'in_transit':incoming,'net_shortage':max(Decimal(0),suggested-available-incoming)})
             return {'items':result,'unlinked':unlinked,'basis':'工单BOM顶层子件；理论数量扣除本工单已领未退数量，不自动扣库存'}
+    def finished_goods(params):
+        inbound=params['kind']=='生产入库'
+        source=UUID(params['work_order_id']) if inbound else params['order_id']
+        with get_connection() as conn:
+            conn.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
+            match='work_order_id=%s' if inbound else 'order_id=%s'
+            draft=conn.execute(f"""SELECT *,version::text AS version FROM inventory_documents
+                WHERE kind=%s AND {match} AND status='草稿' ORDER BY created_at LIMIT 1""",(params['kind'],source)).fetchone()
+            if draft:return dict(draft=draft)
+            if inbound:
+                row=conn.execute("""SELECT o.product_id,w.product,w.unit,o.customer,o.order_id,
+                    t.good_quantity-coalesce((SELECT sum(l.quantity) FROM inventory_documents d
+                    JOIN inventory_ledger l USING(document_id) JOIN inventory_items i ON i.item_id=l.item_id
+                    WHERE d.work_order_id=w.work_order_id AND d.kind='生产入库' AND d.status='已过账'
+                    AND l.reverses_id IS NULL AND i.category='成品'),0) remaining
+                    FROM production_work_orders w JOIN work_order_totals t USING(work_order_id)
+                    JOIN orders o ON o.order_id=w.order_id WHERE w.work_order_id=%s AND w.status<>'已取消'""",(source,)).fetchone()
+            else:
+                row=conn.execute("""SELECT product_id,product,unit,customer,line_id AS order_id,quantity-shipped remaining
+                    FROM auth.sales_lines WHERE line_id=%s AND stage<5""",(source,)).fetchone()
+            if not row or row['remaining']<=0:raise ValueError('来源无剩余可办理数量，请核对已过账单据')
+            item=conn.execute("""SELECT * FROM inventory_items WHERE product_id=%s AND unit=%s
+               AND category='成品' AND is_active""",(row['product_id'],row['unit'])).fetchone()
+            return dict(**row,item=item)
+
     @mcp.custom_route('/api/inventory/requirements',methods=['GET'])
     async def material_requirements(request):
-        try:return JSONResponse(to_jsonable_python(await run_in_threadpool(requirements,request.query_params.get('work_order_id',''))))
+        try:
+            params=request.query_params
+            if params.get('kind') in ('生产入库','销售出库'):
+                result=await run_in_threadpool(finished_goods,params)
+            else:result=await run_in_threadpool(requirements,params.get('work_order_id',''))
+            return JSONResponse(to_jsonable_python(result))
+        except KeyError:return error(ValueError('请选择来源订单或工单'))
         except (psycopg.Error,ValueError) as exc:return error(exc)
 
     for resource in SOURCES:

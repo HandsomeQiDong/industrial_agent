@@ -52,6 +52,11 @@ COLUMNS="""p.plan_id,p.plan_number,p.order_id,p.bom_id,p.owner_id,p.owner_name,p
  (p.status='已确认' AND p.finish_date<(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date) AS overdue"""
 COLUMNS+=','+RESERVED+' AS reserved_quantity'
 COLUMNS+=',ex.good_quantity,ex.scrap_quantity,ex.minutes,ex.pending_quantity,ex.work_order_count,ex.open_count,ex.completion_percent,ex.execution_status'
+COLUMNS+=""", (p.status='已确认' AND ex.open_count=0 AND ex.good_quantity>=p.quantity) AS close_ready,
+ least(ex.scrap_quantity,greatest(p.quantity-ex.good_quantity,0)) AS gap,
+ (SELECT string_agg(w.work_order_number,'、' ORDER BY w.created_at) FROM production_work_orders w
+ JOIN work_order_totals t USING(work_order_id) WHERE w.plan_id=p.plan_id AND t.scrap_quantity>0) AS originals,
+ (SELECT allocated FROM auth.sales_lines WHERE line_id=p.order_id) AS allocated"""
 SOURCE='public.production_plans p JOIN public.orders o ON o.order_id=p.order_id LEFT JOIN public.product_boms b ON b.bom_id=p.bom_id JOIN public.plan_execution ex ON ex.plan_id=p.plan_id'
 
 def register_plan_routes(mcp,get_connection,register_response):

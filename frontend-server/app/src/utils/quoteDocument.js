@@ -25,12 +25,6 @@ const round = (n,d) => (n+d/2n)/d
 const money = cents => (cents/100n)+'.'+String(cents%100n).padStart(2,'0')
 const missing = v => v==null || v===''
 
-// Historical lines already contain their rounded amounts. Never reprice them.
-export function storedGross(line) {
-  if (missing(line.net_amount)||missing(line.tax_amount)) return null
-  return money(scaled(line.net_amount,2,'未税金额',limit)+scaled(line.tax_amount,2,'税额',limit))
-}
-
 function words(cents) {
   const digits='零壹贰叁肆伍陆柒捌玖'
   const yuan=cents/100n

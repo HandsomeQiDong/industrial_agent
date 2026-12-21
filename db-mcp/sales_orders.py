@@ -3,13 +3,15 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated,Literal
 from uuid import UUID
+import csv
+import io
 import json
 import psycopg
 from psycopg import sql
 from pydantic import BaseModel,ConfigDict,Field,StrictBool,ValidationError,model_validator
 from pydantic_core import to_jsonable_python
 from starlette.concurrency import run_in_threadpool
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 from user_management import audit_context
 
 # Match the measurement groups in migration 018's immutable unit catalog.
@@ -29,8 +31,8 @@ class Line(BaseModel):
     unit:str=Field(min_length=1,max_length=20)
     line_unit_price:Decimal|None=Field(default=None,ge=0,max_digits=16,decimal_places=4)
     discount_percent:Decimal=Field(default=Decimal(0),ge=0,le=100,max_digits=5,decimal_places=2)
-    tax_percent:Decimal|None=Field(default=Decimal(0),ge=0,le=100,max_digits=5,decimal_places=2)
-    status:Literal['待生产','生产中','待发运','已交付','已取消']='待生产'
+    tax_percent:Decimal|None=Field(default=None,ge=0,le=100,max_digits=5,decimal_places=2)
+    status:Literal['待生产','生产中','待发运','已交付','已取消','未排产','已排产','已完工','已出库','已签收']='待生产'
     due_date:date
     estimated_delivery_date:date|None=None
     actual_delivery_date:date|None=None
@@ -39,10 +41,11 @@ class Line(BaseModel):
     @model_validator(mode='after')
     def dates(self):
         validate_order_quantity(self.quantity,self.unit)
-        if (self.status=='已交付')!=(self.actual_delivery_date is not None):raise ValueError('已交付明细须填写实际交付日期，其他状态须清空实际日期')
+        if (self.status in ('已交付','已签收'))!=(self.actual_delivery_date is not None):raise ValueError('已交付明细须填写实际交付日期，其他状态须清空实际日期')
         return self
 
 class Document(BaseModel):
+    price_reason:str=Field(default="",max_length=500)
     commitment_reason:str=Field(default="",max_length=500)
     model_config=ConfigDict(extra='forbid',str_strip_whitespace=True)
     order_id:str|None=Field(default=None,max_length=50)
@@ -70,22 +73,46 @@ class Key(BaseModel):
     version:str=Field(pattern=r'^\d+$')
 class Star(Key):is_key_order:StrictBool
 
-ITEMS="""(SELECT jsonb_agg(to_jsonb(o)||jsonb_build_object('line_id',o.order_id,'version',o.xmin::text,
+ITEMS="""(SELECT jsonb_agg(to_jsonb(o)||jsonb_build_object('line_id',o.order_id,'registered_status',o.status,'registered_date',o.actual_delivery_date,
+ 'status',f.fulfillment_status,'actual_delivery_date',f.actual_delivery_date,'updated_at',f.changed,
+ 'shipped',f.shipped,'signed',f.signed,'allocated',f.allocated,'version',o.xmin::text,
  'source_technical_snapshot',(SELECT jsonb_build_object('dn',i.dn,'pressure',i.pressure,'material',i.material,'connection',i.connection,'actuator',i.actuator,'technical_requirements',i.technical_requirements) FROM public.quotation_items i WHERE i.item_id=o.source_quotation_item_id),
  'plan_count',(SELECT count(*) FROM production_plans p WHERE p.order_id=o.order_id),
  'planned_quantity',(SELECT COALESCE(sum(p.quantity),0) FROM production_plans p WHERE p.order_id=o.order_id AND p.status IN ('已确认','已关闭')),
  'work_order_count',(SELECT count(*) FROM production_work_orders w WHERE w.order_id=o.order_id),
  'report_count',(SELECT count(*) FROM production_reports r JOIN production_work_orders w USING(work_order_id) WHERE w.order_id=o.order_id),
  'good_quantity',(SELECT COALESCE(sum(t.good_quantity),0) FROM production_work_orders w JOIN work_order_totals t USING(work_order_id) WHERE w.order_id=o.order_id))
- ORDER BY o.line_number) FROM public.orders o WHERE o.sales_order_id=d.order_id) AS items"""
+ ORDER BY o.line_number) FROM public.orders o JOIN auth.sales_lines f ON f.line_id=o.order_id WHERE o.sales_order_id=d.order_id) AS items"""
 
-def register_document_routes(mcp,get_connection,register_response,register_filters):
+def register_document_routes(mcp,get_connection,register_response,register_filters,csv_cell):
+    search="d.order_id,d.customer,d.product,d.product_model,(SELECT string_agg(concat_ws(' ',o.product,o.product_model,o.order_id),' ') FROM public.orders o WHERE o.sales_order_id=d.order_id)"
+    equals={'category':'d.status','customer':'d.customer_id::text'}
+
+    def export(params,team):
+        conditions,args=register_filters(params,search,equals)
+        if team is not None:
+            conditions.append('d.customer_id IN (SELECT customer_id FROM customers WHERE owner_name=ANY(%s::text[]))')
+            args.append(team)
+        where=' WHERE '+' AND '.join(conditions) if conditions else ''
+        out=io.StringIO()
+        writer=csv.writer(out)
+        writer.writerow(['订单编号','客户','履约阶段','已出库','已签收','承诺交付','实际交付','最近更新','含税总额','来源报价'])
+        with get_connection() as conn:
+            for row in conn.execute("""SELECT d.order_id,d.customer,d.status,d.shipped,d.signed,d.due_date,
+                    d.actual_delivery_date,d.updated_at,d.grand_total,q.quotation_number
+                    FROM auth.sales_documents d LEFT JOIN quotations q ON q.quotation_id=d.source_quotation_id"""
+                    +where+' ORDER BY d.order_date DESC,d.order_id',args):
+                writer.writerow([csv_cell(v) for v in row.values()])
+        return out.getvalue().encode('utf-8-sig')
+
     @mcp.custom_route('/api/sales-orders',methods=['GET'])
     async def listing(request):
-        return await register_response(request,query='d.*',detail_query='d.*,'+ITEMS,source='public.sales_order_register d',key='d.order_id',
+        if request.query_params.get('export')=='1':
+            content=await run_in_threadpool(export,request.query_params,request.state.user.get('sales_owners'))
+            return Response(content,media_type='text/csv',headers={'Content-Disposition':'attachment; filename="sales-orders.csv"','Cache-Control':'no-store'})
+        return await register_response(request,query='d.*',detail_query='d.*,'+ITEMS,source='auth.sales_documents d',key='d.order_id',
             selected_value='public.resolve_sales_order(%s)',sort='d.order_date DESC,d.order_id',
-            search="d.order_id,d.customer,d.product,d.product_model,(SELECT string_agg(concat_ws(' ',o.product,o.product_model,o.order_id),' ') FROM public.orders o WHERE o.sales_order_id=d.order_id)",
-            equals={'category':'d.status','customer':'d.customer_id::text'},choices={'categories':'d.status'})
+            search=search,equals=equals,choices={'categories':'d.status'})
 
     def mutate(method,body,user):
         with get_connection() as conn:
@@ -111,6 +138,9 @@ def register_document_routes(mcp,get_connection,register_response,register_filte
             identifiers={line.line_id for line in body.items if line.line_id}
             if not identifiers<=previous.keys():raise ValueError('订单明细不存在或不属于当前单据')
             mode=header['pricing_mode'] if header else 'standard'
+            from sales_flow import event, price_info
+            rules=conn.execute("SELECT discount_limit,require_bom FROM auth.sales_config").fetchone()
+            changes=[]
             identifier=body.order_id
             # New and changed lines first; delete removed lines after so the document remains nonempty.
             for line in body.items:
@@ -118,11 +148,27 @@ def register_document_routes(mcp,get_connection,register_response,register_filte
                 values.update(customer_id=body.customer_id,owner_name=body.owner_name,order_date=body.order_date)
                 if mode=='standard':values.update(line_unit_price=line.line_unit_price,discount_percent=line.discount_percent,tax_percent=line.tax_percent)
                 else:values['unit_price']=line.line_unit_price
+                prior=previous.get(line.line_id)
+                if line.status in ('未排产','已排产','已完工','已出库','已签收'):
+                    if not prior:raise ValueError('履约阶段由来源单据更新')
+                    values.update(status=prior['status'],actual_delivery_date=prior['actual_delivery_date'])
+                if mode=='standard' and not (header and header['source_quotation_id']):
+                    if line.line_unit_price is None or line.tax_percent is None:raise ValueError('请填写未税原价与税率，免税请明确填 0')
+                    if not prior or any(prior[k]!=values[k] for k in ('customer_id','product_id','line_unit_price','discount_percent','tax_percent')):
+                        limit=rules['discount_limit']
+                        if not line.product_id and (rules['require_bom'] or limit is not None):raise ValueError('请选择产品档案')
+                        price=price_info(conn,line.product_id,body.customer_id,'CNY')
+                        net=line.line_unit_price*(100-line.discount_percent)
+                        if ((limit is not None and line.discount_percent>limit) or
+                            (price['floor'] is not None and net<100*price['floor'])):
+                            raise ValueError('低于底价或折扣超限，请从产品报价申请特价审批后转单')
+                        base=prior['line_unit_price'] if prior else price['price']
+                        if base is not None and base!=line.line_unit_price:
+                            if not body.price_reason:raise ValueError('修改单价请填写调价原因')
+                            changes.append(dict(product=line.product,before=base,after=line.line_unit_price))
                 if line.line_id:
-                    prior=previous[line.line_id]
                     if prior['due_date']!=line.due_date:
                         if not body.commitment_reason.strip():raise ValueError('修改承诺交期请填写原因')
-                        from sales_flow import event
                         event(conn,'line',line.line_id,'人工承诺',user['username'],before=prior['due_date'],after=line.due_date,reason=body.commitment_reason)
                     assignment=sql.SQL(',').join(sql.SQL('{}=%s').format(sql.Identifier(k)) for k in values)
                     conn.execute(sql.SQL('UPDATE public.orders SET {} WHERE order_id=%s').format(assignment),[*values.values(),line.line_id])
@@ -138,6 +184,7 @@ def register_document_routes(mcp,get_connection,register_response,register_filte
             for removed_id in removed:conn.execute('DELETE FROM public.orders WHERE order_id=%s',(removed_id,))
             conn.execute('UPDATE public.sales_order_headers SET payment_terms=%s,delivery_address=%s,shipping_fee=%s,remark=%s WHERE order_id=%s',
                 (body.payment_terms,body.delivery_address,body.shipping_fee,body.remark,identifier))
+            if changes:event(conn,'order',identifier,'手工调价',user['username'],changes=changes,reason=body.price_reason)
             if method=='POST':
                 from sales_flow import auto_plans
                 auto_plans(conn,identifier,user)
@@ -154,10 +201,10 @@ def register_document_routes(mcp,get_connection,register_response,register_filte
             issue=exc.errors()[0];return JSONResponse({'error':str(issue.get('ctx',{}).get('error') or '订单字段无效：'+'.'.join(map(str,issue['loc'])))},status_code=422)
         except ValueError as exc:return JSONResponse({'error':str(exc)},status_code=409)
         except psycopg.errors.CheckViolation as exc:
-            from sales_flow import record_credit_block
+            from sales_flow import record_credit_block,rejection
             await run_in_threadpool(record_credit_block,get_connection,request.state.user['username'],
                                     body.order_id or getattr(body,'customer_id',None),exc.diag.message_primary)
-            return JSONResponse({'error':exc.diag.message_primary},status_code=409)
+            return JSONResponse(rejection(exc.diag.message_primary),status_code=409)
         except psycopg.IntegrityError:return JSONResponse({'error':'客户或产品关联无效，或明细已有报价、计划、工单及库存引用，无法移除'},status_code=409)
         except (psycopg.errors.DeadlockDetected,psycopg.errors.SerializationFailure):return JSONResponse({'error':'订单正在被修改，请刷新后重试，输入已保留'},status_code=409)
         except psycopg.Error:return JSONResponse({'error':'订单保存失败，请检查业务服务及迁移031，输入已保留'},status_code=503)

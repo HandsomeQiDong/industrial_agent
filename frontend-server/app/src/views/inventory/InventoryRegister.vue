@@ -48,7 +48,29 @@ const keys={items:'item_id',racks:'rack_id',batches:'batch_id',documents:'docume
 const names={items:'物料',racks:'货架',batches:'批次',documents:'库存单据'}
 const format=value=>value==null?'—':String(value).replace(/(\.\d*?[1-9])0+$|\.0+$/,'$1')
 const time=value=>value?new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}):'—'
-function edit(row=null){editing.value=row;editor.value=true}
+const suggestion=ref(null)
+async function edit(row=null){
+ if(editor.value||busy.value)return
+ suggestion.value=null
+ if(!row&&resource==='documents'&&!fixedKind&&((kind.value==='生产入库'&&workOrder.value)||(kind.value==='销售出库'&&sourceOrder.value))){
+   busy.value=true
+   const params={kind:kind.value,work_order_id:workOrder.value,order_id:sourceOrder.value}
+   try{
+     const {data}=await axios.get('/api/inventory/requirements',{params,timeout:10000})
+     if(params.kind!==kind.value||params.work_order_id!==workOrder.value||params.order_id!==sourceOrder.value)return
+     if(data.draft){row=data.draft;ElMessage.info('已打开来源单据的现有草稿')}
+     else suggestion.value=data
+   }catch(e){ElMessage.error(e.response?.data?.error||'未能读取来源单据，请重试');return}
+   finally{busy.value=false}
+ }
+ editing.value=row;editor.value=true
+}
+watch(()=>router.currentRoute.value.query.create,flag=>{
+ if(flag!=='1'||pageKey!=='movements'||!canWrite.value)return
+ const {create,...query}=router.currentRoute.value.query
+ router.replace({query})
+ edit()
+},{immediate:true,flush:'post'})
 function open(row){if(resource==='documents'||master.value)selected.value=row[keys[resource]];else if(isStock){router.push({name:'inventory.ledger',query:{item:row.item_id,batch:row.batch_id||undefined}})}}
 async function saved(result){editor.value=false;await refresh();if(['documents','batches'].includes(resource)){const id=typeof result==='string'?result:result[keys[resource]];if(id===selected.value)await workspace.load(id);else selected.value=id}ElMessage.success('库存资料已保存')}
 function editDocument(identifier=selected.value){if(typeof identifier!=='string')identifier=selected.value;const record=detail.value?.document?.document_id===identifier?detail.value.document:data.value?.items?.find(r=>r.document_id===identifier);if(record?.status==='草稿'){editing.value=record;editor.value=true}else ElMessage.warning('草稿已发生变化，请刷新列表后编辑')}
@@ -67,7 +89,7 @@ onBeforeUnmount(()=>exportRequest?.abort())
 <template><div class="crm-workspace inventory-workspace">
 <ProductEditor v-if="editor&&resource==='items'&&!editing" force-stock initial-stock-category="原材料" @close="editor=false" @saved="saved"/>
 <InventoryMasterEditor v-if="editor&&master&&(resource!=='items'||editing)" :resource="resource" :record="editing" @close="editor=false" @saved="saved"/>
-<InventoryDocumentEditor v-if="editor&&resource==='documents'" :document="editing" :initial-kind="fixedKind||kind||'采购入库'" :initial-order="sourceOrder" :catalog="detail||undefined" @close="editor=false" @saved="saved"/>
+<InventoryDocumentEditor v-if="editor&&resource==='documents'" :document="editing" :initial-kind="fixedKind||kind||'采购入库'" :initial-order="kind==='销售出库'?sourceOrder:''" :initial-work-order="kind.startsWith('生产')?workOrder:''" :suggestion="suggestion" :catalog="detail||undefined" @close="editor=false" @saved="saved"/>
 <DocumentWorkspace :label="page.title" :record="master" :selected="activeId" :rows="data?.items" :id-key="keys[resource]"
   :ready="Boolean(archive || record || detail?.batch)" :loading="isArchive?loading:workspace.loading.value"
   :error="isArchive?error:workspace.error.value" :busy="busy || attachmentBusy"

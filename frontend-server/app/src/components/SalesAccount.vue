@@ -70,10 +70,10 @@ async function save(){
  <el-input placeholder="调整依据" v-model="limit.reason" maxlength="500"/>
  <template #footer><el-button type="primary" :disabled="busy||!limit.reason.trim()" @click="setCredit">确认调整</el-button></template>
 </el-dialog>
-<el-dialog v-if="form" :model-value="true" append-to-body width="min(490px,95vw)" :title="customer?'登记跟进':'财务登记'" @close="form=null">
+<el-dialog v-if="form&&data" :model-value="true" append-to-body width="min(490px,95vw)" :title="customer?'登记跟进':'财务登记'" @close="form=null">
  <el-form label-position="top">
  <template v-if="customer">
- <el-form-item label="负责人"><el-select v-model="form.owner" filterable><el-option v-for="owner in data.owners" :key="owner" :value="owner"/></el-select></el-form-item>
+ <el-form-item label="负责人"><el-select v-model="form.owner" filterable><el-option v-for="owner in data?.owners||[]" :key="owner" :value="owner"/></el-select></el-form-item>
  <el-form-item label="商机阶段"><el-select v-model="form.status"><el-option v-for="s in ['跟进中','已报价','赢单','失单']" :key="s" :value="s"/></el-select></el-form-item>
  </template>
  <template v-else>

@@ -12,8 +12,8 @@ def execution(client,planning):
     result=plan_act(client,identifier,'confirm');assert result.status_code==200,result.text
     return {**planning,'plan_id':identifier}
 
-def wo(client,p,quantity=6):
-    response=client.post('/api/work-orders',json={'plan_id':p['plan_id'],'owner_id':p['owner_id'],'quantity':quantity,'start_date':p['start_date'],'finish_date':p['finish_date']})
+def wo(client,p,quantity=6,remark=''):
+    response=client.post('/api/work-orders',json={'plan_id':p['plan_id'],'owner_id':p['owner_id'],'remark':remark,'quantity':quantity,'start_date':p['start_date'],'finish_date':p['finish_date']})
     assert response.status_code==201,response.text
     return response.json()['work_order_id']
 def current(identifier):return read('SELECT *,xmin::text AS version FROM public.production_work_orders WHERE work_order_id=%s',(identifier,))[0]
@@ -32,12 +32,14 @@ def test_batch_scrap_replenishment_and_real_progress(client,execution):
     assert result.status_code==201,result.text
     assert action(client,w,'finish').status_code==200
     p=progress(execution['plan_id']);assert p['good_quantity']==4 and p['scrap_quantity']==2 and str(p['completion_percent'])=='66.67'
-    replacement=wo(client,execution,2);run(client,replacement)
+    detail=lambda:client.get('/api/production-plans',params={'selected':execution['plan_id']}).json()['selected']
+    assert detail()['gap']==2 and not detail()['close_ready']
+    replacement=wo(client,execution,2,'铸件不良补产');run(client,replacement)
     assert report(client,replacement,2).status_code==201
     assert action(client,replacement,'finish').status_code==200
     p=progress(execution['plan_id']);assert p['good_quantity']==6 and p['execution_status']=='已完成'
     assert service.query_table('orders',{'order_id':execution['order_id']})['data'][0]['status']=='待生产'
-    assert client.get('/api/production-plans',params={'selected':execution['plan_id']}).json()['selected']['good_quantity']==6
+    assert detail()['good_quantity']==6 and detail()['gap']==0 and detail()['close_ready']
 
 def test_cancel_preserves_good_and_releases_only_unfinished(client,execution):
     w=wo(client,execution);run(client,w)
