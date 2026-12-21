@@ -51,6 +51,8 @@ router.beforeEach(async to => {
   try { await checkSession() } catch { return { name: 'login', query: { redirect: to.fullPath } } }
   if (!currentUser.value) return { name: 'login', query: { redirect: to.fullPath } }
   if(currentUser.value.must_change_password && to.name!=='account.password')return {name:'account.password'}
+  // Historical quote links still obey the legacy API's read permissions.
+  if(to.name==='sales.quotes'&&currentUser.value.sales_job!=='planner'&&typeof to.query.quote==='string'&&to.query.quote&&!to.query.create)return true
   if(currentUser.value.sales_job&&(to.name==='home'||to.meta.id&&!pageAllowed(to.meta)))return {name:'sales.tracking'}
   if(to.name==='home')return {name:pages.some(page=>page.id===preferences.home_page&&pageAllowed(page)&&page.view!=='planned')?preferences.home_page:'overview.cockpit'}
   if(to.meta.id && !pageAllowed(to.meta))return {name:'overview.cockpit'}

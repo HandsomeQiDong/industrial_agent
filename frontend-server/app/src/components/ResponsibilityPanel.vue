@@ -1,4 +1,5 @@
 <script setup>
+import { executionId } from '../utils/executionId.js'
 import {ref,watch} from 'vue'
 import axios from 'axios'
 import {ElMessageBox} from 'element-plus'
@@ -9,7 +10,7 @@ const editor=ref(false),busy=ref(false),saveError=ref(''),form=ref({})
 const result=useResource(async(kind,id,signal)=>(await axios.get('/api/organization/responsibilities',{params:{kind,record:id},signal,timeout:10000})).data.items[0]||null)
 const options=useResource(async(signal)=>(await axios.get('/api/organization/options',{signal,timeout:10000})).data)
 watch(()=>[props.kind,props.recordId],()=>{editor.value=false;saveError.value='';if(props.recordId)result.load(props.kind,props.recordId)},{immediate:true})
-async function edit(){if(busy.value||result.loading.value)return;const old=result.data.value;form.value={responsibility_id:old?.responsibility_id||crypto.randomUUID(),version:old?.version||null,kind:props.kind,record_id:props.recordId,unit_id:old?.unit_id||null,workshop_id:old?.workshop_id||null,team_id:old?.team_id||null,owner_id:old?.owner_id||null,participants:[...(old?.participants||[])],center_id:old?.center_id||null,remark:old?.remark||''};saveError.value='';editor.value=true;await options.load()}
+async function edit(){if(busy.value||result.loading.value)return;const old=result.data.value;form.value={responsibility_id:old?.responsibility_id||executionId(),version:old?.version||null,kind:props.kind,record_id:props.recordId,unit_id:old?.unit_id||null,workshop_id:old?.workshop_id||null,team_id:old?.team_id||null,owner_id:old?.owner_id||null,participants:[...(old?.participants||[])],center_id:old?.center_id||null,remark:old?.remark||''};saveError.value='';editor.value=true;await options.load()}
 async function close(){if(busy.value)return;try{await ElMessageBox.confirm('关闭将丢失本次未保存输入。','关闭责任分配');editor.value=false}catch{}}
 async function save(){if(busy.value)return;busy.value=true;saveError.value='';try{await axios[form.value.version?'put':'post']('/api/organization/responsibilities',form.value);editor.value=false;await result.load(props.kind,props.recordId)}catch(e){saveError.value=e.response?.data?.error||'保存失败，输入已保留'}finally{busy.value=false}}
 function units(kind){return (options.data.value?.units||[]).filter(u=>!kind||u.kind===kind)}

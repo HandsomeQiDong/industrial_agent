@@ -20,6 +20,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 from dotenv import load_dotenv
 import sales_flow
+import quote_documents
 import sales_access
 from pydantic import (
     AwareDatetime,
@@ -1962,6 +1963,7 @@ register_equipment_routes(mcp, get_connection, csv_cell)
 
 
 sales_flow.register_sales_flow(mcp, get_connection, CustomerForm)
+quote_documents.register(mcp, get_connection)
 
 
 def create_app():

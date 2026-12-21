@@ -1,4 +1,5 @@
 <script setup>
+import { executionId } from '../../utils/executionId.js'
 import {computed,ref,watch} from 'vue'
 import axios from 'axios'
 import {ElMessage,ElMessageBox} from 'element-plus'
@@ -24,7 +25,7 @@ function today(){return new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Sh
 function edit(record=null){
  const values={};for(const f of spec.fields){values[f.key]=record?.[f.key]??(f.type==='boolean'?true:f.type==='number'?0:f.type==='select'||f.type==='date'?null:f.type==='choice'?f.source[0]:'')}
  if(!record){if(props.resource==='units'){values.parent_id=unit.value||null;if(unit.value){const parent=options.data.value?.units.find(x=>x.unit_id===unit.value);values.kind=parent?.kind==='部门'?'车间':parent?.kind==='车间'?'班组':'部门'}}else if('unit_id' in values)values.unit_id=unit.value||null;if('joined_date' in values)values.joined_date=today();if('starts_on' in values)values.starts_on=today()}
- form.value={...values,[spec.key]:record?.[spec.key]||crypto.randomUUID(),version:record?.version||null,remark:record?.remark||'',...(props.resource==='positions'?{grants:structuredClone(record?.grants||[])}:{})};saveError.value='';editor.value=true
+ form.value={...values,[spec.key]:record?.[spec.key]||executionId(),version:record?.version||null,remark:record?.remark||'',...(props.resource==='positions'?{grants:structuredClone(record?.grants||[])}:{})};saveError.value='';editor.value=true
 }
 function choices(field){const list=options.data.value?.[field.source]||[];return field.source==='resource_options'?list.filter(x=>x.kind===form.value.resource_kind):list}
 function optionId(field,item){return {units:'unit_id',employees:'employee_id',users:'user_id',positions:'position_id',centers:'center_id',resource_options:'id'}[field.source]&&item[{units:'unit_id',employees:'employee_id',users:'user_id',positions:'position_id',centers:'center_id',resource_options:'id'}[field.source]]}
@@ -37,7 +38,7 @@ async function showHistory(){historyOpen.value=true;history.load(selected.value)
 function grantText(items){return (items||[]).map(g=>(capabilities[g.capability]||g.capability)+'（'+g.scope+'）').join('、')||'无授权'}
 watch(selected,()=>historyOpen.value=false)
 function change(field){if(field.key==='resource_kind')form.value.resource_id=null;if(field.key==='employment'){form.value.left_date=form.value.employment==='离职'?form.value.left_date||today():null}}
-async function openTemplate(){templateOpen.value=true;templateRequest.value=crypto.randomUUID();saveError.value='';preview.load()}
+async function openTemplate(){templateOpen.value=true;templateRequest.value=executionId();saveError.value='';preview.load()}
 async function applyTemplate(){if(busy.value||!companyName.value.trim())return;busy.value=true;saveError.value='';try{await ElMessageBox.confirm('将建立预览中的部门、车间、班组和空授权岗位，不创建员工或登录账号。','建立组织模板');await axios.post('/api/organization/template',{request_id:templateRequest.value,company_name:companyName.value.trim()});templateOpen.value=false;await Promise.all([refresh(),options.load()]);ElMessage.success('组织模板已建立，请按实际情况维护')}catch(e){if(!['cancel','close'].includes(e))saveError.value=e.response?.data?.error||'建立失败，请重试'}finally{busy.value=false}}
 async function togglePolicy(){const policy=options.data.value?.policy;if(!policy||busy.value)return;busy.value=true;try{const {value}=await ElMessageBox.prompt(policy.permissions_enabled?'关闭后恢复现有业务角色权限，请记录原因。':'启用后生产下达、检验放行、库存过账、采购确认和成本确认按岗位与组织范围校验。请先配置员工账号、任职及业务草稿归属。管理员仍可处理业务。请记录原因。','调整岗位授权',{inputValidator:v=>!!v?.trim()&&v.length<=2000||'请填写2000字以内原因'});await axios.put('/api/organization/policy',{permissions_enabled:!policy.permissions_enabled,version:policy.version,reason:value});await options.load()}catch(e){if(!['cancel','close'].includes(e))ElMessage.error(e.response?.data?.error||'调整失败')}finally{busy.value=false}}
 </script>

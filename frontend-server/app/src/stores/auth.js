@@ -13,6 +13,7 @@ export const canFinance=computed(()=>isAdmin.value||currentUser.value?.sales_job
 export const canUseAI = computed(() => isAdmin.value && !currentUser.value?.must_change_password)
 export function pageAllowed(page) {
   if (!currentUser.value) return false
+  if (page.id==='sales.quotes') return canSell.value
   if (['sales','manager'].includes(currentUser.value.sales_job))return page.section==='sales'&&page.id!=='sales.deliveries'
   if(currentUser.value.sales_job==='planner')return ['sales.orders','sales.tracking','planning.plans','planning.work-orders','process.bom','process.routes','inventory.stock'].includes(page.id)
   if(currentUser.value.sales_job==='finance')return page.section==='sales'&&page.id!=='sales.deliveries'

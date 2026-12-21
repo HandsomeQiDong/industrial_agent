@@ -1,4 +1,5 @@
 <script setup>
+import { executionId } from '../../utils/executionId.js'
 import ResponsibilityPanel from '../../components/ResponsibilityPanel.vue'
 import {computed,ref,watch} from 'vue'
 import {useRoute} from 'vue-router'
@@ -25,12 +26,12 @@ const today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'}
 function edit(record=null,retest=false){
  saveError.value=''
  form.value=inspection?{
-  inspection_id:retest||!record?crypto.randomUUID():record.inspection_id,
+  inspection_id:retest||!record?executionId():record.inspection_id,
   version:retest?null:record?.version??null,work_order_id:record?.work_order_id||workOrder.value||null,
   batch_id:record?.batch_id||null,parent_id:retest?record.inspection_id:record?.parent_id||null,
   quantity:retest?String(Number(record.quantity)-Number(record.accepted)):record?.quantity||'1',accepted:retest?'0':record?.accepted??'0',
   checks:record?structuredClone(record.checks):[{name:'',standard:'',actual:'',result:'合格'}],disposition:retest?'':record?.disposition||''
- }:{shipment_id:record?.shipment_id||crypto.randomUUID(),version:record?.version??null,document_id:record?.document_id||null,carrier:record?.carrier||'',tracking_number:record?.tracking_number||'',shipped_date:record?.shipped_date||today(),signed_date:record?.signed_date||null,signed_quantity:record?.signed_quantity??null,receiver:record?.receiver||'',remark:record?.remark||'',status:record?.status||'已发运'}
+ }:{shipment_id:record?.shipment_id||executionId(),version:record?.version??null,document_id:record?.document_id||null,carrier:record?.carrier||'',tracking_number:record?.tracking_number||'',shipped_date:record?.shipped_date||today(),signed_date:record?.signed_date||null,signed_quantity:record?.signed_quantity??null,receiver:record?.receiver||'',remark:record?.remark||'',status:record?.status||'已发运'}
  editor.value=true
 }
 async function closeEditor(){if(busy.value)return;try{await ElMessageBox.confirm('关闭后本次未保存的输入将丢失。','关闭编辑',{confirmButtonText:'关闭',cancelButtonText:'继续编辑'});editor.value=false}catch{}}

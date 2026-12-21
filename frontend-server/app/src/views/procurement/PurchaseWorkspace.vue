@@ -1,4 +1,5 @@
 <script setup>
+import { executionId } from '../../utils/executionId.js'
 import ResponsibilityPanel from '../../components/ResponsibilityPanel.vue'
 import {ref,computed} from 'vue'
 import axios from 'axios'
@@ -13,7 +14,7 @@ import InventoryDocumentEditor from '../../components/inventory/InventoryDocumen
 const selected=usePageQuery('purchase',{record:true}),keyword=usePageQuery('keyword'),status=usePageQuery('status'),work=usePageQuery('work_order')
 const {data,loading,error,refresh}=useRegister('/api/fulfillment/purchases',()=>({keyword:keyword.value,status:status.value,work_order:work.value}),selected)
 const row=computed(()=>data.value?.selected),editor=ref(false),receiving=ref(false),busy=ref(false),saveError=ref(''),form=ref({})
-function edit(record=null){form.value={purchase_id:record?.purchase_id||crypto.randomUUID(),version:record?.version||null,supplier:record?.supplier||'',due_date:record?.due_date||'',work_order_id:record?.work_order_id||work.value||null,remark:record?.remark||'',lines:record?structuredClone(record.lines):[{item_id:null,quantity:'1',unit_price:'0'}]};saveError.value='';editor.value=true}
+function edit(record=null){form.value={purchase_id:record?.purchase_id||executionId(),version:record?.version||null,supplier:record?.supplier||'',due_date:record?.due_date||'',work_order_id:record?.work_order_id||work.value||null,remark:record?.remark||'',lines:record?structuredClone(record.lines):[{item_id:null,quantity:'1',unit_price:'0'}]};saveError.value='';editor.value=true}
 async function close(){if(busy.value)return;try{await ElMessageBox.confirm('关闭将丢失本次未保存输入。','关闭编辑');editor.value=false}catch{}}
 async function save(){if(busy.value)return;busy.value=true;try{const {data:result}=await axios[form.value.version?'put':'post']('/api/fulfillment/purchases',form.value);editor.value=false;selected.value=result.purchase_id;await refresh()}catch(e){saveError.value=e.response?.data?.error||'保存失败，输入已保留'}finally{busy.value=false}}
 async function act(action){if(busy.value)return;const current=row.value;busy.value=true;try{let reason='';if(action==='void'){const r=await ElMessageBox.prompt('请填写取消原因。已有收货时须先冲销入库。','取消采购',{inputValidator:v=>!!v?.trim()&&v.length<=2000||'请填写2000字以内原因'});reason=r.value}else await ElMessageBox.confirm('确认后冻结采购内容，可分批收货。','确认采购订单');await axios.patch('/api/fulfillment/purchases',{record_id:current.purchase_id,version:current.version,action,reason});await refresh()}catch(e){if(!['cancel','close'].includes(e))ElMessage.error(e.response?.data?.error||'操作失败')}finally{busy.value=false}}

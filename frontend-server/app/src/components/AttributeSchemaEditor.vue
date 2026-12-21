@@ -1,4 +1,5 @@
 <script setup>
+import { executionId } from '../utils/executionId.js'
 import EditableDocumentTable from './common/EditableDocumentTable.vue'
 import {computed,ref} from 'vue'
 import {fieldSets,additions} from '../utils/productReadiness.js'
@@ -21,7 +22,7 @@ function addFields(){
 const catalog=computed(()=>{const map=new Map();for(const source of [...productOptions.value.templates,...productOptions.value.category_records])for(const field of source.attribute_schema||[])if(!map.has(field.key))map.set(field.key,field);return [...map.values()].filter(f=>!schema.value.some(current=>current.key===f.key))})
 function reuse(key){const field=catalog.value.find(f=>f.key===key);if(field&&schema.value.length<40)schema.value=[...schema.value,JSON.parse(JSON.stringify(field))];selectedParameter.value=''}
 function copyAttribute(row){return {...JSON.parse(JSON.stringify(row)),key:newAttribute().key,label:row.label+'（副本）'}}
-const newAttribute=()=>({key:'attr_'+crypto.randomUUID().replaceAll('-',''),label:'',type:'text',required:false,identity:false,searchable:true})
+const newAttribute=()=>({key:'attr_'+executionId().replaceAll('-',''),label:'',type:'text',required:false,identity:false,searchable:true})
 const columns=[{key:'label',label:'属性名称',width:180,required:true,maxlength:50,expand:true},{key:'type',label:'数据类型',width:120},{key:'required',label:'必填',width:70},{key:'identity',label:'关键规格',width:90},{key:'searchable',label:'可检索',width:90}]
 const types={text:'文本',number:'数值',enum:'下拉选项',date:'日期',boolean:'是 / 否'}
 function typeChanged(row){delete row.options;delete row.min;delete row.max;delete row.precision;delete row.max_length;if(row.type==='enum')row.options=[];if(row.type==='number')row.precision=2}

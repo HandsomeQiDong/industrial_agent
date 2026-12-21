@@ -7,6 +7,8 @@ def allowed(user, path, method):
     if not job or path.startswith(('/api/auth/','/api/notifications')) or path in (
         '/api/preferences','/api/sales-flow','/api/number-reservations'):
         return True
+    if path=='/api/quotes' or path.startswith('/api/quotes/'):
+        return job in ('sales','manager')
     read=method in ('GET','HEAD')
     if job in ('sales','manager'):
         if path in ('/api/customers','/api/quotations','/api/sales-orders','/api/orders/milestones','/api/orders/followups'):

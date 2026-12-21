@@ -1,6 +1,7 @@
 from uuid import uuid4
 import base64
 from test_business_integrity import TODAY,read,order_form
+from test_products import product
 from test_inventory import stock,production,document,post
 from test_production_execution import action as work_action
 
@@ -13,6 +14,25 @@ def create(client,resource,body):
 
 def change(client,resource,row,key,action='confirm'):
     return client.patch('/api/fulfillment/'+resource,json={'record_id':row[key],'version':row['version'],'action':action,'reason':'测试更正'})
+
+
+def test_route_ready_only_after_publication(client, product):
+    pid = product['product_id']
+
+    def ready():
+        result = client.get('/api/sales-flow', params={'op': 'product', 'product_id': pid})
+        assert result.status_code == 200, result.text
+        return result.json()['process_ready']
+
+    assert not ready()
+    row = create(client, 'technical', {
+        'document_id': str(uuid4()), 'product_id': pid, 'kind': '工艺路线',
+        'code': 'RT-' + uuid4().hex, 'revision': '1', 'title': '测试工艺路线',
+        'effective_from': TODAY.isoformat(), 'content': '造型 → 浇注 → 检验'
+    })
+    assert not ready()
+    assert change(client, 'technical', row, 'document_id').status_code == 200
+    assert ready()
 
 
 def test_technical_release_overlap_file_and_immutable_version(client,production):

@@ -1,4 +1,5 @@
 <script setup>
+import { executionId } from '../../utils/executionId.js'
 import { computed, ref, watch } from 'vue'
 import axios from 'axios'
 import { useEditProtection } from '../../composables/useEditProtection.js'
@@ -9,7 +10,7 @@ const props = defineProps({ equipment: Object, options: Object })
 const emit = defineEmits(['close', 'saved'])
 const clone = value => JSON.parse(JSON.stringify(value))
 const profileDefaults = {model:'',manufacturer:'',serial_number:'',ownership:'自有',asset_code:'',installed_at:'',purpose:'',manufactured_on:null,arrived_on:null,accepted_on:null,commissioned_on:null,warranty_until:null,legacy_tag:'',source_name:'',external_id:'',remark:'',capabilities:[]}
-const defaults = {request_id:crypto.randomUUID(),name:'',category_id:'',location_id:'',department:'',owner_id:null,parent_id:null,criticality:'一般',attributes:{},profile:profileDefaults}
+const defaults = {request_id:executionId(),name:'',category_id:'',location_id:'',department:'',owner_id:null,parent_id:null,criticality:'一般',attributes:{},profile:profileDefaults}
 const form = ref(Object.fromEntries(Object.keys(defaults).map(key=>[key,clone(props.equipment?.[key]??defaults[key])])))
 form.value.profile={...profileDefaults,...form.value.profile}
 const reason=ref(''),busy=ref(false),error=ref(''),formElement=ref(null)
