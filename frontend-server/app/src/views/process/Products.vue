@@ -194,7 +194,7 @@ const time=value=>value?new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/S
   </template>
 </el-table-column>
 <el-table-column v-if="shown('boms')" label="启用 BOM" min-width="86" align="right">
-  <template #default="{row}"><el-button link type="primary" :aria-label="row.product_name+' 的关联 BOM'" @click.stop="open(row,'business')">{{row.active_bom_count}}</el-button></template>
+  <template #default="{row}"><el-button link type="primary" :aria-label="row.product_name+' 的关联 BOM'" @click.stop="open(row,'business')">{{row.active_bom_count|| (row.can_manufacture?'待补 BOM':'—')}}</el-button><small v-if="row.can_manufacture" class="muted" style="display:block">{{row.process_ready?'工艺已发布':'待补工艺'}}</small></template>
 </el-table-column>
 <el-table-column v-if="shown('time')" label="更新时间" min-width="160"><template #default="{row}">{{time(row.updated_at)}}</template></el-table-column>
 <el-table-column label="操作" :width="canWrite?114:66" fixed="right">

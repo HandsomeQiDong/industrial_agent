@@ -43,6 +43,7 @@ class Line(BaseModel):
         return self
 
 class Document(BaseModel):
+    commitment_reason:str=Field(default="",max_length=500)
     model_config=ConfigDict(extra='forbid',str_strip_whitespace=True)
     order_id:str|None=Field(default=None,max_length=50)
     version:str|None=Field(default=None,pattern=r'^\d+$')
@@ -89,6 +90,9 @@ def register_document_routes(mcp,get_connection,register_response,register_filte
     def mutate(method,body,user):
         with get_connection() as conn:
             audit_context(conn,user,'维护销售订单','订单表头及产品明细维护')
+            from sales_access import check
+            if method!='POST':check(conn,user,'order',body.order_id)
+            if method in ('POST','PUT'):check(conn,user,'customer',body.customer_id)
             conn.execute('SELECT public.inventory_lock_for_write()')
             header=None
             if method!='POST':
@@ -115,6 +119,11 @@ def register_document_routes(mcp,get_connection,register_response,register_filte
                 if mode=='standard':values.update(line_unit_price=line.line_unit_price,discount_percent=line.discount_percent,tax_percent=line.tax_percent)
                 else:values['unit_price']=line.line_unit_price
                 if line.line_id:
+                    prior=previous[line.line_id]
+                    if prior['due_date']!=line.due_date:
+                        if not body.commitment_reason.strip():raise ValueError('修改承诺交期请填写原因')
+                        from sales_flow import event
+                        event(conn,'line',line.line_id,'人工承诺',user['username'],before=prior['due_date'],after=line.due_date,reason=body.commitment_reason)
                     assignment=sql.SQL(',').join(sql.SQL('{}=%s').format(sql.Identifier(k)) for k in values)
                     conn.execute(sql.SQL('UPDATE public.orders SET {} WHERE order_id=%s').format(assignment),[*values.values(),line.line_id])
                 else:
@@ -129,6 +138,9 @@ def register_document_routes(mcp,get_connection,register_response,register_filte
             for removed_id in removed:conn.execute('DELETE FROM public.orders WHERE order_id=%s',(removed_id,))
             conn.execute('UPDATE public.sales_order_headers SET payment_terms=%s,delivery_address=%s,shipping_fee=%s,remark=%s WHERE order_id=%s',
                 (body.payment_terms,body.delivery_address,body.shipping_fee,body.remark,identifier))
+            if method=='POST':
+                from sales_flow import auto_plans
+                auto_plans(conn,identifier,user)
             return identifier
 
     @mcp.custom_route('/api/sales-orders',methods=['POST','PUT','PATCH','DELETE'])
@@ -141,7 +153,11 @@ def register_document_routes(mcp,get_connection,register_response,register_filte
         except ValidationError as exc:
             issue=exc.errors()[0];return JSONResponse({'error':str(issue.get('ctx',{}).get('error') or '订单字段无效：'+'.'.join(map(str,issue['loc'])))},status_code=422)
         except ValueError as exc:return JSONResponse({'error':str(exc)},status_code=409)
-        except psycopg.errors.CheckViolation as exc:return JSONResponse({'error':exc.diag.message_primary},status_code=409)
+        except psycopg.errors.CheckViolation as exc:
+            from sales_flow import record_credit_block
+            await run_in_threadpool(record_credit_block,get_connection,request.state.user['username'],
+                                    body.order_id or getattr(body,'customer_id',None),exc.diag.message_primary)
+            return JSONResponse({'error':exc.diag.message_primary},status_code=409)
         except psycopg.IntegrityError:return JSONResponse({'error':'客户或产品关联无效，或明细已有报价、计划、工单及库存引用，无法移除'},status_code=409)
         except (psycopg.errors.DeadlockDetected,psycopg.errors.SerializationFailure):return JSONResponse({'error':'订单正在被修改，请刷新后重试，输入已保留'},status_code=409)
         except psycopg.Error:return JSONResponse({'error':'订单保存失败，请检查业务服务及迁移031，输入已保留'},status_code=503)

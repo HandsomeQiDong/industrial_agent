@@ -1,7 +1,8 @@
 <script setup>
 import {computed,ref,watch} from 'vue'
 import axios from 'axios'
-import {canWrite} from '../stores/auth.js'
+import ProductPrice from './ProductPrice.vue'
+import {canWrite,isAdmin} from '../stores/auth.js'
 import {useResource} from '../composables/useResource.js'
 import {productOptions} from '../stores/productCatalog.js'
 import {fields,purposes,display,changeRows} from '../utils/productWorkspace.js'
@@ -53,6 +54,7 @@ const link=computed(()=>links[section.value])
       <el-button text @click="panel='review'">核对单与二维码</el-button>
       <el-button text @click="tab='business'">关联业务</el-button>
       <el-button text @click="tab='changes'">变更记录</el-button>
+      <ProductPrice v-if="isAdmin" :id="detail.product_id" :key="detail.product_id"/>
       <el-button v-if="canWrite" :disabled="busy" @click="$emit('edit')">编辑产品</el-button>
       <el-button v-if="canWrite" text :disabled="busy" @click="$emit('copy')">复制新增</el-button>
     </div>
@@ -95,7 +97,7 @@ const link=computed(()=>links[section.value])
   <section class="document-group product-section" v-if="detail.can_manufacture||detail.active_bom_count">
     <div class="section-line">
       <h3>生产资料</h3>
-      <span class="muted">启用 BOM {{detail.active_bom_count}} 个</span>
+      <span class="muted">{{detail.active_bom_count?'启用 BOM '+detail.active_bom_count+' 个':'无启用 BOM'}} · {{detail.process_ready?'工艺已发布':'无有效工艺路线'}}</span>
       <el-button link type="primary" @click="section='boms';tab='business'">查看全部版本</el-button>
     </div>
     <template v-if="detail.active_bom_count">

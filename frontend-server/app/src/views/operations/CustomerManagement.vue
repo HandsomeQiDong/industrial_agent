@@ -3,10 +3,12 @@ import RowActions from '../../components/common/RowActions.vue'
 import ListWorkspace from '../../components/common/ListWorkspace.vue'
 import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
 import ColumnFilter from '../../components/common/ColumnFilter.vue'
-import { canWrite } from '../../stores/auth.js'
+import { canSell as canWrite } from '../../stores/auth.js'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import DocumentWorkspace from '../../components/common/DocumentWorkspace.vue'
 import CopyText from '../../components/common/CopyText.vue'
+import SalesAccount from '../../components/SalesAccount.vue'
+import CustomerImport from '../../components/CustomerImport.vue'
 import CustomerBusinessRecords from '../../components/CustomerBusinessRecords.vue'
 import {formatAmount} from '../../stores/baseData.js'
 import {hasValue,customerAddress,websiteHref,contactHref,openCustomerFromRow} from '../../utils/customerDetails.js'
@@ -131,6 +133,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,in
     :export-action="exportCustomers" :disabled="exporting" :export-disabled="!data || Boolean(error)"
     :filters-active="filtersActive" :reset-filters="resetFilters" :create-label="canWrite?'新增客户':undefined"
     @create="edit()" @page-change="refresh">
+    <template #toolbar-actions><CustomerImport v-if="canWrite" @saved="refresh()"/></template>
     <template #filters>
           <div class="crm-search-field">
             <label for="crm-search">搜索客户</label>
@@ -190,6 +193,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,in
           </section>
         </div>
       </el-tab-pane>
+      <el-tab-pane label="跟进与收款" name="follow" lazy><SalesAccount :key="customerId" customer :id="customerId" @quote="newQuote"/></el-tab-pane>
       <el-tab-pane :label="'报价记录（'+countLabel('quotes')+'）'" name="quotes" lazy><CustomerBusinessRecords :customer-id="customerId" kind="quotes" :active="activeTab==='quotes'" @total="recordTotal('quotes',$event)"/></el-tab-pane>
       <el-tab-pane :label="'销售订单（'+countLabel('orders')+'）'" name="orders" lazy><CustomerBusinessRecords :customer-id="customerId" kind="orders" :active="activeTab==='orders'" @total="recordTotal('orders',$event)"/></el-tab-pane>
     </el-tabs>

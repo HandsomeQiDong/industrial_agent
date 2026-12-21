@@ -8,6 +8,7 @@ import CustomerPicker from './CustomerPicker.vue'
 import ProductPicker from './ProductPicker.vue'
 import QuotationProductPicker from './QuotationProductPicker.vue'
 import DictionarySelect from './common/DictionarySelect.vue'
+import SalesLineHint from './SalesLineHint.vue'
 import EditableDocumentTable from './common/EditableDocumentTable.vue'
 import DocumentHeader from './common/DocumentHeader.vue'
 import DocumentFooter from './common/DocumentFooter.vue'
@@ -24,7 +25,7 @@ const numbering=useNumberReservation('orders',Boolean(props.order),()=>emit('clo
 const axios=numbering.client(baseAxios)
 const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date())
 const legacy=props.order?.pricing_mode==='legacy',source=Boolean(props.order?.source_quotation_id)
-const form=ref({customer_id:props.order?.customer_id||null,owner_name:props.order?props.order.owner_name||'':currentUser.value?.username||'',order_date:props.order?.order_date||today,
+const form=ref({commitment_reason:'',customer_id:props.order?.customer_id||null,owner_name:props.order?props.order.owner_name||'':currentUser.value?.username||'',order_date:props.order?.order_date||today,
  payment_terms:props.order?.payment_terms||'',delivery_address:props.order?.delivery_address||'',shipping_fee:legacy?null:props.order?.shipping_fee??'0',remark:props.order?.remark||''})
 const statuses=['待生产','生产中','待发运','已交付','已取消']
 const defaultDueDate=ref(props.order?.due_date||'')
@@ -72,7 +73,11 @@ async function save(){if(busy.value||!ready.value)return;busy.value=true;error.v
 <label>优先级<select v-model.number="row.priority" :disabled="busy" :aria-label="'优先级 '+(index+1)"><option v-for="(name,n) in ['最低','较低','普通','较高','最高']" :key="n" :value="n+1">{{name}}</option></select></label>
 <label v-if="!row._legacy_note" class="wide">明细说明<textarea v-model="row.remark" rows="2" :disabled="busy" :aria-label="'明细说明 '+(index+1)" maxlength="10000"/></label><p v-else class="order-editor-note">历史转单资料保留原值，新增说明可填写在订单备注中。</p></div></template>
 </EditableDocumentTable>
-</section><section class="order-editor-card" aria-labelledby="order-terms-title"><h3 id="order-terms-title">商务条款</h3><fieldset :disabled="busy" aria-labelledby="order-terms-title"><label>付款条件<input v-model="form.payment_terms" :readonly="source" aria-label="付款条件" maxlength="10000"/></label><label>交货地点<input v-model="form.delivery_address" :readonly="source" aria-label="交货地点" maxlength="10000"/></label><label v-if="!legacy">运费（含税）<input v-model="form.shipping_fee" :readonly="source" required inputmode="decimal" pattern="[0-9]{1,14}(\.[0-9]{1,2})?" aria-label="含税运费"/></label><label class="wide">订单备注<textarea v-model="form.remark" rows="2" aria-label="订单备注" maxlength="10000"/></label></fieldset></section>
+<template v-for="(item,i) in items" :key="i">
+ <SalesLineHint v-if="item.product_id" :item="item" :index="i" :customer="form.customer_id"  />
+ <small v-else-if="item.product">第 {{i+1}} 行未关联产品档案，请先关联以核对库存和 BOM。</small>
+</template>
+</section><section class="order-editor-card" aria-labelledby="order-terms-title"><h3 id="order-terms-title">商务条款</h3><fieldset :disabled="busy" aria-labelledby="order-terms-title"><label>付款条件<input v-model="form.payment_terms" :readonly="source" aria-label="付款条件" maxlength="10000"/></label><label>交货地点<input v-model="form.delivery_address" :readonly="source" aria-label="交货地点" maxlength="10000"/></label><label v-if="!legacy">运费（含税）<input v-model="form.shipping_fee" :readonly="source" required inputmode="decimal" pattern="[0-9]{1,14}(\.[0-9]{1,2})?" aria-label="含税运费"/></label><label v-if="items.some(row=>row.line_id&&row.due_date!==order?.items?.find(x=>(x.line_id||x.order_id)===row.line_id)?.due_date)" class="wide">承诺交期变更原因<input v-model="form.commitment_reason" required maxlength="500"/></label><label class="wide">订单备注<textarea v-model="form.remark" rows="2" aria-label="订单备注" maxlength="10000"/></label></fieldset></section>
 </div><DocumentFooter><template #notice><el-alert v-if="error" :title="error" type="error" :closable="false" role="alert"/></template><template #state>{{items.length}} 项产品<p>{{guard.dirty.value?(guard.stored.value?'修改未提交 · 本地草稿已保存':'修改未提交'):'资料未修改'}}</p></template>
 <template #summary><DocumentSummary v-if="!legacy" :net="totals?.net" :tax="totals?.tax" :shipping="form.shipping_fee" :total="totals?.total" currency="CNY"/><span v-else>历史货款：{{totals?.net??'未定价'}} 元</span></template><el-button :disabled="busy" @click="guard.requestClose">取消</el-button><el-button type="primary" native-type="submit" :loading="busy" :disabled="!ready">保存订单</el-button></DocumentFooter></form></el-dialog></template>
 <style scoped>

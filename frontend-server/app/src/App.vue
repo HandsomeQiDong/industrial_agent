@@ -13,4 +13,4 @@ onMounted(()=>{refreshConfiguration();window.addEventListener('focus',refreshCon
 onBeforeUnmount(()=>window.removeEventListener('focus',refreshConfiguration))
 watch(()=>brand.platform,()=>{document.title=route.meta.title+' · '+brand.platform})
 </script>
-<template><router-view v-if="['login','account.password'].includes(route.name)" /><MainLayout v-else /></template>
+<template><router-view v-if="['login','account.password','quote.receipt'].includes(route.name)" :key="route.name==='quote.receipt'?route.fullPath:route.name" /><MainLayout v-else /></template>

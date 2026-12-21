@@ -19,6 +19,8 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 from dotenv import load_dotenv
+import sales_flow
+import sales_access
 from pydantic import (
     AwareDatetime,
     BaseModel,
@@ -131,7 +133,7 @@ def execute_sql(statement: str | sql.Composable, params: tuple = ()) -> list[dic
             return []
 
 
-def write_versioned_row(table, key, method, fields):
+def write_versioned_row(table, key, method, fields, actor=None):
     """业务表单经 Pydantic 验证后写入，更新和删除校验列表读取时的 xmin。"""
     fields = dict(fields)
     target = sql.Identifier("public", table)
@@ -151,6 +153,17 @@ def write_versioned_row(table, key, method, fields):
         statement += sql.SQL(" WHERE {}::text = %s AND xmin::text = %s").format(primary_key)
         params = [*fields.values(), identifier, version]
     statement += sql.SQL(" RETURNING {}::text AS {}").format(primary_key, primary_key)
+    if actor:
+        with get_connection() as conn:
+            audit_context(conn, actor, "维护客户", method)
+            team=actor.get('sales_owners')
+            if team is not None:
+                if method!='POST':sales_access.check(conn,actor,'customer',identifier)
+                if method!='DELETE':
+                    if fields.get('owner_name') not in team:raise ValueError('请选择本团队销售负责人')
+                    prior=None if method=='POST' else conn.execute('SELECT credit_limit FROM customers WHERE customer_id=%s',(identifier,)).fetchone()['credit_limit']
+                    if fields.get('credit_limit')!=prior:raise ValueError('信用额度请由财务维护')
+            return conn.execute(statement, tuple(params)).fetchall()
     return execute_sql(statement, tuple(params))
 
 
@@ -382,8 +395,8 @@ def session_user(token):
         return None
     with get_connection() as conn:
         return conn.execute(
-            """SELECT u.user_id::text, u.username,u.display_name,u.role,u.must_change_password,s.csrf_token FROM auth.sessions s
-            JOIN auth.users u ON u.user_id = s.user_id
+            """SELECT u.user_id::text, u.username,u.display_name,u.role,u.must_change_password,s.csrf_token,a.job sales_job,a.owners sales_owners FROM auth.sessions s
+            JOIN auth.users u ON u.user_id = s.user_id LEFT JOIN auth.sales_assignments a ON a.user_id=u.user_id
             WHERE s.token_hash = %s AND s.expires_at > NOW() AND u.is_active""",
             (token_hash(token),),
         ).fetchone()
@@ -401,6 +414,7 @@ class SessionAuth(BaseHTTPMiddleware):
             not path.startswith("/api/")
             or path.startswith("/api/database/")
             or path == "/api/auth/login"
+            or (path == "/api/sales-flow/receipt" and request.method == "POST")
             or (path in ("/api/branding", "/api/branding/logo") and request.method in ("GET", "HEAD"))
         ):
             return await call_next(request)
@@ -428,6 +442,8 @@ class SessionAuth(BaseHTTPMiddleware):
             and path not in ("/api/auth/logout", "/api/auth/password", "/api/notifications/read", "/api/preferences")
         ):
             return JSONResponse({"error": "只读账号不能提交业务变更"}, status_code=403)
+        if not sales_access.allowed(user,path,request.method):
+            return JSONResponse({"error":"当前销售岗位无此操作权限","code":"FORBIDDEN"},403)
         request.state.user = user
         reset = None
         if request.method == "POST" and request.headers.get("X-Number-Reservation"):
@@ -488,7 +504,9 @@ def authenticate(username, password):
             VALUES (%s, %s, %s, NOW() + INTERVAL '8 hours')""",
             (token_hash(token), user["user_id"], csrf),
         )
+        assignment=conn.execute("SELECT job FROM auth.sales_assignments WHERE user_id=%s",(user['user_id'],)).fetchone()
         return {
+            "sales_job": assignment['job'] if assignment else None,
             "user_id": str(user["user_id"]),
             "username": user["username"],
             "display_name": user["display_name"],
@@ -673,8 +691,13 @@ async def database_rows(request: Request) -> JSONResponse:
 
 
 def read_register(
-    query, *, source, key, sort, filters, values, choices, page, selected, detail_query=None, selected_value="%s", page_size=50
+    query, *, source, key, sort, filters, values, choices, page, selected, detail_query=None, selected_value="%s", page_size=50, team=None, owner_column=None
 ):
+    scoped=team is not None and owner_column is not None
+    restrict=owner_column+' IN (SELECT customer_id FROM customers WHERE owner_name=ANY(%s))' if scoped else ''
+    if scoped:
+        filters=[*filters,restrict]
+        values=[*values,team]
     # SQL 片段由业务路由固定提供；所有用户输入均作为参数绑定。
     where = " WHERE " + " AND ".join(filters) if filters else ""
     with get_connection() as conn:
@@ -689,12 +712,14 @@ def read_register(
         detail = None
         if selected:
             detail = conn.execute(
-                f"SELECT {detail_query or query} FROM {source} WHERE {key} = {selected_value}", (selected,)
+                f"SELECT {detail_query or query} FROM {source} WHERE {key} = {selected_value}"+(" AND "+restrict if scoped else ""),
+                (selected,team) if scoped else (selected,)
             ).fetchone()
         options = {}
         for name, field in choices.items():
             records = conn.execute(
-                f"SELECT DISTINCT {field} AS value FROM {source} " f"WHERE {field} IS NOT NULL ORDER BY 1"
+                f"SELECT DISTINCT {field} AS value FROM {source} " f"WHERE {field} IS NOT NULL "+("AND "+restrict if scoped else "")+" ORDER BY 1",
+                (team,) if scoped else ()
             ).fetchall()
             options[name] = [row["value"] for row in records]
     return dict(items=rows, total=total, page=page, page_size=size, selected=detail, **options)
@@ -762,6 +787,9 @@ async def register_response(
             values=values,
             choices=choices,
             page=page,
+            team=request.state.user.get('sales_owners'),
+            owner_column={'/api/orders':'o.customer_id','/api/customers':'c.customer_id',
+                '/api/sales-orders':'d.customer_id','/api/quotations':'q.customer_id'}.get(request.url.path),
             selected=params.get("selected"),
             detail_query=detail_query,
             selected_value=selected_value,
@@ -908,7 +936,10 @@ async def pending_order_summary(request: Request) -> JSONResponse:
     """
     headers = {"Cache-Control": "no-store"}
     try:
-        rows = await run_in_threadpool(execute_sql, sql)
+        team=request.state.user.get('sales_owners')
+        if team is not None:
+            sql=sql.replace('GROUP BY GROUPING','AND customer_id IN (SELECT customer_id FROM customers WHERE owner_name=ANY(%s)) GROUP BY GROUPING')
+        rows = await run_in_threadpool(execute_sql, sql,(team,) if team is not None else ())
     except psycopg.Error:
         return JSONResponse({"error": "订单统计暂不可用"}, status_code=503, headers=headers)
     # 第一行是全部非取消订单的小计，其后各行按状态分组。
@@ -939,9 +970,10 @@ ORDER_STAGES = [
 ]
 
 
-def read_order_workspace(order_id, page):
+def read_order_workspace(order_id, page, user=None):
     with get_connection() as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        sales_access.check(conn,user,'order',order_id)
         order = conn.execute(
             """SELECT *,
             due_date - (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date AS days_until_due
@@ -1049,7 +1081,7 @@ async def order_workspace(request):
         page = int(request.query_params.get("page", "1"))
         if page < 1:
             raise ValueError("页码必须为正整数")
-        result = await run_in_threadpool(read_order_workspace, request.query_params.get("order_id", ""), page)
+        result = await run_in_threadpool(read_order_workspace, request.query_params.get("order_id", ""), page,request.state.user)
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=404 if str(exc) == "订单不存在" else 422)
     except psycopg.Error:
@@ -1087,8 +1119,9 @@ class FollowupEdit(FollowupForm):
     version: str = Field(pattern=r"^[0-9]+$")
 
 
-def save_order_activity(method, kind, body, username):
+def save_order_activity(method, kind, body, username,user=None):
     with get_connection() as conn:
+        sales_access.check(conn,user,'order',body.order_id)
         if not conn.execute(
             "SELECT 1 FROM public.sales_order_headers WHERE order_id=%s FOR UPDATE", (body.order_id,)
         ).fetchone():
@@ -1166,7 +1199,7 @@ async def write_order_activity(request):
     )
     try:
         body = model.model_validate_json(await request.body())
-        await run_in_threadpool(save_order_activity, request.method, kind, body, request.state.user["username"])
+        await run_in_threadpool(save_order_activity, request.method, kind, body, request.state.user["username"],request.state.user)
     except ValidationError as exc:
         return JSONResponse({"error": "跟进字段无效：" + ".".join(map(str, exc.errors()[0]["loc"]))}, status_code=422)
     except ValueError as exc:
@@ -1245,8 +1278,11 @@ def customer_filters(params):
     return filters, values
 
 
-def customer_export(params):
+def customer_export(params,team=None):
     filters, values = customer_filters(params)
+    if team is not None:
+        filters=[*filters,'c.owner_name=ANY(%s)']
+        values=[*values,team]
     ordering=CUSTOMER_SORTS.get(params.get('sort','updated_desc'))
     if ordering is None:raise ValueError('客户列表排序无效')
     where = " WHERE " + " AND ".join(filters) if filters else ""
@@ -1272,7 +1308,7 @@ def customer_export(params):
 @mcp.custom_route("/api/customers/export", methods=["GET"])
 async def export_customers(request: Request) -> Response:
     try:
-        content = await run_in_threadpool(customer_export, request.query_params)
+        content = await run_in_threadpool(customer_export, request.query_params,request.state.user.get("sales_owners"))
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=422)
     except psycopg.Error:
@@ -1377,9 +1413,11 @@ async def write_customer(request: Request) -> JSONResponse:
     if fields.get("customer_code") is None:
         fields.pop("customer_code", None)
     try:
-        rows = await run_in_threadpool(write_versioned_row, "customers", "customer_id", request.method, fields)
+        rows = await run_in_threadpool(write_versioned_row, "customers", "customer_id", request.method, fields, request.state.user)
+    except ValueError as exc:
+        return JSONResponse({'error':str(exc)},409)
     except psycopg.errors.UniqueViolation:
-        return JSONResponse({"error": "客户编号或税号已存在，请检查重复客户"}, status_code=409)
+        return JSONResponse({"error": "客户名称、编号或税号已存在，请检查重复客户"}, status_code=409)
     except psycopg.errors.CheckViolation as exc:
         return JSONResponse({"error": business_constraint_message(exc)}, status_code=409)
     except psycopg.IntegrityError:
@@ -1451,6 +1489,7 @@ class QuoteHeader(BaseModel):
 
 
 class QuoteForm(QuoteHeader):
+    price_reason: str = Field(default="", max_length=500)
     items: list[QuoteItem] = Field(min_length=1, max_length=100)
 
 
@@ -1697,34 +1736,48 @@ def insert_quote(conn, fields, items, number=None, revision=1, snapshot=None):
     return str(fields["quotation_id"])
 
 
+class ConvertedQuote(ValueError):
+    def __init__(self, order_id):
+        super().__init__("此版本已转单，请查看已有订单")
+        self.order_id = order_id
+
+
 def mutate_quote(method, body, actor=None):
+    username = (actor or {}).get("username", "系统")
     with get_connection() as conn:
         if actor:
             audit_context(conn, actor, "维护报价", "报价维护与转单")
+            if method!='POST':sales_access.check(conn,actor,'quote',body.quotation_id)
+            if method in ('POST','PUT'):sales_access.check(conn,actor,'customer',body.customer_id)
         if method == "PATCH" and body.action == "convert":
             conn.execute("SELECT public.inventory_lock_for_write()")
         if method in ("POST", "PUT"):
             if body.valid_until < body.quote_date or body.delivery_date < body.quote_date:
                 raise ValueError("有效期和计划交付日期须不早于报价日期")
         if method == "POST":
-            fields = body.model_dump(exclude={"items"})
+            fields = body.model_dump(exclude={"items", "price_reason"})
             if "currency" not in body.model_fields_set:
                 fields["currency"] = conn.execute("SELECT auth.base_data_default('currency') AS code").fetchone()[
                     "code"
                 ]
-            return insert_quote(conn, fields, body.items)
+            identifier = insert_quote(conn, fields, body.items)
+            sales_flow.check_prices(conn, identifier, body.price_reason, username)
+            return identifier
         row = conn.execute(
             """SELECT *, xmin::text AS version,
                 valid_until < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date AS expired
                 FROM public.quotations WHERE quotation_id=%s FOR UPDATE""",
             (body.quotation_id,),
         ).fetchone()
+        if row and method == "PATCH" and body.action == "convert" and row["converted_at"]:
+            linked=conn.execute("SELECT order_id FROM sales_order_headers WHERE source_quotation_id=%s",(body.quotation_id,)).fetchone()
+            raise ConvertedQuote(linked["order_id"])
         if not row or row["version"] != body.version:
             raise ValueError("报价已被修改或删除，请刷新后重试")
         if method == "PUT":
             if row["status"] != "草稿":
                 raise ValueError("只有草稿可编辑，请通过修订生成新版本")
-            fields = body.model_dump(exclude={"quotation_id", "version", "items"})
+            fields = body.model_dump(exclude={"quotation_id", "version", "items", "price_reason"})
             if "currency" not in body.model_fields_set:
                 fields.pop("currency")
             customer = conn.execute(
@@ -1739,6 +1792,7 @@ def mutate_quote(method, body, actor=None):
                 [*fields.values(), body.quotation_id],
             )
             sync_quote_items(conn, body.quotation_id, body.items)
+            sales_flow.check_prices(conn, body.quotation_id, body.price_reason, username)
         elif method == "DELETE":
             if row["status"] != "草稿":
                 raise ValueError("仅可删除草稿，正式报价可作废")
@@ -1746,7 +1800,7 @@ def mutate_quote(method, body, actor=None):
         elif body.action == "revise":
             if row["status"] not in ("已报价", "已拒绝") or not body.revision_reason.strip():
                 raise ValueError("已报价或已拒绝的报价可修订，请填写修订原因")
-            fields = {k: row[k] for k in QuoteForm.model_fields if k != "items"}
+            fields = {k: row[k] for k in QuoteHeader.model_fields}
             fields["revision_reason"] = body.revision_reason
             records = conn.execute(
                 "SELECT * FROM public.quotation_items WHERE quotation_id=%s ORDER BY line_number", (body.quotation_id,)
@@ -1765,7 +1819,10 @@ def mutate_quote(method, body, actor=None):
                 raise ValueError("仅已接受且未转单的报价可生成订单")
             if row["currency"] != "CNY":
                 raise ValueError("销售订单当前仅支持人民币，外币报价暂不可转单")
-            conn.execute("SELECT public.convert_quotation_to_sales_order(%s)", (body.quotation_id,))
+            sales_flow.guard_quote(conn, row, convert=True)
+            order = conn.execute("SELECT public.convert_quotation_to_sales_order(%s) AS id", (body.quotation_id,)).fetchone()
+            sales_flow.auto_plans(conn, order["id"], actor)
+            sales_flow.event(conn,"quote",body.quotation_id,"生成订单",username,order_id=order["id"])
         else:
             transitions = {
                 "publish": ("草稿", "已报价"),
@@ -1789,6 +1846,9 @@ def mutate_quote(method, body, actor=None):
                 "UPDATE public.quotations SET status=%s,feedback=%s,updated_at=NOW() WHERE quotation_id=%s",
                 (target, body.feedback, body.quotation_id),
             )
+            sales_flow.event(conn,"quote",body.quotation_id,
+                ("人工代录" if body.action in ("accept","reject") else "")+target,
+                username,before=source,after=target,note=body.feedback)
         return str(body.quotation_id)
 
 
@@ -1798,7 +1858,13 @@ async def write_quotation(request):
         model = {"POST": QuoteForm, "PUT": QuoteEdit, "PATCH": QuoteAction, "DELETE": QuoteKey}[request.method]
         body = model.model_validate_json(await request.body())
         identifier = await run_in_threadpool(mutate_quote, request.method, body, request.state.user)
-        return JSONResponse({"quotation_id": identifier}, status_code=201 if request.method == "POST" else 200)
+        result = {"quotation_id": identifier}
+        if request.method == "PATCH" and body.action == "convert":
+            rows = await run_in_threadpool(execute_sql, "SELECT order_id FROM sales_order_headers WHERE source_quotation_id=%s", (identifier,))
+            if rows: result["order_id"] = rows[0]["order_id"]
+        return JSONResponse(result, status_code=201 if request.method == "POST" else 200)
+    except ConvertedQuote as exc:
+        return JSONResponse({"error":str(exc),"order_id":exc.order_id,"code":"ALREADY_CONVERTED"},409)
     except ValidationError as exc:
         if exc.errors()[0]["type"] == "value_error":
             return JSONResponse({"error": str(exc.errors()[0]["ctx"]["error"])}, status_code=422)
@@ -1806,6 +1872,8 @@ async def write_quotation(request):
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=409)
     except psycopg.errors.CheckViolation as exc:
+        await run_in_threadpool(sales_flow.record_credit_block,get_connection,request.state.user['username'],
+                                getattr(body,'quotation_id',None),exc.diag.message_primary)
         return JSONResponse({"error": business_constraint_message(exc)}, status_code=409)
     except psycopg.IntegrityError:
         return JSONResponse({"error": "报价与数据库记录冲突，请检查客户、产品档案、编号和关联订单"}, status_code=409)
@@ -1891,6 +1959,9 @@ register_number_routes(mcp, get_connection)
 register_settings_routes(mcp, get_connection)
 register_base_data_routes(mcp, get_connection)
 register_equipment_routes(mcp, get_connection, csv_cell)
+
+
+sales_flow.register_sales_flow(mcp, get_connection, CustomerForm)
 
 
 def create_app():

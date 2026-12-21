@@ -20,7 +20,7 @@ export const modules = [
     ['customers', '客户管理', 'customers'],
     ['quotes', '产品报价', 'quotations'],
     ['orders', '销售订单', 'salesOrders'],
-    ['tracking', '订单跟踪'],
+    ['tracking', '订单跟踪','orderTracking'],
     ['deliveries', '交付管理', 'fulfillment']
   ]),
   section('planning', '计划管理', 'Calendar', [

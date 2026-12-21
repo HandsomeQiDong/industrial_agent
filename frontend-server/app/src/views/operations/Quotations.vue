@@ -8,7 +8,7 @@ import { useResource } from '../../composables/useResource.js'
 import { present, quotationVersions } from '../../utils/documentDetails.js'
 import ColumnFilter from '../../components/common/ColumnFilter.vue'
 import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
-import { canWrite } from '../../stores/auth.js'
+import { canSell as canWrite } from '../../stores/auth.js'
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { ArrowDown, Search } from '@element-plus/icons-vue'
 import axios from 'axios'
@@ -16,6 +16,8 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRegister } from '../../composables/useRegister.js'
 import { usePageQuery } from '../../composables/usePageQuery.js'
 import { useRoute, useRouter } from 'vue-router'
+import QuoteDelivery from '../../components/QuoteDelivery.vue'
+const control=ref(null)
 import QuotationEditor from '../../components/QuotationEditor.vue'
 import { printQuotation } from '../../utils/quotation.js'
 import { quotationCustomer } from '../../utils/quotationCustomer.js'
@@ -45,7 +47,7 @@ const busy = ref(false)
 const historyOpen = ref(false)
 const versions = useResource((number, signal) => quotationVersions(number, async page =>
   (await axios.get('/api/quotations',{params:{keyword:number,page}, signal, timeout:15000})).data, signal))
-watch(selectedId, () => { historyOpen.value = false })
+watch(selectedId, () => { historyOpen.value = false;control.value=null })
 function statusTone(status) {
   return { '草稿': 'neutral', '已报价': 'info', '已接受': 'success', '已拒绝': 'warning', '已作废': 'neutral', '已修订': 'neutral' }[status] || 'neutral'
 }
@@ -149,9 +151,14 @@ async function act(action,label) {
     const {data:result}=await axios.patch('/api/quotations',body)
     if(selectedId.value===result.quotation_id) await refresh()
     else selectedId.value=result.quotation_id
+    if(result.order_id) await router.push({name:'sales.orders',query:{order:result.order_id}})
     ElMessage.success('报价已更新')
   } catch(cause) {
     if(cause==='cancel'||cause==='close') return
+    if(cause.response?.data?.order_id){
+      ElMessage.info('此版本已转单，正在打开已有订单')
+      return router.push({name:'sales.orders',query:{order:cause.response.data.order_id}})
+    }
     ElMessage.error(cause.response?.data?.error||'操作失败，请刷新后重试')
     await refresh()
   } finally {busy.value=false}
@@ -181,7 +188,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
   <ListWorkspace title="产品报价" register-label="报价档案" :loading="loading" :error="error"
     :has-data="Boolean(data)" :total="data?.total" count-unit="条报价版本" :page="data?.page" :page-size="data?.page_size"
     :refresh="()=>refresh()" :disabled="busy" :filters-active="filtersActive" :reset-filters="resetFilters"
-    create-label="新建报价" table-hint="左右滑动表格，查看完整报价资料"
+    :create-label="canWrite?'新建报价':undefined" table-hint="左右滑动表格，查看完整报价资料"
     @create="edit()" @page-change="refresh">
     <template #filters>
       <div class="crm-search-field"><label for="quote-search">搜索报价</label><el-input id="quote-search" v-model="keyword" :prefix-icon="Search" clearable placeholder="单号、客户或主题" aria-label="搜索报价" /></div>
@@ -227,6 +234,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
       <header class="document-title">
         <h2>{{detail.title || '产品报价单'}}</h2>
         <span class="crm-status" :data-tone="statusTone(detail.status)">{{detail.status}}</span>
+        <span v-if="!detail.expired&&['已报价','草稿'].includes(detail.status)&&Date.parse(detail.valid_until+'T23:59:59+08:00')-Date.now()<3*86400000" class="sales-warning">即将过期</span>
         <span v-if="detail.converted_at" class="muted">已转单</span>
         <span v-if="detail.expired && ['草稿','已报价'].includes(detail.status)" class="sales-warning">已过期</span>
         <div class="workspace-actions quote-actions" role="group" aria-label="报价操作">
@@ -235,7 +243,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
             <el-button type="primary" :disabled="actionsDisabled">客户反馈<el-icon><ArrowDown/></el-icon></el-button>
             <template #dropdown><el-dropdown-menu><el-dropdown-item v-for="[action,label] in feedbackActions" :key="action" :command="action">{{label}}</el-dropdown-item></el-dropdown-menu></template>
           </el-dropdown>
-          <el-button v-for="([action,label],index) in mainActions" :type="index===0&&!feedbackActions.length?'primary':undefined" :key="action" :disabled="actionsDisabled" @click="act(action,label)">{{label}}</el-button>
+          <el-button v-for="([action,label],index) in mainActions" :type="index===0&&!feedbackActions.length?'primary':undefined" :key="action" :disabled="actionsDisabled||(action==='convert'&&(!control||control.pending||control.blocked))" @click="act(action,label)">{{label}}</el-button>
           <el-button :disabled="actionsDisabled" title="打开打印预览，可打印或另存为 PDF" @click="print">打印 / PDF</el-button>
           <el-dropdown v-if="secondaryActions.length||(canWrite&&detail.status==='草稿')" trigger="click" :disabled="actionsDisabled" @command="menuAction">
             <el-button :disabled="actionsDisabled">更多<el-icon><ArrowDown/></el-icon></el-button>
@@ -246,6 +254,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
           </el-dropdown>
         </div>
       </header>
+      <QuoteDelivery :key="detail.quotation_id+detail.version" :quote="detail" @control="control=$event"/>
       <div class="quote-context">
         <div><strong>{{quotationCustomer(detail).customer_name}}</strong>
           <span>{{detail.quotation_number}}</span>

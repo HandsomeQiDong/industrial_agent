@@ -23,6 +23,7 @@ const frameMounted = ref(workspace.agentOpen && !agentAdapter.value)
 const frameRevision = ref(0)
 const frame = ref(null)
 const frameFailed = ref(false)
+const checking = ref(false)
 const panel = ref(null)
 const settingsOpen = ref(false)
 let opener
@@ -43,6 +44,19 @@ watch(() => workspace.agentOpen, async open => {
 watch(agentAdapter, adapter => {
   if (!adapter && workspace.agentOpen) frameMounted.value = true
 })
+watch([()=>workspace.agentOpen,frameMounted,dshUrl,frameRevision,agentAdapter,activeDshError],([open,mounted,url,,adapter,invalid],_,cleanup)=>{
+  checking.value=false
+  if(!open||!mounted||!url||adapter||invalid)return
+  checking.value=true
+  const controller=new AbortController()
+  let stale=false
+  const timer=setTimeout(()=>{if(!stale){frameFailed.value=true;checking.value=false;controller.abort()}},8000)
+  cleanup(()=>{stale=true;clearTimeout(timer);controller.abort()})
+  // Browsers can fire iframe load for network error pages as well.
+  window.fetch(url,{mode:'no-cors',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:controller.signal})
+    .then(response=>{if(!stale&&response.type!=='opaque'&&!response.ok)frameFailed.value=true})
+    .catch(()=>{if(!stale)frameFailed.value=true}).finally(()=>{clearTimeout(timer);if(!stale)checking.value=false})
+},{immediate:true})
 function reloadFrame() {
   settingsOpen.value = false
   frameFailed.value = false
@@ -124,11 +138,17 @@ function attach(file) {
       <!-- Keep the browsing context mounted across closing, routing, resizing and fullscreen changes. -->
       <p v-if="!dshConnection.ready && !agentAdapter" role="status">正在读取 DSH 入口配置…</p>
       <section v-if="activeDshError && !agentAdapter" class="dsh-error" role="alert"><p>{{activeDshError}}</p><router-link :to="{name:'system.configuration',query:{tab:'services'}}">设置 DSH 服务地址</router-link></section>
-      <iframe v-if="frameMounted && dshConnection.ready && dshUrl && !activeDshError" v-show="!agentAdapter && !diagnostic && !frameFailed" ref="frame" :key="frameRevision" :src="dshUrl"
-        class="dsh-frame" title="DSH 原生 AI 工作区" @load="frameFailed = false" @error="frameFailed = true"></iframe>
-      <section v-if="frameFailed && !agentAdapter && !diagnostic" class="dsh-error" role="alert">
-        <h2>无法载入 DSH 工作区</h2><p>请检查 DSH 连接，或在原生页面完成设备配对与登录。</p>
-        <el-button @click="reloadFrame">重新加载 DSH</el-button>
+      <p v-if="checking" role="status">正在检查 DSH 连接…</p>
+      <div v-if="frameMounted && dshConnection.ready && dshUrl && !activeDshError && !agentAdapter && !diagnostic && !checking && !frameFailed" class="dsh-help">
+        <small>若连接被拒绝，请核对 DSH 服务地址</small>
+        <el-button link type="primary" @click="reloadFrame">重新检查</el-button>
+        <a :href="dshUrl" target="_blank" rel="noopener noreferrer">单独打开</a>
+      </div>
+      <iframe v-if="frameMounted && dshConnection.ready && dshUrl && !activeDshError" v-show="!agentAdapter && !diagnostic && !frameFailed && !checking" ref="frame" :key="frameRevision" :src="dshUrl"
+        class="dsh-frame" title="DSH 原生 AI 工作区" @error="frameFailed = true"></iframe>
+      <section v-if="frameFailed && !checking && !agentAdapter && !diagnostic" class="dsh-error" role="alert">
+        <h2>无法载入 DSH 工作区</h2><p>{{desiredDsh.loopback?'当前地址指向你的电脑，请在系统配置中核对服务器地址。':'连接失败或超时，请检查服务地址与网络，或打开原生页面完成配对。'}}</p>
+        <el-button @click="reloadFrame">重新检查并加载 DSH</el-button>
         <a :href="dshUrl" target="_blank" rel="noopener noreferrer">打开 DSH 原生页面</a>
       </section>
       <div v-if="agentAdapter && !diagnostic" class="agent-input-area">

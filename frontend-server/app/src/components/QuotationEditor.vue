@@ -9,6 +9,8 @@ import { Tickets, Document, Box, Van } from '@element-plus/icons-vue'
 import { ElMessageBox } from 'element-plus'
 import { baseData, baseDataError, loadBaseData, defaultCode, currencyLabel, currencySymbol, formatAmount } from '../stores/baseData.js'
 import '../assets/styles/business-document.css'
+import SalesLineHint from './SalesLineHint.vue'
+import {getSales} from '../composables/useSalesFlow.js'
 import EditableDocumentTable from './common/EditableDocumentTable.vue'
 import ProductAttributes from './ProductAttributes.vue'
 import QuotationProductPicker from './QuotationProductPicker.vue'
@@ -30,9 +32,28 @@ const emit = defineEmits(['close','saved'])
 const numbering=useNumberReservation('quotations',Boolean(props.quote),()=>emit('close'))
 const axios=numbering.client(baseAxios)
 const today = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Shanghai'}).format(new Date())
-const defaults = { title:'', customer_id:props.initialCustomer?.customer_id||'', seller_name:brand.company, owner_name:props.initialCustomer?.owner_name||currentUser.value?.username || '',
-  currency:props.quote?.currency || defaultCode('currency'), quote_date:today, valid_until:today, delivery_date:today, delivery_address:props.initialCustomer?.shipping_address||props.initialCustomer?.address||'', payment_terms:props.initialCustomer?.payment_terms||'', shipping_fee:'0', remark:'' }
+function plusDays(iso,days){
+ if(!iso||days==null)return ''
+ const d=new Date(iso+'T00:00:00Z')
+ d.setUTCDate(d.getUTCDate()+days)
+ return d.toISOString().slice(0,10)
+}
+const rules=ref({validity_days:30,lead_days:null})
+const selections=new WeakMap()
+function suggest(item,info,token){
+ if(selections.get(item)!==token || busy.value || token.currency!==form.value.currency)return
+ if(item.unit_price===token.price && info.price!=null)item.unit_price=token.price=String(info.price)
+ if(item.tax_percent===token.tax && info.tax!=null)item.tax_percent=token.tax=String(info.tax)
+}
+const defaults = {price_reason:'', title:'', customer_id:props.initialCustomer?.customer_id||'', seller_name:brand.company, owner_name:props.initialCustomer?.owner_name||currentUser.value?.username || '',
+  currency:props.quote?.currency || defaultCode('currency'), quote_date:today, valid_until:plusDays(today,30), delivery_date:'', delivery_address:props.initialCustomer?.shipping_address||props.initialCustomer?.address||'', payment_terms:props.initialCustomer?.payment_terms||'', shipping_fee:'0', remark:'' }
 const form = ref(Object.fromEntries(Object.keys(defaults).map(k => [k, props.quote?.[k] ?? defaults[k]])))
+watch(()=>[form.value.quote_date,rules.value],([day,rule],[oldDay,oldRule])=>{
+ if(props.quote||!day)return
+ for(const [field,key] of [['valid_until','validity_days'],['delivery_date','lead_days']]){
+   if(form.value[field]===plusDays(oldDay,oldRule[key]))form.value[field]=plusDays(day,rule[key])
+ }
+},{flush:'sync'})
 const newItem = () => ({_product_snapshot:null,product_id:null,product:'',product_model:'',dn:'',pressure:'',material:'',connection:'',actuator:'',
   technical_requirements:'',quantity:1,unit:defaultCode('unit'),unit_price:'0',discount_percent:'0',tax_percent:'0'})
 const items = ref(props.quote ? props.quote.items.map(i => Object.fromEntries(Object.keys(newItem()).map(k => [k,k==='_product_snapshot'?(i.product_snapshot||null):k==='product_id'?(i.product_id||null):i[k] ?? '']))) : [newItem()])
@@ -49,12 +70,15 @@ const error = ref(''), catalogReady = ref(false), changingCurrency = ref(false)
 async function readCatalog(force=false) {
   const pristine=!guard.dirty.value, hadDraft=Boolean(guard.draft.value)
   try {
-    await loadBaseData(force)
+    const current=form.value
+    const [,config]=await Promise.all([loadBaseData(force),getSales('settings').catch(()=>null)])
+    const untouched=pristine && !hadDraft && current===form.value && !guard.dirty.value
+    if(config&&current===form.value&&!props.quote)rules.value=config
     if(!form.value.currency)form.value.currency=defaultCode('currency')
     items.value.forEach(item=>{if(!item.unit)item.unit=defaultCode('unit')})
     catalogReady.value=true
     // Async defaults are not user edits. Never discard a stored restorable draft.
-    if(pristine && !hadDraft)guard.markSaved()
+    if(untouched)guard.markSaved()
   } catch { catalogReady.value=false }
 }
 onMounted(()=>{readCatalog();nextTick(resizeRemark)})
@@ -126,6 +150,11 @@ const columns = [
   {key:'net_amount',label:'未税金额',width:116,readonly:true,numeric:true},
 ]
 function selectProduct(item, product) {
+  if(item.product_id && item.product_id!==product.product_id){
+    item.unit_price='0'
+    item.tax_percent='0'
+  }
+  selections.set(item,{price:item.unit_price,tax:item.tax_percent,currency:form.value.currency})
   item._product_snapshot=JSON.parse(JSON.stringify(product))
   item.product_id=product.product_id
   item.product = product.product_name
@@ -176,12 +205,17 @@ const technicalFields = [['dn','DN'],['pressure','公称压力'],['material','�
               </div>
             </template>
           </EditableDocumentTable>
+<template v-for="(item,i) in items" :key="i">
+ <SalesLineHint v-if="item.product_id" :item="item" :index="i" :customer="form.customer_id" :currency="form.currency" :selection="selections.get(item)" @suggest="(info,token)=>suggest(item,info,token)" />
+ <small v-else-if="item.product">第 {{i+1}} 行未关联产品档案，请先关联以核对库存和 BOM。</small>
+</template>
         </section>
         <section class="quote-form-card" aria-labelledby="quote-commercial-title"><div class="quote-card-heading"><el-icon aria-hidden="true"><Van/></el-icon><h3 id="quote-commercial-title">商务与交付</h3></div>
         <CompactForm title="商务与交付" class="quote-commercial-fields" :disabled="busy">
           <FormField label="运费（含税）" required><span class="quote-money-input"><span v-if="currencySymbol(form.currency)" aria-hidden="true">{{currencySymbol(form.currency)}}</span><input v-model="form.shipping_fee" inputmode="decimal" required aria-label="含税运费" :title="'含税运费 · '+currencyLabel(form.currency)" /></span></FormField>
           <FormField label="付款条件"><input v-model="form.payment_terms" aria-label="付款条件" :title="form.payment_terms" /></FormField>
           <FormField label="交货地点"><input v-model="form.delivery_address" aria-label="交货地点" :title="form.delivery_address" /></FormField>
+          <FormField class="quote-remark" label="调价原因" v-if="items.some(i=>i.product_id)"><input v-model="form.price_reason" maxlength="500" placeholder="修改建议单价时填写" /></FormField>
           <FormField class="quote-remark" label="报价备注"><textarea ref="remarkInput" v-model="form.remark" rows="2" aria-label="报价备注" @input="resizeRemark" /></FormField>
         </CompactForm></section>
       </div>

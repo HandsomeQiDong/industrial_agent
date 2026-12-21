@@ -22,6 +22,7 @@ export default defineConfig(({ mode }) => {
     '^/api/inventory/(?:options|requirements|items|racks|batches|documents|balances|ledger|export|workspace|attachments)(?:\\?|$)': { target: env.API_ORDERS_PROXY_TARGET || 'http://db-mcp:8000', changeOrigin: true },
     '^/api/(?:branding(?:/logo)?|settings(?:/(?:audit|rules|dsh))?|preferences)(?:\\?|$)': { target: env.API_ORDERS_PROXY_TARGET || 'http://db-mcp:8000', changeOrigin: true },
     '^/api/products(?:/(?:options|workspace|export|categories|category-history|templates|template-preview|reclassify|batch))?(?:\\?|$)': { target: env.API_ORDERS_PROXY_TARGET || 'http://db-mcp:8000', changeOrigin: true },
+    '/api/sales-flow': { target: env.API_ORDERS_PROXY_TARGET || 'http://db-mcp:8000', changeOrigin: true },
     '/api/sales-orders': { target: env.API_ORDERS_PROXY_TARGET || 'http://db-mcp:8000', changeOrigin: true },
     '/api/number-reservations': { target: env.API_ORDERS_PROXY_TARGET || 'http://db-mcp:8000', changeOrigin: true },
     '/api/base-data': { target: env.API_ORDERS_PROXY_TARGET || 'http://db-mcp:8000', changeOrigin: true },

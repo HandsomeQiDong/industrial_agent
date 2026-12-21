@@ -1,9 +1,13 @@
 <script setup>
+import SalesSource from './SalesSource.vue'
+import OrderProgress from './OrderProgress.vue'
+import SalesAccount from './SalesAccount.vue'
+import {useSalesFlow} from '../composables/useSalesFlow.js'
 import DocumentDrawer from './common/DocumentDrawer.vue'
 import DocumentSpecs from './common/DocumentSpecs.vue'
 import {formatAmount} from '../stores/baseData.js'
 import TableToolbar from './common/TableToolbar.vue'
-import { canWrite } from '../stores/auth.js'
+import { canSell as canWrite, currentUser } from '../stores/auth.js'
 import { computed, ref, watch } from 'vue'
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
@@ -12,8 +16,11 @@ import { usePageQuery } from '../composables/usePageQuery.js'
 import RequestState from './RequestState.vue'
 import OrderActivityEditor from './OrderActivityEditor.vue'
 const props = defineProps({ order: Object, disabled:Boolean })
-const emit = defineEmits(['edit'])
+const emit = defineEmits(['edit','updated'])
 const tab = usePageQuery('tab'), selectedLine=usePageQuery('line')
+const flow=useSalesFlow('tracking',()=>({id:props.order.order_id,v:props.order.version}))
+const progress=computed(()=>flow.data.value?.items?.[0])
+watch(tab,flow.refresh)
 const sections = {progress:'生产与履约', followups:'跟进记录', related:'关联单据', fees:'历史报价费用'}
 const active = computed(() => Object.hasOwn(sections,tab.value) ? tab.value : '')
 const page = ref(1)
@@ -60,23 +67,25 @@ const deliveryRisk=computed(()=>data.value&&!['已取消','已交付'].includes(
       <el-button @click="tab='related'">关联单据</el-button>
     </div>
   </div>
-  <dl class="order-summary-grid"><div><dt>成交客户</dt><dd><router-link v-if="order.customer_id" :to="{name:'sales.customers',query:{customer:order.customer_id}}">{{order.customer}}</router-link><span v-else>{{order.customer}} · 未关联档案</span></dd></div>
+  <dl class="order-summary-grid"><div><dt>成交客户</dt><dd><SalesSource v-if="order.customer_id" :to="{name:'sales.customers',query:{customer:order.customer_id}}">{{order.customer}}</SalesSource><span v-else>{{order.customer}} · 未关联档案</span></dd></div>
   <div><dt>销售负责人</dt><dd>{{order.owner_name||'未分配'}}</dd></div><div><dt>{{order.items_count>1?'最近承诺交付日期':'承诺交付日期'}}</dt><dd>{{order.due_date}} <span :class="{'order-risk':deliveryRisk}">{{error?'交付情况暂未读取':deliveryText}}</span></dd></div>
   <div><dt>{{legacy?'历史货款（元）':'未税货款（元）'}}</dt><dd class="order-amount">{{price(order.amount)}}</dd></div>
-  <div><dt>来源报价</dt><dd><router-link v-if="data?.quote" :to="{name:'sales.quotes',query:{quote:data.quote.quotation_id}}">{{data.quote.quotation_number}} / V{{data.quote.revision}}</router-link><span v-else>{{loading?'正在读取':error?'读取失败':'独立建单 / 历史未关联'}}</span></dd></div>
-  <div><dt>预计交付日期</dt><dd>{{order.estimated_delivery_date||'未完成评估'}}</dd></div><div><dt>实际交付日期</dt><dd>{{order.actual_delivery_date||(order.status==='已取消'?'不适用':'尚未全部交付')}}</dd></div><div><dt>下单日期 / 优先级</dt><dd>{{order.order_date}} · {{priority(order.priority)}}</dd></div></dl>
-  <div v-if="data" class="order-related-strip">生产计划 {{data.related_counts.plans}} 项 · 生产工单 {{data.related_counts.work_orders}} 份</div></header>
+  <div><dt>来源报价</dt><dd><SalesSource v-if="data?.quote" :to="{name:'sales.quotes',query:{quote:data.quote.quotation_id}}">{{data.quote.quotation_number}} / V{{data.quote.revision}}</SalesSource><span v-else>{{loading?'正在读取':error?'读取失败':'独立建单 / 历史未关联'}}</span></dd></div>
+  <div><dt>预计交付日期</dt><dd>{{progress?.eta||progress?.lines.find(l=>!l.eta&&l.stage!==6)?.basis||flow.error.value||(flow.loading.value?'正在评估':'已取消')}}</dd></div><div><dt>实际交付日期</dt><dd>{{progress?.signed_date||order.actual_delivery_date||(order.status==='已取消'?'不适用':'尚未全部交付')}}</dd></div><div><dt>下单日期 / 优先级</dt><dd>{{order.order_date}} · {{priority(order.priority)}}</dd></div></dl>
+  <div v-if="data" class="order-related-strip">生产计划 {{progress?.plans??data.related_counts.plans}} 项 · 生产工单 {{progress?.works??data.related_counts.work_orders}} 份</div></header>
+  <div v-if="progress?.risks.length" class="order-risk">{{progress.risks.join(' · ')}}</div>
+  <SalesAccount @updated="flow.refresh" v-if="currentUser?.sales_job!=='planner'" :key="order.order_id+order.version" :id="order.order_id"/>
   <OrderActivityEditor v-if="kind" :order-id="order.order_id" :kind="kind" :record="editing" @close="kind=''" @saved="saved" />
   <p v-if="error" class="order-load-error" role="alert">关联与履约资料读取失败。<el-button text @click="refresh()">重新读取</el-button></p>
     <h4 class="order-section-title">产品明细 <small>{{lines.length}} 项产品 · 金额单位：人民币</small></h4>
       <el-table :data="lines" row-key="order_id" class="order-lines-table" :row-class-name="({row})=>row.order_id===selectedLine?'crm-row-selected':''">
-      <el-table-column prop="line_number" label="行号" width="60"/><el-table-column label="产品 / 编号" min-width="190"><template #default="{row}"><router-link v-if="row.product_id" :to="{name:'process.products',query:{product:row.product_id}}">{{row.product}}</router-link><span v-else>{{row.product}}</span><small class="crm-secondary">{{row.product_snapshot?.product_code||'临时 / 历史产品'}}</small></template></el-table-column>
+      <el-table-column prop="line_number" label="行号" width="60"/><el-table-column label="产品 / 编号" min-width="190"><template #default="{row}"><SalesSource v-if="row.product_id" :to="{name:'process.products',query:{product:row.product_id}}">{{row.product}}</SalesSource><span v-else>{{row.product}}</span><small class="crm-secondary">{{row.product_snapshot?.product_code||'临时 / 历史产品'}}</small></template></el-table-column>
       <el-table-column prop="product_model" label="规格型号" min-width="110"/><el-table-column label="数量" min-width="85" align="right"><template #default="{row}">{{row.quantity}} {{row.unit}}</template></el-table-column>
       <el-table-column :label="legacy?'单价（原口径）':'未税原价'" min-width="110" align="right"><template #default="{row}">{{(legacy?row.unit_price:row.line_unit_price)??'未定价'}}</template></el-table-column>
       <el-table-column v-if="!legacy" label="折扣 / 税率" min-width="110" align="right"><template #default="{row}">{{row.discount_percent}}% / {{row.tax_percent}}%</template></el-table-column>
-      <el-table-column label="货款（元）" min-width="120" align="right"><template #default="{row}">{{price(row.line_net_amount)}}</template></el-table-column>
+      <el-table-column :label="legacy?'历史货款（元）':'未税货款（元）'" min-width="120" align="right"><template #default="{row}">{{price(row.line_net_amount)}}</template></el-table-column>
       <el-table-column prop="status" label="明细状态" min-width="100"/><el-table-column prop="due_date" label="承诺交付日期" min-width="135"/>
-      <el-table-column label="库存与交付" min-width="155"><template #default="{row}"><router-link :to="{name:'inventory.movements',query:{kind:'销售出库',order:row.order_id}}">销售出库</router-link> · <router-link :to="{name:'sales.deliveries',query:{order:row.order_id}}">物流与签收</router-link></template></el-table-column>
+      <el-table-column label="库存与交付" min-width="155"><template #default="{row}"><SalesSource :to="{name:'inventory.movements',query:{kind:'销售出库',order:row.order_id}}">销售出库</SalesSource> · <SalesSource :to="{name:'sales.deliveries',query:{order:row.order_id}}">物流与签收</SalesSource></template></el-table-column>
       <el-table-column label="成交技术资料" min-width="180"><template #default="{row}"><DocumentSpecs :item="row" :note="note(row)" /></template></el-table-column></el-table>
       <section class="order-commercial"><h4 class="order-section-title">商务与交付</h4><dl class="order-summary-grid"><div><dt>付款条件</dt><dd>{{order.payment_terms||lines.find(row=>row.legacy_commercial)?.legacy_commercial?.付款条件||'未登记'}}</dd></div><div><dt>交货地点</dt><dd>{{order.delivery_address||lines.find(row=>row.legacy_commercial)?.legacy_commercial?.交货地点||'未登记'}}</dd></div>
       <div><dt>{{legacy?'来源报价运费（整份报价）':'运费（含税）'}}</dt><dd>{{legacy?(data?.quote?formatAmount(data.quote.shipping_fee):lines.find(row=>row.legacy_commercial)?.legacy_commercial?.报价单运费??'未登记'):formatAmount(order.shipping_fee)}} {{legacy?(data?.quote?.currency||'（来源币种未登记）'):'元'}}</dd></div><div><dt>{{legacy?'计价说明':'税额合计（元）'}}</dt><dd>{{legacy?'保留历史货款口径，报价税费和运费未分摊':price(order.tax_total)}}</dd></div></dl>
@@ -84,11 +93,12 @@ const deliveryRisk=computed(()=>data.value&&!['已取消','已交付'].includes(
       <footer class="order-audit"><span>创建：{{order.created_by}} · {{time(order.created_at)}}</span><span>最近更新：{{order.updated_by}} · {{time(order.updated_at)}}</span></footer>
     <DocumentDrawer :open="Boolean(active)" :title="(sections[active] || '订单资料')+' · '+order.order_id" wide @close="tab=''">
     <template v-if="active==='progress'">
-      <TableToolbar :loading="loading" :refresh="()=>refresh()" />
+      <TableToolbar :loading="loading||flow.loading.value" :refresh="()=>{refresh();flow.refresh()}" />
+      <p v-if="flow.error.value" role="alert">{{flow.error.value}}</p>
+      <OrderProgress :doc="progress" :busy="flow.busy.value" :write="flow.write" @updated="refresh();emit('updated')"/>
       <RequestState :loading="loading" :error="error" @retry="refresh()">
         <template v-if="data">
-          <h4 class="order-section-title">实际执行情况</h4><p class="order-help">生产数量来自真实报工；履约节点由业务人员登记。不同单位分别显示。</p><el-table :data="lines"><el-table-column label="产品 / 明细行" min-width="180"><template #default="{row}">{{row.product}} · 第{{row.line_number}}行</template></el-table-column><el-table-column label="订单 / 已确认计划" min-width="165" align="right"><template #default="{row}">{{row.quantity}} / {{row.planned_quantity??'读取中'}} {{row.unit}}</template></el-table-column><el-table-column label="合格报工" min-width="130" align="right"><template #default="{row}">{{row.report_count?row.good_quantity+' '+row.unit:'暂无报工记录'}}</template></el-table-column><el-table-column label="计划 / 工单" min-width="115"><template #default="{row}">{{row.plan_count??'—'}} / {{row.work_order_count??'—'}}</template></el-table-column><el-table-column label="生产计划" min-width="120"><template #default="{row}"><router-link :to="{name:'planning.plans',query:{order:row.order_id}}">{{row.plan_count?'查看计划':'编制计划'}} →</router-link></template></el-table-column><el-table-column label="产品BOM" min-width="110"><template #default="{row}"><router-link v-if="row.bom_id" :to="{name:'process.bom',query:{bom:row.bom_id}}">查看BOM</router-link><span v-else>按计划选用</span></template></el-table-column></el-table>
-          <h4 class="order-section-title">生产计划与工单</h4><p v-if="!data.plans.length" class="order-help">尚未建立生产计划，可从上方对应产品行编制。</p><div v-else class="order-related-records"><router-link v-for="plan in data.plans.slice(0,20)" :key="plan.plan_id" :to="{name:'planning.plans',query:{plan:plan.plan_id}}">{{plan.plan_number}} · {{plan.product}} · {{plan.quantity}} {{plan.unit}} · {{plan.status}}</router-link></div><div v-if="data.work_orders.length" class="order-related-records"><router-link v-for="work in data.work_orders.slice(0,20)" :key="work.work_order_id" :to="{name:'planning.work-orders',query:{workOrder:work.work_order_id}}">{{work.work_order_number}} · {{work.product}} · {{work.status}}</router-link></div><p v-if="data.related_counts.plans>20||data.related_counts.work_orders>20" class="order-help">此处展示最近20项，可从对应产品行进入计划列表查看完整执行资料。</p>
+          <p v-if="!progress&&!flow.loading.value" class="order-help">生产计划与工单暂未读取，请刷新重试。</p>
           <div class="toolbar"><h3>履约节点</h3><el-button v-if="canWrite&&!data.milestones.length" :loading="saving" @click="initialize">建立标准节点</el-button></div>
           <p v-if="canWrite&&!data.milestones.length">尚未登记履约节点</p>
           <el-table v-else :data="data.milestones" row-key="milestone_id">
@@ -101,10 +111,10 @@ const deliveryRisk=computed(()=>data.value&&!['已取消','已交付'].includes(
             <el-table-column v-if="canWrite" label="操作" width="100"><template #default="{row}"><el-button v-if="!row.readonly" link type="primary" @click="editActivity('milestones',row)">更新</el-button><el-button v-else link :disabled="disabled" @click="$emit('edit',order)">订单资料</el-button></template></el-table-column>
           </el-table>
           <p class="activity-note">交付完成节点使用订单实际交付日期及状态，其他节点由业务人员登记。</p>
-          <div class="toolbar"><h3>最近 20 条生产事件</h3><router-link :to="{name:'events.feed',query:{order:order.order_id}}">查看全部事件 →</router-link></div>
+          <div class="toolbar"><h3>最近 20 条生产事件</h3><SalesSource :to="{name:'events.feed',query:{order:order.order_id}}">查看全部事件 →</SalesSource></div>
           <el-timeline v-if="data.events.length">
             <el-timeline-item v-for="event in data.events" :key="event.event_id" :timestamp="time(event.occurred_at)">
-              <router-link :to="{name:'events.feed',query:{event:event.event_id}}">{{event.title}}</router-link>
+              <SalesSource :to="{name:'events.feed',query:{event:event.event_id}}">{{event.title}}</SalesSource>
               <small class="object-detail">{{event.event_type}} · {{event.source}}</small>
             </el-timeline-item>
           </el-timeline>
@@ -140,7 +150,7 @@ const deliveryRisk=computed(()=>data.value&&!['已取消','已交付'].includes(
       </RequestState>
     </template>
     <template v-else-if="active==='related'">
-      <RequestState :loading="loading" :error="error" @retry="refresh()"><dl class="order-summary-grid"><div><dt>客户档案</dt><dd><router-link v-if="order.customer_id" :to="{name:'sales.customers',query:{customer:order.customer_id}}">{{order.customer}}</router-link><span v-else>历史未关联</span></dd></div><div><dt>来源报价</dt><dd><router-link v-if="data?.quote" :to="{name:'sales.quotes',query:{quote:data.quote.quotation_id}}">{{data.quote.quotation_number}} / V{{data.quote.revision}}</router-link><span v-else>独立建单 / 历史未关联</span></dd></div></dl><el-table :data="lines"><el-table-column label="明细行" width="80"><template #default="{row}">{{row.line_number}}</template></el-table-column><el-table-column prop="product" label="产品" min-width="160"/><el-table-column label="产品档案" min-width="160"><template #default="{row}"><router-link v-if="row.product_id" :to="{name:'process.products',query:{product:row.product_id}}">{{row.product_snapshot?.product_code}}</router-link><span v-else>未关联</span></template></el-table-column><el-table-column label="计划及执行" min-width="180"><template #default="{row}"><router-link :to="{name:'planning.plans',query:{order:row.order_id}}">生产计划</router-link> · <router-link :to="{name:'planning.work-orders',query:{order:row.order_id}}">工单与报工</router-link></template></el-table-column><el-table-column label="产品BOM" min-width="110"><template #default="{row}"><router-link v-if="row.bom_id" :to="{name:'process.bom',query:{bom:row.bom_id}}">查看</router-link><span v-else>未直接关联</span></template></el-table-column></el-table><p class="order-help">客户及产品展示成交时快照；打开档案可查看当前资料。生产仍引用原执行明细ID，历史关联保持。</p></RequestState>
+      <RequestState :loading="loading" :error="error" @retry="refresh()"><dl class="order-summary-grid"><div><dt>客户档案</dt><dd><SalesSource v-if="order.customer_id" :to="{name:'sales.customers',query:{customer:order.customer_id}}">{{order.customer}}</SalesSource><span v-else>历史未关联</span></dd></div><div><dt>来源报价</dt><dd><SalesSource v-if="data?.quote" :to="{name:'sales.quotes',query:{quote:data.quote.quotation_id}}">{{data.quote.quotation_number}} / V{{data.quote.revision}}</SalesSource><span v-else>独立建单 / 历史未关联</span></dd></div></dl><el-table :data="lines"><el-table-column label="明细行" width="80"><template #default="{row}">{{row.line_number}}</template></el-table-column><el-table-column prop="product" label="产品" min-width="160"/><el-table-column label="产品档案" min-width="160"><template #default="{row}"><SalesSource v-if="row.product_id" :to="{name:'process.products',query:{product:row.product_id}}">{{row.product_snapshot?.product_code}}</SalesSource><span v-else>未关联</span></template></el-table-column><el-table-column label="计划及执行" min-width="180"><template #default="{row}"><SalesSource :to="{name:'planning.plans',query:{order:row.order_id}}">生产计划</SalesSource> · <SalesSource :to="{name:'planning.work-orders',query:{order:row.order_id}}">工单与报工</SalesSource></template></el-table-column><el-table-column label="产品BOM" min-width="110"><template #default="{row}"><SalesSource v-if="row.bom_id" :to="{name:'process.bom',query:{bom:row.bom_id}}">查看</SalesSource><span v-else>未直接关联</span></template></el-table-column></el-table><p class="order-help">客户及产品展示成交时快照；打开档案可查看当前资料。生产仍引用原执行明细ID，历史关联保持。</p></RequestState>
     </template>
     <template v-else-if="active==='fees' && legacy">
       <section v-for="row in lines.filter(row=>row.legacy_commercial)" :key="row.order_id">

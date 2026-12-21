@@ -12,6 +12,7 @@ const views = {
   screen: () => import('../views/dashboard/FactoryScreen.vue'),
   records: () => import('../views/operations/RegisterView.vue'),
   purchaseOrders: () => import('../views/procurement/PurchaseWorkspace.vue'),
+  orderTracking: () => import('../views/operations/OrderTracking.vue'),
   salesOrders: () => import('../views/operations/SalesOrders.vue'),
   customers: () => import('../views/operations/CustomerManagement.vue'),
   quotations: () => import('../views/operations/Quotations.vue'),
@@ -32,6 +33,7 @@ const views = {
 export const router = createRouter({
   history: createWebHashHistory(),
   routes: [
+    { path:'/quotation-receipt',name:'quote.receipt',component:()=>import('../views/QuotationReceipt.vue'),meta:{title:'确认报价'} },
     { path: '/login', name: 'login', component: () => import('../views/LoginView.vue'), meta: { title: '账号登录' } },
     { path: '/account/password', name: 'account.password', component: () => import('../views/PasswordChange.vue'), meta: {title:'修改登录密码'} },
     { path: '/', name:'home', component:{render:()=>null} },
@@ -45,10 +47,11 @@ export const router = createRouter({
   ]
 })
 router.beforeEach(async to => {
-  if (to.name === 'login') return
+  if (['login','quote.receipt'].includes(to.name)) return
   try { await checkSession() } catch { return { name: 'login', query: { redirect: to.fullPath } } }
   if (!currentUser.value) return { name: 'login', query: { redirect: to.fullPath } }
   if(currentUser.value.must_change_password && to.name!=='account.password')return {name:'account.password'}
+  if(currentUser.value.sales_job&&(to.name==='home'||to.meta.id&&!pageAllowed(to.meta)))return {name:'sales.tracking'}
   if(to.name==='home')return {name:pages.some(page=>page.id===preferences.home_page&&pageAllowed(page)&&page.view!=='planned')?preferences.home_page:'overview.cockpit'}
   if(to.meta.id && !pageAllowed(to.meta))return {name:'overview.cockpit'}
 })

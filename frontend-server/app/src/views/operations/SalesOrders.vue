@@ -4,7 +4,7 @@ import ColumnFilter from '../../components/common/ColumnFilter.vue'
 import DocumentWorkspace from '../../components/common/DocumentWorkspace.vue'
 import RowActions from '../../components/common/RowActions.vue'
 import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
-import { canWrite } from '../../stores/auth.js'
+import { canSell as canWrite } from '../../stores/auth.js'
 import { Search, Star, StarFilled } from '@element-plus/icons-vue'
 import { computed, ref, watch } from 'vue'
 import axios from 'axios'
@@ -81,7 +81,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
 <ListWorkspace title="销售订单" register-label="订单档案" :loading="loading" :error="error"
     :has-data="Boolean(data)" :total="data?.total" count-unit="条订单" :page="data?.page" :page-size="data?.page_size"
     :refresh="()=>refresh()" :disabled="writing || editorOpen" :filters-active="filtersActive" :reset-filters="resetFilters"
-    :create-label="'新增订单'" @create="openEditor()" @page-change="refresh">
+    :create-label="canWrite?'新增订单':undefined" @create="openEditor()" @page-change="refresh">
     <template #filters>
       <div v-if="customer" class="crm-search-field"><span>正在查看关联客户的订单</span><el-button text size="small" @click="customer = ''">显示全部客户</el-button></div>
         <div class="crm-search-field"><label for="sales-order-search">搜索订单</label>
@@ -103,7 +103,8 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
           <el-table-column label="订单状态" min-width="110">
           <template #header><ColumnFilter label="订单状态" :model-value="category" :options="data?.categories||[]" :allow-empty="false" @apply="category=$event.value"/></template><template #default="{row}"><span class="crm-status" :data-tone="statusTone(row.status)">{{ row.status }}</span></template></el-table-column>
           <el-table-column label="数量" min-width="90" align="right"><template #default="{row}">{{ row.quantity==null?row.items_count+'项产品':row.quantity+' '+row.unit }}</template></el-table-column>
-          <el-table-column label="货款（元）" min-width="130" align="right"><template #default="{row}"><span class="sales-amount">{{ row.amount ?? '未定价' }}</span></template></el-table-column>
+          <el-table-column label="含税总额（元）" min-width="140" align="right"><template #default="{row}">{{row.grand_total??'—'}}</template></el-table-column>
+          <el-table-column label="未税货款（元）" min-width="130" align="right"><template #default="{row}"><span class="sales-amount">{{row.pricing_mode==='legacy'?'历史货款 ':''}}{{ row.amount ?? '未定价' }}</span></template></el-table-column>
           <el-table-column prop="due_date" label="承诺交付" min-width="120" />
           <el-table-column label="销售负责人" min-width="110"><template #default="{row}">{{ row.owner_name || '未分配' }}</template></el-table-column>
           <el-table-column v-if="canWrite" label="操作" width="114" fixed="right"><template #default="{row}">
@@ -116,7 +117,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
         </el-table>
   </ListWorkspace>
   <template #document>
-    <OrderWorkspace v-if="current" :key="current.order_id" :order="current" :disabled="loading || writing || Boolean(error)" @edit="openEditor" />
+    <OrderWorkspace v-if="current" :key="current.order_id" :order="current" :disabled="loading || writing || Boolean(error)" @edit="openEditor" @updated="refresh()" />
   </template>
   </DocumentWorkspace>
   <OrderEditor v-if="editorOpen" :order="editing" @close="editorOpen = false" @saved="saved" />
