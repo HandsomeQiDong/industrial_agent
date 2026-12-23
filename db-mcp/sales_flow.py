@@ -13,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse, Response
 from user_management import audit_context
 
-STAGES = ['未排产','已排产','生产中','已完工','已出库','已签收','已取消']
+STAGES = ['待排产','已排产','生产中','待发运','已发运','已签收','已取消']
 REASONS = {'NO_BOM':'无可用 BOM','NO_PROCESS':'无已发布工艺路线','NO_CAPACITY':'无可用产能数据',
            'NO_STOCK_DATA':'无库存数据','UNSCHEDULED':'未确认足量计划','SHORT':'库存不足'}
 
@@ -48,7 +48,7 @@ def assess(r):
         eta, basis = r['actual_delivery_date'], '已签收'
         causes.clear()
     elif r.get('stage') == 4:
-        basis = '已出库，待签收'
+        basis = '已发运，待签收'
         causes.clear()
     elif r.get('allocated',0) >= qty-r.get('shipped',0):
         eta, basis = today(), '本单已占用足量成品'
@@ -121,7 +121,7 @@ def tracking(c, params,team=None):
             if stage==3: flags.append('已完工未入库' if line['received']<line['good'] else '已完工未出库')
             if 0<line['signed']<line['quantity']: flags.append('部分签收')
             if 0<line['shipped']<line['quantity']: flags.append('部分出库')
-            if stage==1 and not line['planned']: flags.append('计划待确认')
+            if stage==0 and line['plan_count']: flags.append('计划待确认')
             line['risks']=flags
             risks.update(flags)
             if args['id']:
@@ -206,10 +206,10 @@ def review(c,q):
                 pending=bool(risks and not(saved and saved['approved'] and saved['snapshot']==facts)))
 
 
-def guard_quote(c,q,convert=False):
+def guard_quote(c,q,convert=False,light=False):
     check=review(c,q)
-    if check['pending']: raise ValueError('特价或超折扣报价须先经销售主管或管理员审批')
-    if check['unlinked']:raise ValueError('请先关联产品档案，再进行审批、发送或转单')
+    if not light and check['pending']: raise ValueError('特价或超折扣报价须先经销售主管或管理员审批')
+    if check['unlinked']:raise ValueError('请先关联产品档案' if light else '请先关联产品档案，再进行审批、发送或转单')
     if convert and check['bom_blocked']: raise ValueError('存在缺少可用 BOM 的自产产品，暂不能转单')
 
 

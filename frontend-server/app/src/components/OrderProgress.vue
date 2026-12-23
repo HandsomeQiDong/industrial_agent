@@ -48,7 +48,7 @@ async function change(){
  </template>
  <p><SalesSource v-for="p in line.plans" :key="p.plan_id" :to="{name:'planning.plans',query:{plan:p.plan_id}}">{{p.plan_number}} · {{p.status}}</SalesSource>
  <SalesSource v-for="w in line.works" :key="w.work_order_id" :to="{name:'planning.work-orders',query:{workOrder:w.work_order_id}}">{{w.work_order_number}} · {{w.status}}</SalesSource></p>
- <p>合格报工 {{line.good}} · 报废 {{line.scrap}} · 成品入库 {{line.received}} · 已出库 {{line.shipped}} · 已签收 {{line.signed}}
+ <p>合格报工 {{line.good}} · 报废 {{line.scrap}} · 成品入库 {{line.received}} · 已发运 {{line.shipped}} · 已签收 {{line.signed}}
  <SalesSource :to="{name:'sales.deliveries',query:{order:line.line_id}}">查看发运与签收</SalesSource></p>
  <p v-for="s in line.shipments" :key="s.document_id"><SalesSource :to="{name:'inventory.movements',query:{record:s.document_id}}">{{s.document_number}} · {{s.status}}</SalesSource>{{s.tracking_number}} {{s.signed_date}} {{s.batches}}</p>
  <details><summary>履约记录（{{line.history.length}}）</summary>

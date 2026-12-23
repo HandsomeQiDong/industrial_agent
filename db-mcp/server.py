@@ -20,6 +20,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 from dotenv import load_dotenv
 import sales_flow
+import sales_lite
 import quote_documents
 import sales_access
 from pydantic import (
@@ -167,9 +168,9 @@ def write_versioned_row(table, key, method, fields, actor=None):
             if team is not None:
                 if method!='POST':sales_access.check(conn,actor,'customer',identifier)
                 if method!='DELETE':
-                    if fields.get('owner_name') not in team:raise ValueError('请选择本团队销售负责人')
+                    if (method=='POST' or 'owner_name' in fields) and fields.get('owner_name') not in team:raise ValueError('请选择本团队销售负责人')
                     prior=None if method=='POST' else conn.execute('SELECT credit_limit FROM customers WHERE customer_id=%s',(identifier,)).fetchone()['credit_limit']
-                    if fields.get('credit_limit')!=prior:raise ValueError('信用额度请由财务维护')
+                    if 'credit_limit' in fields and fields['credit_limit']!=prior:raise ValueError('信用额度请由财务维护')
             return conn.execute(statement, tuple(params)).fetchall()
     return execute_sql(statement, tuple(params))
 
@@ -1350,9 +1351,13 @@ async def customers(request: Request) -> JSONResponse:
         ordering=CUSTOMER_SORTS[request.query_params.get('sort','updated_desc')]
     except (ValueError,KeyError):
         return JSONResponse({'error':'客户列表排序或每页数量无效'},status_code=422)
+    columns = "c.*, c.xmin::text AS version"
+    if request.query_params.get("recent_followup") == "1":
+        columns += """, (SELECT f.note FROM auth.sales_followups f WHERE f.customer_id=c.customer_id
+                         ORDER BY f.created_at DESC, f.id DESC LIMIT 1) AS recent_followup"""
     return await register_response(
         request,
-        query="c.*, c.xmin::text AS version",
+        query=columns,
         source="public.customers c",
         key="c.customer_id::text",
         sort=ordering,
@@ -1415,7 +1420,13 @@ async def write_customer(request: Request) -> JSONResponse:
         return JSONResponse({"error": "请使用 JSON 提交客户资料"}, status_code=415)
     model = {"POST": CustomerForm, "PUT": CustomerEdit, "DELETE": CustomerKey}[request.method]
     try:
-        fields = model.model_validate_json(await request.body()).model_dump()
+        data = model.model_validate_json(await request.body())
+        if sales_lite.enabled(request) and request.method in ("POST", "PUT"):
+            fields = data.model_dump(include=sales_lite.CUSTOMER_FIELDS, exclude_unset=True)
+            if request.method == "POST":
+                fields["owner_name"] = request.state.user["username"]
+        else:
+            fields = data.model_dump()
     except ValidationError as exc:
         name = ".".join(map(str, exc.errors()[0]["loc"]))
         return JSONResponse({"error": "客户字段无效：" + (name or "请求内容")}, status_code=422)
@@ -1754,7 +1765,7 @@ class ConvertedQuote(ValueError):
         self.order_id = order_id
 
 
-def mutate_quote(method, body, actor=None):
+def mutate_quote(method, body, actor=None, light=False):
     username = (actor or {}).get("username", "系统")
     with get_connection() as conn:
         if actor:
@@ -1762,6 +1773,7 @@ def mutate_quote(method, body, actor=None):
             if method!='POST':sales_access.check(conn,actor,'quote',body.quotation_id)
             if method in ('POST','PUT'):sales_access.check(conn,actor,'customer',body.customer_id)
         if method == "PATCH" and body.action == "convert":
+            sales_lite.configure(conn, light)
             conn.execute("SELECT public.inventory_lock_for_write()")
         if method in ("POST", "PUT"):
             if body.valid_until < body.quote_date or body.delivery_date < body.quote_date:
@@ -1831,7 +1843,7 @@ def mutate_quote(method, body, actor=None):
                 raise ValueError("仅已接受且未转单的报价可生成订单")
             if row["currency"] != "CNY":
                 raise ValueError("销售订单当前仅支持人民币，外币报价暂不可转单")
-            sales_flow.guard_quote(conn, row, convert=True)
+            sales_flow.guard_quote(conn, row, convert=True, light=light)
             order = conn.execute("SELECT public.convert_quotation_to_sales_order(%s) AS id", (body.quotation_id,)).fetchone()
             sales_flow.auto_plans(conn, order["id"], actor)
             sales_flow.event(conn,"quote",body.quotation_id,"生成订单",username,order_id=order["id"])
@@ -1844,7 +1856,7 @@ def mutate_quote(method, body, actor=None):
             }
             source, target = transitions[body.action]
             if body.action == "accept":
-                sales_flow.guard_quote(conn, row)
+                sales_flow.guard_quote(conn, row, light=light)
             if row["status"] != source or row["status"] in ("已作废", "已修订", "已接受"):
                 raise ValueError("当前状态不支持此操作")
             if body.action in ("publish", "accept") and row["expired"]:
@@ -1871,7 +1883,7 @@ async def write_quotation(request):
     try:
         model = {"POST": QuoteForm, "PUT": QuoteEdit, "PATCH": QuoteAction, "DELETE": QuoteKey}[request.method]
         body = model.model_validate_json(await request.body())
-        identifier = await run_in_threadpool(mutate_quote, request.method, body, request.state.user)
+        identifier = await run_in_threadpool(mutate_quote, request.method, body, request.state.user, sales_lite.enabled(request))
         result = {"quotation_id": identifier}
         if request.method == "PATCH" and body.action == "convert":
             rows = await run_in_threadpool(execute_sql, "SELECT order_id FROM sales_order_headers WHERE source_quotation_id=%s", (identifier,))

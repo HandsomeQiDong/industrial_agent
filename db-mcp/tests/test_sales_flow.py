@@ -45,7 +45,7 @@ def test_quote_link_and_tracking(client,customer):
     result=client.get(API,params=dict(op='tracking',id=oid))
     assert result.status_code==200,result.text
     doc=result.json()['items'][0]
-    assert doc['stage']=='未排产' and 'NO_BOM' in doc['lines'][0]['causes']
+    assert doc['stage']=='待排产' and 'NO_BOM' in doc['lines'][0]['causes']
     assert doc['grand_total']=='226.00'
     assert client.post(API,json=dict(op='plan',id=oid)).status_code==409
     assert client.post(API,json=dict(op='commitment',id=oid,original=doc['due_date'],date=str(TODAY+timedelta(days=31)),reason='客户调整')).status_code==200
@@ -131,6 +131,7 @@ def test_shipping_and_history(client,production,stock):
     from test_production_execution import action as work_action
     assert progress()['stage']=='生产中'
     assert work_action(client,target['work'],'finish').status_code==200
+    assert progress()['stage']=='待发运'
     assert '已完工未入库' in progress()['risks']
     params=dict(kind='生产入库',work_order_id=target['work'])
     def suggest():return client.get('/api/inventory/requirements',params=params).json()
@@ -151,7 +152,7 @@ def test_shipping_and_history(client,production,stock):
     assert float(suggest()['remaining'])==6
     outbound=document(client,target,'销售出库','6',order_id=oid)
     post(client,outbound)
-    assert progress()['stage']=='已出库'
+    assert progress()['stage']=='已发运'
     body={'shipment_id':str(uuid4()),'document_id':outbound['document_id'],'shipped_date':TODAY.isoformat()}
     response=client.post('/api/fulfillment/shipments',json=body)
     assert response.status_code==201,response.text
@@ -195,8 +196,10 @@ def test_capacity_to_draft(admin,customer,service,monkeypatch):
     assert result.status_code==200,result.text
     assert client.post(API,json=dict(op='plan',id=oid)).status_code==409
     def doc():return client.get(API,params=dict(op='tracking',id=oid)).json()['items'][0]
-    assert doc()['stage']=='已排产' and not doc()['eta']
+    assert doc()['stage']=='待排产' and not doc()['eta']
+    assert '计划待确认' in doc()['risks']
     assert act(client,result.json()['plan_id'],'confirm').status_code==200
+    assert doc()['stage']=='已排产'
     assert doc()['eta']==str(TODAY+timedelta(days=1))
 
 

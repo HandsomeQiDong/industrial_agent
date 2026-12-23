@@ -1,4 +1,5 @@
 <script setup>
+import { SALES_STAGES } from '../config/salesStages.js'
 import SalesSource from './SalesSource.vue'
 import OrderProgress from './OrderProgress.vue'
 import SalesAccount from './SalesAccount.vue'
@@ -59,7 +60,7 @@ const deliveryRisk=computed(()=>data.value&&!['已取消','已交付'].includes(
   <div class="sales-order-detail">
   <header><div class="document-title">
     <h2>{{order.order_id}}</h2>
-    <span class="crm-status" :data-tone="order.status==='已签收'?'success':order.status==='已出库'?'warning':'neutral'">{{order.status}}</span>
+    <span class="crm-status" :data-tone="order.status==='已签收'?'success':order.status==='已发运'?'warning':'neutral'">{{order.status}}</span>
     <div class="workspace-actions">
       <el-button v-if="canWrite" type="primary" :disabled="disabled" @click="$emit('edit',order)">编辑订单</el-button>
       <el-button @click="tab='progress'">生产与履约</el-button>
@@ -68,7 +69,7 @@ const deliveryRisk=computed(()=>data.value&&!['已取消','已交付'].includes(
     </div>
   </div>
   <el-steps v-if="progress&&progress.phase<6" simple :active="progress.phase===5?6:progress.phase" finish-status="success">
-    <el-step v-for="step in ['未排产','已排产','生产中','已完工','已出库','已签收']" :key="step" :title="step"/>
+    <el-step v-for="step in SALES_STAGES.slice(0, 6)" :key="step" :title="step"/>
   </el-steps>
   <dl class="order-summary-grid"><div><dt>成交客户</dt><dd><SalesSource v-if="order.customer_id" :to="{name:'sales.customers',query:{customer:order.customer_id}}">{{order.customer}}</SalesSource><span v-else>{{order.customer}} · 未关联档案</span></dd></div>
   <div><dt>销售负责人</dt><dd>{{order.owner_name||'未分配'}}</dd></div><div><dt>{{order.items_count>1?'最近承诺交付日期':'承诺交付日期'}}</dt><dd>{{order.due_date}} <span :class="{'order-risk':deliveryRisk}">{{error?'交付情况暂未读取':deliveryText}}</span></dd></div>

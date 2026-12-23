@@ -29,6 +29,7 @@ def body(document):
 
 def test_manual_document_one_header_two_execution_lines(client,customer):
     d=create(client,customer)
+    assert d['status']=='待排产'
     assert d['items_count']==2 and d['quantity'] is None and d['unit'] is None
     assert len(d['items'])==2 and {r['sales_order_id'] for r in d['items']}=={d['order_id']}
     assert Decimal(d['grand_total'])==Decimal(d['amount'])+Decimal(d['tax_total'])+Decimal('100')
@@ -64,6 +65,11 @@ def test_accepted_quote_converts_once_with_exact_totals_and_snapshots(client,cus
     changed=body(d);changed['shipping_fee']='200'
     assert client.put('/api/sales-orders',json=changed).status_code==409
     assert current(client,d['order_id'])['shipping_fee']==d['shipping_fee']
+    address=body(d)
+    address['delivery_address']='新交货地点'
+    assert client.put('/api/sales-orders',json=address).status_code==200
+    assert current(client,d['order_id'])['delivery_address']=='新交货地点'
+    assert read('SELECT delivery_address FROM quotations WHERE quotation_id=%s',(identifier,))[0]['delivery_address']=='原交货地点'
 
 def test_edit_cas_atomic_and_removed_line_identity(client,customer):
     d=create(client,customer);payload=body(d);first=d['items'][0]['order_id'];second=d['items'][1]['order_id']
@@ -129,13 +135,13 @@ def test_production_reports_still_reference_stable_document_line(client,customer
     first=workspace['items'][0]
     assert first['order_id']==line['order_id'] and first['good_quantity']==1 and first['planned_quantity']==2
     assert first['report_count']==1 and workspace['related_counts']=={'plans':1,'work_orders':1}
-    assert current(client,d['order_id'])['status']=='未排产'
+    assert current(client,d['order_id'])['status']=='待排产'
 
 
 def test_mixed_status_ignores_cancelled_lines_for_active_document(client,customer):
     d=create(client,customer);payload=body(d);payload['items'][1]['status']='已取消'
     response=client.put('/api/sales-orders',json=payload);assert response.status_code==200,response.text
-    d=current(client,d['order_id']);assert d['status']=='未排产'
+    d=current(client,d['order_id']);assert d['status']=='待排产'
     payload=body(d);payload['items'][0].update(status='已交付',actual_delivery_date=TODAY.isoformat())
     assert client.put('/api/sales-orders',json=payload).status_code==200
     assert current(client,d['order_id'])['status']=='已签收'

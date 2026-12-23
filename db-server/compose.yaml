@@ -58,6 +58,9 @@ services:
       - ./migrations/036_sales_access.sql:/docker-entrypoint-initdb.d/35-sales-access.sql:ro
       - ./migrations/037_quote_documents.sql:/docker-entrypoint-initdb.d/36-quote-documents.sql:ro
       - ./migrations/038_sales_fulfillment.sql:/docker-entrypoint-initdb.d/37-sales-fulfillment.sql:ro
+      - ./migrations/039_sales_status_unify.sql:/docker-entrypoint-initdb.d/38-sales-status-unify.sql:ro
+      - ./migrations/040_sales_credit_lite.sql:/docker-entrypoint-initdb.d/39-sales-credit-lite.sql:ro
+      - ./migrations/041_quote_order_address.sql:/docker-entrypoint-initdb.d/40-quote-order-address.sql:ro
 
     networks:
       - industrial-network

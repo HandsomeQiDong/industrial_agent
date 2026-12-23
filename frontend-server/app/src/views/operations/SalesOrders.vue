@@ -49,7 +49,7 @@ function selectOrder(id) {
   order.value = id
 }
 function statusTone(status) {
-  return { '已签收':'success','已出库':'info','已完工':'success','待生产': 'neutral', '生产中': 'info', '待发运': 'warning', '已交付': 'success', '已取消': 'neutral' }[status] || 'neutral'
+  return { '已签收':'success','已发运':'info','待排产':'neutral','已排产':'info', '生产中': 'info', '待发运': 'warning', '已取消': 'neutral' }[status] || 'neutral'
 }
 async function openEditor(row = null) {
   if(writing.value)return

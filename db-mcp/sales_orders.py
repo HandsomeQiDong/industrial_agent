@@ -7,6 +7,7 @@ import csv
 import io
 import json
 import psycopg
+import sales_lite
 from psycopg import sql
 from pydantic import BaseModel,ConfigDict,Field,StrictBool,ValidationError,model_validator
 from pydantic_core import to_jsonable_python
@@ -32,7 +33,7 @@ class Line(BaseModel):
     line_unit_price:Decimal|None=Field(default=None,ge=0,max_digits=16,decimal_places=4)
     discount_percent:Decimal=Field(default=Decimal(0),ge=0,le=100,max_digits=5,decimal_places=2)
     tax_percent:Decimal|None=Field(default=None,ge=0,le=100,max_digits=5,decimal_places=2)
-    status:Literal['待生产','生产中','待发运','已交付','已取消','未排产','已排产','已完工','已出库','已签收']='待生产'
+    status:Literal['待生产','生产中','待发运','已交付','已取消','待排产','已排产','已发运','已签收']='待生产'
     due_date:date
     estimated_delivery_date:date|None=None
     actual_delivery_date:date|None=None
@@ -96,7 +97,7 @@ def register_document_routes(mcp,get_connection,register_response,register_filte
         where=' WHERE '+' AND '.join(conditions) if conditions else ''
         out=io.StringIO()
         writer=csv.writer(out)
-        writer.writerow(['订单编号','客户','履约阶段','已出库','已签收','承诺交付','实际交付','最近更新','含税总额','来源报价'])
+        writer.writerow(['订单编号','客户','履约阶段','已发运','已签收','承诺交付','实际交付','最近更新','含税总额','来源报价'])
         with get_connection() as conn:
             for row in conn.execute("""SELECT d.order_id,d.customer,d.status,d.shipped,d.signed,d.due_date,
                     d.actual_delivery_date,d.updated_at,d.grand_total,q.quotation_number
@@ -114,8 +115,11 @@ def register_document_routes(mcp,get_connection,register_response,register_filte
             selected_value='public.resolve_sales_order(%s)',sort='d.order_date DESC,d.order_id',
             search=search,equals=equals,choices={'categories':'d.status'})
 
-    def mutate(method,body,user):
+    def mutate(method,body,user,light=False):
+        if light and method not in ('POST','PUT'):
+            raise ValueError('请在完整 ERP 中维护订单标记或取消订单')
         with get_connection() as conn:
+            sales_lite.configure(conn,light)
             audit_context(conn,user,'维护销售订单','订单表头及产品明细维护')
             from sales_access import check
             if method!='POST':check(conn,user,'order',body.order_id)
@@ -134,7 +138,18 @@ def register_document_routes(mcp,get_connection,register_response,register_filte
                 return body.order_id
             if method=='POST' and (body.order_id or body.version or any(line.line_id for line in body.items)):raise ValueError('订单及明细编号由系统生成')
             if method=='POST' and body.customer_id is None:raise ValueError('新增订单须选择客户档案')
-            previous={r['order_id']:r for r in conn.execute('SELECT * FROM public.orders WHERE sales_order_id=%s ORDER BY line_number',(body.order_id or '',)).fetchall()}
+            previous={}
+            if header:
+                rows=conn.execute('SELECT * FROM public.orders WHERE sales_order_id=%s ORDER BY line_number FOR UPDATE',
+                                  (body.order_id,)).fetchall()
+                previous={r['order_id']:r for r in rows}
+                if light:
+                    status=conn.execute('SELECT status FROM auth.sales_documents WHERE order_id=%s',
+                                        (body.order_id,)).fetchone()['status']
+                    sales_lite.guard_edit(body,header,previous,status)
+                    for row in conn.execute('SELECT line_id,fulfillment_status,actual_delivery_date AS fulfilled_on '
+                                            'FROM auth.sales_lines WHERE sales_order_id=%s',(body.order_id,)):
+                        previous[row['line_id']].update(row)
             identifiers={line.line_id for line in body.items if line.line_id}
             if not identifiers<=previous.keys():raise ValueError('订单明细不存在或不属于当前单据')
             mode=header['pricing_mode'] if header else 'standard'
@@ -149,7 +164,11 @@ def register_document_routes(mcp,get_connection,register_response,register_filte
                 if mode=='standard':values.update(line_unit_price=line.line_unit_price,discount_percent=line.discount_percent,tax_percent=line.tax_percent)
                 else:values['unit_price']=line.line_unit_price
                 prior=previous.get(line.line_id)
-                if line.status in ('未排产','已排产','已完工','已出库','已签收'):
+                if light:
+                    sales_lite.guard_fulfillment(line,prior)
+                    if prior:
+                        values.update(status=prior['status'],actual_delivery_date=prior['actual_delivery_date'])
+                elif line.status in ('待排产','已排产','已发运','已签收'):
                     if not prior:raise ValueError('履约阶段由来源单据更新')
                     values.update(status=prior['status'],actual_delivery_date=prior['actual_delivery_date'])
                 if mode=='standard' and not (header and header['source_quotation_id']):
@@ -157,9 +176,11 @@ def register_document_routes(mcp,get_connection,register_response,register_filte
                     if not prior or any(prior[k]!=values[k] for k in ('customer_id','product_id','line_unit_price','discount_percent','tax_percent')):
                         limit=rules['discount_limit']
                         if not line.product_id and (rules['require_bom'] or limit is not None):raise ValueError('请选择产品档案')
+                        if light and rules['require_bom']:
+                            sales_lite.check_bom(conn,line,body.customer_id)
                         price=price_info(conn,line.product_id,body.customer_id,'CNY')
                         net=line.line_unit_price*(100-line.discount_percent)
-                        if ((limit is not None and line.discount_percent>limit) or
+                        if not light and ((limit is not None and line.discount_percent>limit) or
                             (price['floor'] is not None and net<100*price['floor'])):
                             raise ValueError('低于底价或折扣超限，请从产品报价申请特价审批后转单')
                         base=prior['line_unit_price'] if prior else price['price']
@@ -195,7 +216,7 @@ def register_document_routes(mcp,get_connection,register_response,register_filte
         try:
             body={'POST':Document,'PUT':Document,'PATCH':Star,'DELETE':Key}[request.method].model_validate_json(await request.body())
             if request.method=='PUT' and (not body.order_id or not body.version):raise ValueError('修改订单须提供编号及版本')
-            result=await run_in_threadpool(mutate,request.method,body,request.state.user)
+            result=await run_in_threadpool(mutate,request.method,body,request.state.user,sales_lite.enabled(request))
             return JSONResponse({'order_id':result},status_code=201 if request.method=='POST' else 200)
         except ValidationError as exc:
             issue=exc.errors()[0];return JSONResponse({'error':str(issue.get('ctx',{}).get('error') or '订单字段无效：'+'.'.join(map(str,issue['loc'])))},status_code=422)

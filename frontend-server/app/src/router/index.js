@@ -34,6 +34,20 @@ const views = {
 export const router = createRouter({
   history: createWebHashHistory(),
   routes: [
+    {
+      path: '/sales-lite',
+      component: () => import('../views/sales-lite/SalesLiteLayout.vue'),
+      meta: { title: '销售工作台', lightSales: true },
+      redirect: { name: 'sales-lite.customers' },
+      children: [
+        { path: 'customers', name: 'sales-lite.customers', meta: { title: '客户关系' },
+          component: () => import('../views/sales-lite/SalesLiteCustomers.vue') },
+        { path: 'orders', name: 'sales-lite.orders', meta: { title: '销售订单' },
+          component: () => import('../views/sales-lite/SalesLiteOrders.vue') },
+        { path: 'tracking', name: 'sales-lite.tracking', meta: { title: '订单跟踪' },
+          component: () => import('../views/sales-lite/SalesLiteTracking.vue') }
+      ]
+    },
     { path:'/quotation-receipt',name:'quote.receipt',component:()=>import('../views/QuotationReceipt.vue'),meta:{title:'确认报价'} },
     { path: '/login', name: 'login', component: () => import('../views/LoginView.vue'), meta: { title: '账号登录' } },
     { path: '/account/password', name: 'account.password', component: () => import('../views/PasswordChange.vue'), meta: {title:'修改登录密码'} },

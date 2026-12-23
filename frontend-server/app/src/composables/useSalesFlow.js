@@ -3,7 +3,7 @@ import {ref,watch} from 'vue'
 import {ElMessage} from 'element-plus'
 
 export const endpoint='/api/sales-flow'
-export const stages=['未排产','已排产','生产中','已完工','已出库','已签收','已取消']
+export { SALES_STAGES as stages } from '../config/salesStages.js'
 export const errorText=e=>e.response?.data?.error||'请求失败，请重试'
 export const getSales=async(op,params={},signal)=>(await axios.get(endpoint,{params:{op,...params},signal,timeout:15000})).data
 export const postSales=async(op,params)=>(await axios.post(endpoint,{...params,op},{timeout:20000})).data

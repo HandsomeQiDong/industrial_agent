@@ -3,7 +3,7 @@ import axios from 'axios'
 import {ElMessage,ElMessageBox} from 'element-plus'
 
 // One reservation per editor/draft. Rendering waits for the definitive server number.
-export function useNumberReservation(kind,existing,close){
+export function useNumberReservation(kind,existing,close,config={}){
   const ready=ref(Boolean(existing)),number=ref('')
   let reservation=null,prior=null,stopped=false,discardPrior=()=>{}
   const request=new AbortController()
@@ -12,7 +12,7 @@ export function useNumberReservation(kind,existing,close){
   async function prepare(){
     if(existing)return
     try{
-      const {data}=await axios.post('/api/number-reservations',{kind,...(prior?{token:prior.token}:{})},{signal:request.signal,timeout:15000})
+      const {data}=await axios.post('/api/number-reservations',{kind,...(prior?{token:prior.token}:{})},{...config,signal:request.signal,timeout:15000})
       if(stopped)return
       if(!data?.number||!data?.token)throw Error('编号接口响应无效')
       reservation=data;number.value=data.number;ready.value=true
