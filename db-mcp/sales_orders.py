@@ -209,7 +209,10 @@ def register_document_routes(mcp,get_connection,register_response,register_filte
             await run_in_threadpool(record_credit_block,get_connection,request.state.user['username'],
                                     body.order_id or getattr(body,'customer_id',None),exc.diag.message_primary)
             return JSONResponse(rejection(exc.diag.message_primary),status_code=409)
-        except psycopg.IntegrityError:return JSONResponse({'error':'客户或产品关联无效，或明细已有报价、计划、工单及库存引用，无法移除'},status_code=409)
+        except psycopg.IntegrityError as exc:
+            message = ('订单已关联付款凭证，不能删除' if exc.diag.constraint_name=='sales_payment_vouchers_order_id_fkey'
+                       else '客户或产品关联无效，或明细已有报价、计划、工单及库存引用，无法移除')
+            return JSONResponse({'error':message},status_code=409)
         except (psycopg.errors.DeadlockDetected,psycopg.errors.SerializationFailure):return JSONResponse({'error':'订单正在被修改，请刷新后重试，输入已保留'},status_code=409)
         except psycopg.Error:return JSONResponse({'error':'订单保存失败，请检查业务服务及迁移031，输入已保留'},status_code=503)
 

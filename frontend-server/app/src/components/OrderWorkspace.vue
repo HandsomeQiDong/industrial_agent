@@ -2,7 +2,7 @@
 import { orderProgressStages } from '../utils/orderProgressStages.js'
 import SalesSource from './SalesSource.vue'
 import OrderProgress from './OrderProgress.vue'
-import SalesAccount from './SalesAccount.vue'
+import PaymentVouchers from './PaymentVouchers.vue'
 import {useSalesFlow} from '../composables/useSalesFlow.js'
 import DocumentDrawer from './common/DocumentDrawer.vue'
 import DocumentSpecs from './common/DocumentSpecs.vue'
@@ -83,7 +83,6 @@ const deliveryRisk=computed(()=>data.value&&!['已取消','已交付'].includes(
       <el-table-column v-if="!legacy" label="折扣 / 税率" min-width="110" align="right"><template #default="{row}">{{row.discount_percent}}% / {{row.tax_percent}}%</template></el-table-column>
       <el-table-column :label="legacy?'历史货款（元）':'未税货款（元）'" min-width="120" align="right"><template #default="{row}">{{price(row.line_net_amount)}}</template></el-table-column>
       <el-table-column prop="status" label="明细状态" min-width="100"/><el-table-column prop="due_date" label="承诺交付日期" min-width="135"/>
-      <el-table-column label="库存与交付" min-width="155"><template #default="{row}"><SalesSource :to="{name:'inventory.movements',query:{kind:'销售出库',order:row.order_id,create:'1'}}">销售出库</SalesSource> · <SalesSource :to="{name:'sales.deliveries',query:{order:row.order_id}}">物流与签收</SalesSource></template></el-table-column>
       </el-table>
       <dl v-if="!legacy" class="sales-totals order-totals" aria-label="订单金额汇总"><div><dt>未税金额</dt><dd>{{price(order.amount)}}</dd></div><div><dt>税额</dt><dd>{{price(order.tax_total)}}</dd></div><div><dt>运费（含税）</dt><dd>{{formatAmount(order.shipping_fee)}}</dd></div><div class="sales-total-final"><dt>含税总额</dt><dd>{{price(order.grand_total)}}</dd></div></dl>
       <p v-if="!legacy&&lines.some(row=>row.status==='已取消')" class="order-help">金额保留单据成交口径，已取消明细不自动扣减；执行情况按明细状态查看。</p>
@@ -91,7 +90,7 @@ const deliveryRisk=computed(()=>data.value&&!['已取消','已交付'].includes(
       <div class="order-cards-grid"><section class="order-card order-commercial"><h4 class="order-section-title">商务与交付</h4><dl class="order-summary-grid"><div><dt>付款条件</dt><dd>{{order.payment_terms||lines.find(row=>row.legacy_commercial)?.legacy_commercial?.付款条件||'未登记'}}</dd></div><div><dt>交货地点</dt><dd>{{order.delivery_address||lines.find(row=>row.legacy_commercial)?.legacy_commercial?.交货地点||'未登记'}}</dd></div>
       <div v-if="legacy"><dt>来源报价运费（整份报价）</dt><dd>{{data?.quote?formatAmount(data.quote.shipping_fee):lines.find(row=>row.legacy_commercial)?.legacy_commercial?.报价单运费??'未登记'}} {{data?.quote?.currency||'（来源币种未登记）'}}</dd></div><div v-if="legacy"><dt>计价说明</dt><dd>保留历史货款口径，报价税费和运费未分摊</dd></div></dl>
       <p v-if="order.remark" class="order-line-note"><b>订单备注：</b>{{order.remark}}</p><el-button v-if="legacy&&lines.some(row=>row.legacy_commercial)" link type="primary" @click="tab='fees'">查看历史报价费用资料</el-button></section>
-      <section v-if="currentUser?.sales_job!=='planner'" class="order-card order-account"><SalesAccount @updated="flow.refresh" :key="order.order_id+order.version" :id="order.order_id"/></section>
+      <section v-if="currentUser?.sales_job!=='planner'" class="order-card"><PaymentVouchers :key="order.order_id" :order-id="order.order_id"/></section>
       <section class="order-card" aria-label="订单进展"><h4 class="order-section-title">订单进展</h4>
         <p v-if="flow.loading.value" class="order-help" role="status">正在读取订单进展…</p>
         <p v-else-if="flow.error.value" class="order-load-error" role="alert">订单进展读取失败：{{flow.error.value}} <el-button link @click="flow.refresh()">重试</el-button></p>

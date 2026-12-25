@@ -20,6 +20,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 from dotenv import load_dotenv
 import sales_flow
+from payment_vouchers import register_payment_voucher_routes
 import quote_documents
 import sales_access
 from pydantic import (
@@ -1966,6 +1967,7 @@ async def latest_production_events(request: Request) -> JSONResponse:
 
 
 register_document_routes(mcp, get_connection, register_response, register_filters, csv_cell)
+register_payment_voucher_routes(mcp, get_connection)
 register_bom_routes(mcp, get_connection, register_response)
 register_product_routes(mcp, get_connection, register_response, register_filters, csv_cell)
 register_inventory_routes(mcp, get_connection, register_response, register_filters, csv_cell)
