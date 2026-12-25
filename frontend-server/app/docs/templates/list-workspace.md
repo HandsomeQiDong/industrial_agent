@@ -97,6 +97,8 @@ BOM 启用 resizable-detail，保留原 SplitPane 的拖动、方向键/Home/End
 
 `DocumentWorkspace` 的默认插槽放列表（含标题、筛选和分页），`#document` 放单据正文。编辑器留在组件外，列表隐藏时仍可打开。沿用 URL 的选择字段，切换单据只替换选择值，关闭时清除当前单据专属的行号及抽屉参数。传入本页 `rows` 和 `id-key`，仅在能定位当前记录时显示本页相邻单据。外部链接可以直接打开不在本页的单据。
 
+报价与销售订单分别传入 `variant="quotation"` 和 `variant="sales-order"`，正文由业务页面组织同级卡片；未传 `variant` 的调用方仍使用默认单卡片，客户继续使用 `customer` 变体。
+
 ```vue
 <DocumentWorkspace label="产品报价" :selected="selectedId" id-key="quotation_id"
   :rows="data?.items" :ready="Boolean(detail)" :busy="busy"

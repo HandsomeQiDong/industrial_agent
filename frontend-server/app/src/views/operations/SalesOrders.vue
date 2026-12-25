@@ -86,7 +86,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
 </script>
 <template>
   <div class="crm-workspace sales-orders-workspace">
-  <DocumentWorkspace label="销售订单" :selected="order" :rows="data?.items" id-key="order_id"
+  <DocumentWorkspace label="销售订单" variant="sales-order" :selected="order" :rows="data?.items" id-key="order_id"
     :ready="Boolean(current)" :busy="writing" :loading="loading" :error="error" @select="selectOrder" @retry="refresh()">
 <ListWorkspace :export-action="exportOrders" title="销售订单" register-label="订单档案" :loading="loading" :error="error"
     :has-data="Boolean(data)" :total="data?.total" count-unit="条订单" :page="data?.page" :page-size="data?.page_size"

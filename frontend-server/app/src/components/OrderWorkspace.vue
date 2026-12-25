@@ -1,5 +1,5 @@
 <script setup>
-import { SALES_STAGES } from '../config/salesStages.js'
+import { orderProgressStages } from '../utils/orderProgressStages.js'
 import SalesSource from './SalesSource.vue'
 import OrderProgress from './OrderProgress.vue'
 import SalesAccount from './SalesAccount.vue'
@@ -21,6 +21,7 @@ const emit = defineEmits(['edit','updated'])
 const tab = usePageQuery('tab'), selectedLine=usePageQuery('line')
 const flow=useSalesFlow('tracking',()=>({id:props.order.order_id,v:props.order.version}))
 const progress=computed(()=>flow.data.value?.items?.[0])
+const timeline=computed(()=>orderProgressStages(progress.value?.phase))
 watch(tab,flow.refresh)
 const sections = {progress:'生产与履约', followups:'跟进记录', related:'关联单据', fees:'历史报价费用'}
 const active = computed(() => Object.hasOwn(sections,tab.value) ? tab.value : '')
@@ -58,42 +59,51 @@ const deliveryRisk=computed(()=>data.value&&!['已取消','已交付'].includes(
 </script>
 <template>
   <div class="sales-order-detail">
-  <header><div class="document-title">
+  <header class="order-card"><div class="document-title">
     <h2>{{order.order_id}}</h2>
     <span class="crm-status" :data-tone="order.status==='已签收'?'success':order.status==='已发运'?'warning':'neutral'">{{order.status}}</span>
     <div class="workspace-actions">
       <el-button v-if="canWrite" type="primary" :disabled="disabled" @click="$emit('edit',order)">编辑订单</el-button>
-      <el-button @click="tab='progress'">生产与履约</el-button>
-      <el-button @click="tab='followups'">跟进记录{{data?.followup_counts.open?'（'+data.followup_counts.open+'）':''}}</el-button>
-      <el-button @click="tab='related'">关联单据</el-button>
     </div>
   </div>
-  <el-steps v-if="progress&&progress.phase<6" simple :active="progress.phase===5?6:progress.phase" finish-status="success">
-    <el-step v-for="step in SALES_STAGES.slice(0, 6)" :key="step" :title="step"/>
-  </el-steps>
   <dl class="order-summary-grid"><div><dt>成交客户</dt><dd><SalesSource v-if="order.customer_id" :to="{name:'sales.customers',query:{customer:order.customer_id}}">{{order.customer}}</SalesSource><span v-else>{{order.customer}} · 未关联档案</span></dd></div>
   <div><dt>销售负责人</dt><dd>{{order.owner_name||'未分配'}}</dd></div><div><dt>{{order.items_count>1?'最近承诺交付日期':'承诺交付日期'}}</dt><dd>{{order.due_date}} <span :class="{'order-risk':deliveryRisk}">{{error?'交付情况暂未读取':deliveryText}}</span></dd></div>
-  <div><dt>{{legacy?'历史货款（元）':'未税货款（元）'}}</dt><dd class="order-amount">{{price(order.amount)}}</dd></div>
+  <div v-if="legacy"><dt>历史货款（元）</dt><dd class="order-amount">{{price(order.amount)}}</dd></div>
   <div><dt>来源报价</dt><dd><SalesSource v-if="data?.quote" :to="{name:'sales.quotes',query:{quote:data.quote.quotation_id}}">{{data.quote.quotation_number}} / V{{data.quote.revision}}</SalesSource><span v-else>{{loading?'正在读取':error?'读取失败':'独立建单 / 历史未关联'}}</span></dd></div>
   <div><dt>预计交付日期</dt><dd>{{progress?.eta||progress?.lines.find(l=>!l.eta&&l.stage!==6)?.basis||flow.error.value||(flow.loading.value?'正在评估':'已取消')}}</dd></div><div><dt>实际交付日期</dt><dd>{{progress?.signed_date||order.actual_delivery_date||(order.status==='已取消'?'不适用':'尚未全部交付')}}</dd></div><div><dt>下单日期 / 优先级</dt><dd>{{order.order_date}} · {{priority(order.priority)}}</dd></div></dl>
   <div v-if="data" class="order-related-strip">生产计划 {{progress?.plans??data.related_counts.plans}} 项 · 生产工单 {{progress?.works??data.related_counts.work_orders}} 份</div></header>
   <div v-if="progress?.risks.length" class="order-risk">{{progress.risks.join(' · ')}}</div>
-  <SalesAccount @updated="flow.refresh" v-if="currentUser?.sales_job!=='planner'" :key="order.order_id+order.version" :id="order.order_id"/>
   <OrderActivityEditor v-if="kind" :order-id="order.order_id" :kind="kind" :record="editing" @close="kind=''" @saved="saved" />
   <p v-if="error" class="order-load-error" role="alert">关联与履约资料读取失败。<el-button text @click="refresh()">重新读取</el-button></p>
-    <h4 class="order-section-title">产品明细 <small>{{lines.length}} 项产品 · 金额单位：人民币</small></h4>
+    <section class="order-card"><h4 class="order-section-title">产品明细 <small>{{lines.length}} 项产品 · 金额单位：人民币</small></h4>
       <el-table :data="lines" row-key="order_id" class="order-lines-table" :row-class-name="({row})=>row.order_id===selectedLine?'crm-row-selected':''">
       <el-table-column prop="line_number" label="行号" width="60"/><el-table-column label="产品 / 编号" min-width="190"><template #default="{row}"><SalesSource v-if="row.product_id" :to="{name:'process.products',query:{product:row.product_id}}">{{row.product}}</SalesSource><span v-else>{{row.product}}</span><small class="crm-secondary">{{row.product_snapshot?.product_code||'临时 / 历史产品'}}</small></template></el-table-column>
-      <el-table-column prop="product_model" label="规格型号" min-width="110"/><el-table-column label="数量" min-width="85" align="right"><template #default="{row}">{{row.quantity}} {{row.unit}}</template></el-table-column>
+      <el-table-column label="型号 / 技术规格" min-width="190"><template #default="{row}">{{row.product_model||'—'}}<DocumentSpecs :item="row" :note="note(row)" inline /></template></el-table-column><el-table-column label="数量" min-width="85" align="right"><template #default="{row}">{{row.quantity}} {{row.unit}}</template></el-table-column>
       <el-table-column :label="legacy?'单价（原口径）':'未税原价'" min-width="110" align="right"><template #default="{row}">{{(legacy?row.unit_price:row.line_unit_price)??'未定价'}}</template></el-table-column>
       <el-table-column v-if="!legacy" label="折扣 / 税率" min-width="110" align="right"><template #default="{row}">{{row.discount_percent}}% / {{row.tax_percent}}%</template></el-table-column>
       <el-table-column :label="legacy?'历史货款（元）':'未税货款（元）'" min-width="120" align="right"><template #default="{row}">{{price(row.line_net_amount)}}</template></el-table-column>
       <el-table-column prop="status" label="明细状态" min-width="100"/><el-table-column prop="due_date" label="承诺交付日期" min-width="135"/>
       <el-table-column label="库存与交付" min-width="155"><template #default="{row}"><SalesSource :to="{name:'inventory.movements',query:{kind:'销售出库',order:row.order_id,create:'1'}}">销售出库</SalesSource> · <SalesSource :to="{name:'sales.deliveries',query:{order:row.order_id}}">物流与签收</SalesSource></template></el-table-column>
-      <el-table-column label="成交技术资料" min-width="180"><template #default="{row}"><DocumentSpecs :item="row" :note="note(row)" /></template></el-table-column></el-table>
-      <section class="order-commercial"><h4 class="order-section-title">商务与交付</h4><dl class="order-summary-grid"><div><dt>付款条件</dt><dd>{{order.payment_terms||lines.find(row=>row.legacy_commercial)?.legacy_commercial?.付款条件||'未登记'}}</dd></div><div><dt>交货地点</dt><dd>{{order.delivery_address||lines.find(row=>row.legacy_commercial)?.legacy_commercial?.交货地点||'未登记'}}</dd></div>
-      <div><dt>{{legacy?'来源报价运费（整份报价）':'运费（含税）'}}</dt><dd>{{legacy?(data?.quote?formatAmount(data.quote.shipping_fee):lines.find(row=>row.legacy_commercial)?.legacy_commercial?.报价单运费??'未登记'):formatAmount(order.shipping_fee)}} {{legacy?(data?.quote?.currency||'（来源币种未登记）'):'元'}}</dd></div><div><dt>{{legacy?'计价说明':'税额合计（元）'}}</dt><dd>{{legacy?'保留历史货款口径，报价税费和运费未分摊':price(order.tax_total)}}</dd></div></dl>
-      <div v-if="!legacy" class="order-total"><span>含税总额（含一次整单运费）</span><strong>{{price(order.grand_total)}} 元</strong></div><p v-if="!legacy&&lines.some(row=>row.status==='已取消')" class="order-help">金额保留单据成交口径，已取消明细不自动扣减；执行情况按明细状态查看。</p><p v-if="order.remark" class="order-line-note"><b>订单备注：</b>{{order.remark}}</p><el-button v-if="legacy&&lines.some(row=>row.legacy_commercial)" link type="primary" @click="tab='fees'">查看历史报价费用资料</el-button></section>
+      </el-table>
+      <dl v-if="!legacy" class="sales-totals order-totals" aria-label="订单金额汇总"><div><dt>未税金额</dt><dd>{{price(order.amount)}}</dd></div><div><dt>税额</dt><dd>{{price(order.tax_total)}}</dd></div><div><dt>运费（含税）</dt><dd>{{formatAmount(order.shipping_fee)}}</dd></div><div class="sales-total-final"><dt>含税总额</dt><dd>{{price(order.grand_total)}}</dd></div></dl>
+      <p v-if="!legacy&&lines.some(row=>row.status==='已取消')" class="order-help">金额保留单据成交口径，已取消明细不自动扣减；执行情况按明细状态查看。</p>
+      </section>
+      <div class="order-cards-grid"><section class="order-card order-commercial"><h4 class="order-section-title">商务与交付</h4><dl class="order-summary-grid"><div><dt>付款条件</dt><dd>{{order.payment_terms||lines.find(row=>row.legacy_commercial)?.legacy_commercial?.付款条件||'未登记'}}</dd></div><div><dt>交货地点</dt><dd>{{order.delivery_address||lines.find(row=>row.legacy_commercial)?.legacy_commercial?.交货地点||'未登记'}}</dd></div>
+      <div v-if="legacy"><dt>来源报价运费（整份报价）</dt><dd>{{data?.quote?formatAmount(data.quote.shipping_fee):lines.find(row=>row.legacy_commercial)?.legacy_commercial?.报价单运费??'未登记'}} {{data?.quote?.currency||'（来源币种未登记）'}}</dd></div><div v-if="legacy"><dt>计价说明</dt><dd>保留历史货款口径，报价税费和运费未分摊</dd></div></dl>
+      <p v-if="order.remark" class="order-line-note"><b>订单备注：</b>{{order.remark}}</p><el-button v-if="legacy&&lines.some(row=>row.legacy_commercial)" link type="primary" @click="tab='fees'">查看历史报价费用资料</el-button></section>
+      <section v-if="currentUser?.sales_job!=='planner'" class="order-card order-account"><SalesAccount @updated="flow.refresh" :key="order.order_id+order.version" :id="order.order_id"/></section>
+      <section class="order-card" aria-label="订单进展"><h4 class="order-section-title">订单进展</h4>
+        <p v-if="flow.loading.value" class="order-help" role="status">正在读取订单进展…</p>
+        <p v-else-if="flow.error.value" class="order-load-error" role="alert">订单进展读取失败：{{flow.error.value}} <el-button link @click="flow.refresh()">重试</el-button></p>
+        <p v-else-if="progress?.phase===6 || order.status==='已取消'" class="order-help">订单已取消</p>
+        <ol v-else-if="timeline.length" class="order-timeline" aria-label="订单整体履约阶段">
+          <li v-for="stage in timeline" :key="stage.label" :class="{'is-current':stage.current}">
+            <span class="order-timeline-dot" aria-hidden="true"></span><strong>{{stage.label}}</strong><span v-if="stage.current"> · 当前阶段</span><span v-else-if="stage.future"> · 待推进</span>
+          </li>
+        </ol>
+        <p v-else class="order-help">暂无订单进展</p>
+        <p v-if="timeline.length && lines.length>1" class="order-help">整体阶段按未取消明细中最早的阶段展示，具体进度请查看各明细。</p>
+      </section></div>
       <footer class="order-audit"><span>创建：{{order.created_by}} · {{time(order.created_at)}}</span><span>最近更新：{{order.updated_by}} · {{time(order.updated_at)}}</span></footer>
     <DocumentDrawer :open="Boolean(active)" :title="(sections[active] || '订单资料')+' · '+order.order_id" wide @close="tab=''">
     <template v-if="active==='progress'">
@@ -166,6 +176,22 @@ const deliveryRisk=computed(()=>data.value&&!['已取消','已交付'].includes(
   </div>
 </template>
 <style scoped>
+.order-card { min-width:0; padding:var(--workspace-spacing); background:var(--surface); border:1px solid var(--edge); border-radius:var(--radius-workspace); margin-bottom:var(--workspace-spacing); }
+.order-card > .order-section-title { margin-top:0; }
+.order-cards-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--workspace-spacing); align-items:stretch; }
+.order-cards-grid > .order-card { margin-bottom:0; }
+.order-commercial .order-summary-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.order-account :deep(.account) { margin:0; }
+.order-account :deep(.ledger:first-child) { padding-top:0; }
+.order-totals { margin-top:var(--s3); gap:var(--s3) var(--s6); }
+.order-timeline { list-style:none; padding:0; margin:var(--s4) 0 0 7px; }
+.order-timeline li { position:relative; border-left:1px solid var(--edge); padding:0 0 var(--s3) 20px; color:var(--muted); overflow-wrap:anywhere; }
+.order-timeline li:last-child { border-color:transparent; padding-bottom:0; }
+.order-timeline-dot { position:absolute; top:5px; left:-4px; width:7px; height:7px; border-radius:50%; background:var(--muted); }
+.order-timeline .is-current { color:var(--accent); }
+.order-timeline .is-current .order-timeline-dot { left:-6px; top:3px; width:11px; height:11px; background:var(--accent); box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 13%,transparent); }
+@container (max-width:1050px) { .order-cards-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@container (max-width:700px) { .order-cards-grid { grid-template-columns:1fr; } }
 .edit-order {margin-bottom:12px;}
 .delivery-summary {display:flex;flex-wrap:wrap;gap:16px;align-items:center;margin:12px 0 24px;}
 .activity-note {font-size:12px;color:var(--muted);margin:12px 0 24px;}
