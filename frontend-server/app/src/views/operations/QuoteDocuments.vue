@@ -1,23 +1,19 @@
 <script setup>
 import {ref,computed,watch} from 'vue'
-import {useRoute,useRouter} from 'vue-router'
 import axios from 'axios'
-import {ElMessage,ElMessageBox} from 'element-plus'
 import ListWorkspace from '../../components/common/ListWorkspace.vue'
 import DocumentWorkspace from '../../components/common/DocumentWorkspace.vue'
 import RowActions from '../../components/common/RowActions.vue'
-import QuoteDocumentEditor from '../../components/QuoteDocumentEditor.vue'
 import {useResource} from '../../composables/useResource.js'
 import {usePageQuery} from '../../composables/usePageQuery.js'
-import {currentUser,canSell} from '../../stores/auth.js'
-import {addDays,blankLine,states} from '../../utils/quoteDocument.js'
+import {canSell} from '../../stores/auth.js'
+import {states} from '../../utils/quoteDocument.js'
 
 const api='/api/quotes'
-const route=useRoute(),router=useRouter()
 const selected=usePageQuery('document',{record:true})
 const activeId=selected
 const empty=()=>({keyword:'',status:'',dates:[],valid:[]})
-const filters=ref(empty()),page=ref(1),busy=ref(false),editor=ref(null),options=ref(null)
+const filters=ref(empty()),page=ref(1),busy=ref(false)
 const filtered=computed(()=>Object.values(filters.value).some(v=>v?.length))
 const list=useResource(async (params,signal)=>(await axios.get(api,{params,signal})).data,
   {retainData:(next,prev)=>JSON.stringify(next)===JSON.stringify(prev)})
@@ -42,68 +38,10 @@ function loadDoc(){if(selected.value)detail.load(selected.value);else detail.res
 watch(selected,loadDoc,{immediate:true})
 function select(id){selected.value=id}
 function printUrl(id,action){return api+'/'+id+'/'+action}
-function newForm(o,no,c){
-  return {title:'产品报价单',quote_no:no,quote_company_name:o.company_name,customer_id:c?.customer_id||null,
-    customer_name:c?.customer_name||'',contact_name:c?.contact_name||'',contact_phone:c?.phone||'',
-    quote_date:o.today,valid_until:addDays(o.today,o.validity_days),sales_owner_id:currentUser.value.user_id,
-    currency:'CNY',freight_amount:'0',items:[blankLine()],payment_terms:c?.payment_terms||'月结30天',
-    delivery_place:c?.shipping_address||c?.address||'',delivery_period:'',warranty:'',quote_note:'',internal_remark:''}
-}
-async function act(action,row,customerId=''){
+function act(action,row){
   if(busy.value||!canSell.value)return
   if(action==='view'){select(row.id);return}
-  const path=row&&api+'/'+row.id
   if(action==='print'||action==='pdf'){window.open(printUrl(row.id,action),'_blank','noopener');return}
-  busy.value=true
-  try{
-    if(action==='void'){
-      const {value}=await ElMessageBox.prompt('作废后内容锁定，打印将显示作废水印。','作废 '+row.quote_no,
-        {inputPlaceholder:'作废原因（选填）',inputValidator:v=>!v||v.length<=500||'最多 500 字',confirmButtonText:'确认作废',type:'warning'})
-      await axios.post(path+'/void',{version:row.version,void_reason:value||''})
-      ElMessage.success('报价单已作废')
-      refresh();loadDoc();return
-    }
-    options.value=(await axios.get(api+'/options')).data
-    if(action==='copy'){
-      if(row.status==='VOID')await ElMessageBox.confirm('来源已作废，仍要复制为新草稿吗？','复制报价单')
-      editor.value=(await axios.post(path+'/copy')).data
-      ElMessage.success('已复制为新草稿')
-      refresh()
-    }else if(action==='edit'){
-      const {data:q}=await axios.get(path)
-      if(q.status!=='DRAFT'){refresh();loadDoc();ElMessage.warning('报价单已锁定');return}
-      editor.value=q
-    }else{
-      const c=customerId?(await axios.get('/api/customers',{params:{selected:customerId}})).data.selected:null
-      if(customerId&&c?.customer_id!==customerId){ElMessage.error('请核对客户档案');return}
-      const {data:{quote_no}}=await axios.post(api+'/reserve')
-      editor.value=newForm(options.value,quote_no,c)
-    }
-  }catch(e){
-    if(!['cancel','close'].includes(e))ElMessage.error(e.response?.data?.error||'操作失败，请刷新后重试')
-  }finally{busy.value=false}
-}
-watch(()=>route.query.create,async flag=>{
-  if(flag!=='1'||!canSell.value)return
-  const customer=route.query.customer
-  await router.replace({query:{}})
-  if(route.name==='sales.quote-documents')act('new',null,customer)
-},{immediate:true})
-function saved(q){
-  refresh()
-  if(q.status==='FINALIZED'){
-    editor.value=null
-    if(selected.value===q.id)loadDoc()
-    else selected.value=q.id
-  }else{
-    editor.value=q
-    if(selected.value===q.id)loadDoc()
-  }
-}
-function close(){
-  const id=editor.value?.id
-  editor.value=null
-  if(selected.value&&id&&selected.value!==id)selected.value=id
 }
 const columns=[
  ['product_name','产品名称',135],['model_spec','型号 / 技术规格',155],['unit','单位',65],['quantity','数量',90],
@@ -112,12 +50,13 @@ const columns=[
 ]
 </script>
 <template>
-<DocumentWorkspace label="报价单文档" :selected="activeId" :rows="data?.items||[]" id-key="id"
+<DocumentWorkspace label="历史报价单" :selected="activeId" :rows="data?.items||[]" id-key="id"
   :loading="detail.loading.value" :ready="!!doc" :error="detail.error.value" :busy="busy" @select="select" @retry="loadDoc">
- <ListWorkspace title="报价单文档" register-label="报价单列表" :loading="loading" :error="error" :has-data="!!data"
+ <ListWorkspace title="历史报价单" register-label="历史报价单列表" :loading="loading" :error="error" :has-data="!!data"
   :total="data?.total||0" count-unit="张报价单" :page="data?.page||1" :page-size="20" :refresh="refresh"
   :filters-active="filtered" :reset-filters="()=>filters=empty()" :disabled="busy"
-  :create-label="canSell?'新建报价单':''" @create="act('new')" @page-change="changePage">
+  @page-change="changePage">
+  <template #heading-actions><router-link :to="{name:'sales.quotes'}"><el-button>返回产品报价</el-button></router-link></template>
   <template #filters>
    <label class="crm-search-field">搜索报价单<el-input v-model="filters.keyword" clearable placeholder="单号、标题或客户名称"/></label>
    <label>状态<el-select v-model="filters.status" clearable placeholder="全部状态" style="width:128px">
@@ -140,11 +79,8 @@ const columns=[
     <RowActions :label="row.quote_no" :disabled="busy" @command="cmd=>act(cmd,row)">
      <template #menu>
       <el-dropdown-item command="view">查看</el-dropdown-item>
-      <el-dropdown-item v-if="row.status==='DRAFT'" command="edit">编辑</el-dropdown-item>
-      <el-dropdown-item command="copy">复制为新报价单</el-dropdown-item>
       <el-dropdown-item command="print">{{row.status==='DRAFT'?'打印预览':'打印'}}</el-dropdown-item>
       <el-dropdown-item command="pdf">下载 PDF</el-dropdown-item>
-      <el-dropdown-item v-if="row.status!=='VOID'" divided command="void"><span class="danger">作废</span></el-dropdown-item>
      </template>
     </RowActions>
    </template></el-table-column>
@@ -155,11 +91,8 @@ const columns=[
    <h2>{{doc.title}}　<span :class="['state',doc.status]">{{states[doc.status]}}</span>
     <small v-if="doc.expired" class="expired">已过期</small></h2>
    <div class="workspace-actions">
-    <el-button v-if="doc.status==='DRAFT'" type="primary" :disabled="busy" @click="act('edit',doc)">编辑草稿</el-button>
-    <el-button :disabled="busy" @click="act('copy',doc)">复制为新报价单</el-button>
     <el-button @click="act('print',doc)">{{doc.status==='DRAFT'?'打印预览':'打印'}}</el-button>
     <el-button @click="act('pdf',doc)">下载 PDF</el-button>
-    <el-button v-if="doc.status!=='VOID'" :disabled="busy" type="danger" text @click="act('void',doc)">作废</el-button>
    </div>
   </div>
   <h3>{{doc.quote_company_name}}</h3>
@@ -179,7 +112,6 @@ const columns=[
   <p class="break" v-if="doc.void_reason">作废原因　{{doc.void_reason}}</p>
  </template>
 </DocumentWorkspace>
-<QuoteDocumentEditor v-if="editor" :key="editor.id?editor.id+'-'+editor.version:editor.quote_no" :initial="editor" :options="options" @close="close" @saved="saved"/>
 </template>
 <style scoped>
 label{display:grid;gap:6px;color:var(--muted);font-size:13px;font-weight:550}

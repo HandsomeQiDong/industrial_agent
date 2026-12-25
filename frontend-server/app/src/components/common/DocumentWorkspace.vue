@@ -73,7 +73,7 @@ watch(() => props.selected, async (id, before) => {
       </div>
       <el-button text :icon="FullScreen" :aria-pressed="maximized" @click="maximized=!maximized">{{maximized?'还原':'最大化'}}</el-button>
     </nav>
-    <section class="document-body" :class="variant==='customer'?'customer-document-body':'crm-detail'">
+    <section class="document-body" :class="variant==='customer'?'customer-document-body':variant==='quotation'?'quotation-document-body':'crm-detail'">
       <RequestState :loading="loading" :error="error" :has-data="ready" @retry="$emit('retry')">
         <slot v-if="ready" name="document" />
         <el-empty v-else :description="label+'不存在或已删除'" />

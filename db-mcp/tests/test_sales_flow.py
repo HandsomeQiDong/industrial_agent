@@ -4,6 +4,18 @@ from uuid import uuid4
 
 API='/api/sales-flow'
 
+def test_manual_sent_requires_explicit_channel_and_records_real_event(client,customer):
+    q=create_quote(client,customer)
+    payload=dict(op='mark_sent',id=q,version=quote_version(q),channel='微信')
+    assert client.post(API,json=payload).status_code==409
+    assert action(client,q,'publish').status_code==200
+    payload['version']=quote_version(q)
+    assert client.post(API,json={**payload,'channel':' '}).status_code==409
+    result=client.post(API,json=payload)
+    assert result.status_code==200,result.text
+    events=client.get(API,params=dict(op='quote',id=q)).json()['events']
+    assert events[0]['action']=='已发送报价' and events[0]['detail']['channel']=='微信'
+
 
 def test_quote_link_and_tracking(client,customer):
     q=create_quote(client,customer,items=[dict(product='球阀',quantity=2,unit_price=100,tax_percent=13)])

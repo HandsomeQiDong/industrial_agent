@@ -25,7 +25,7 @@ const round = (n,d) => (n+d/2n)/d
 const money = cents => (cents/100n)+'.'+String(cents%100n).padStart(2,'0')
 const missing = v => v==null || v===''
 
-function words(cents) {
+export function words(cents) {
   const digits='零壹贰叁肆伍陆柒捌玖'
   const yuan=cents/100n
   let out='', zero=false

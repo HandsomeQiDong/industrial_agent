@@ -4,7 +4,8 @@ export const brand = reactive({ company: '华钛阀门集团', shortName:'', pla
 // 同一份页面注册表驱动侧栏、搜索、路由与智能体导航白名单。
 function section(id, title, icon, entries) {
   return { id, title, icon, pages: entries.map(([key, label, view = 'planned']) => ({
-    id: id + '.' + key, path: '/' + id + '/' + key, title: label, section: id, moduleTitle: title, view
+    id: id + '.' + key, path: '/' + id + '/' + key, title: label, section: id, moduleTitle: title, view,
+    hidden: id === 'sales' && key === 'quote-documents'
   })) }
 }
 export const modules = [

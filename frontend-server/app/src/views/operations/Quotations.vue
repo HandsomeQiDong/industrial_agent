@@ -22,6 +22,7 @@ const delivery = ref(null)
 import QuotationEditor from '../../components/QuotationEditor.vue'
 import { printQuotation } from '../../utils/quotation.js'
 import { quotationCustomer } from '../../utils/quotationCustomer.js'
+import { quotationProgress } from '../../utils/quotationProgress.js'
 const route = useRoute()
 const router = useRouter()
 const keyword = usePageQuery('keyword')
@@ -54,6 +55,13 @@ function statusTone(status) {
 }
 const linkedOrder = computed(() => detail.value?.items?.find(item => item.generated_order_id))
 const linkedOrderId = computed(() => linkedOrder.value?.generated_document_id || linkedOrder.value?.generated_order_id || detail.value?.converted_order_id)
+const progress = computed(() => quotationProgress(control.value?.events, detail.value))
+const progressTime = value => {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? '时间未知' : new Intl.DateTimeFormat('zh-CN', {
+    timeZone:'Asia/Shanghai', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hour12:false
+  }).format(date)
+}
 const customers = ref([])
 let searchId = 0
 async function searchCustomers(keyword = '') {
@@ -187,7 +195,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
 </script>
 <template>
   <QuotationEditor v-if="editorOpen" :quote="editing" :initial-customer="initialCustomer" @close="editorOpen=false" @saved="saved" />
-  <DocumentWorkspace label="产品报价" :selected="selectedId" :rows="data?.items" id-key="quotation_id"
+  <DocumentWorkspace label="产品报价" variant="quotation" :selected="selectedId" :rows="data?.items" id-key="quotation_id"
     :busy="busy" :ready="Boolean(detail)" :loading="loading" :error="error" @select="selectedId=$event" @retry="refresh()">
   <ListWorkspace title="产品报价" register-label="报价档案" :loading="loading" :error="error"
     :has-data="Boolean(data)" :total="data?.total" count-unit="条报价版本" :page="data?.page" :page-size="data?.page_size"
@@ -197,6 +205,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
     <template #filters>
       <div class="crm-search-field"><label for="quote-search">搜索报价</label><el-input id="quote-search" v-model="keyword" :prefix-icon="Search" clearable placeholder="单号、客户或主题" aria-label="搜索报价" /></div>
     </template>
+    <template v-if="canWrite" #toolbar-actions><router-link :to="{name:'sales.quote-documents'}"><el-button>历史报价单</el-button></router-link></template>
       <el-table :data="data?.items" row-key="quotation_id" :row-class-name="({row}) => row.quotation_id === selectedId ? 'crm-row-selected' : ''" @row-click="q=>selectedId=q.quotation_id">
         <el-table-column label="报价单 / 主题" min-width="240"><template #default="{row}">
           <el-button class="crm-record-link" link type="primary" @click.stop="selectedId=row.quotation_id">{{row.quotation_number}} / V{{row.revision}}</el-button>
@@ -235,6 +244,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
   </ListWorkspace>
   <template #document>
     <template v-if="detail">
+      <section class="quote-card" aria-label="报价基本信息">
       <header class="document-title">
         <h2>{{detail.title || '产品报价单'}}</h2>
         <span class="crm-status" :data-tone="statusTone(quotationDisplayStatus(detail))">{{quotationDisplayStatus(detail)}}</span>
@@ -273,6 +283,8 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
         <div><dt>计划交付</dt><dd>{{detail.delivery_date}}</dd></div>
         <div><dt>销售负责人</dt><dd>{{detail.owner_name || '未分配'}}</dd></div>
       </dl>
+      </section>
+      <section class="quote-card" aria-label="报价产品明细">
       <h3 class="quote-section">产品明细 · {{detail.items?.length || 0}} 项</h3>
       <el-table :key="detail.quotation_id" :data="detail.items || []" class="quote-items">
         <el-table-column label="产品" min-width="140"><template #default="{row}"><router-link v-if="row.product_id" :to="{name:'process.products',query:{product:row.product_id}}">{{row.product}}</router-link><span v-else>{{row.product}}<small class="crm-secondary">未关联产品档案</small></span></template></el-table-column><el-table-column label="型号 / 技术规格" min-width="190"><template #default="{row}">
@@ -290,6 +302,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
       </el-table>
       <p v-if="detail.currency && detail.currency!=='CNY'" class="sales-remark">报价币种：{{detail.currency}}，不自动换汇；销售订单当前仅支持人民币，外币报价暂不可转单。</p>
       <dl class="sales-totals quote-totals" aria-label="报价金额汇总"><div><dt>未税金额</dt><dd>{{detail.net_total}}</dd></div><div><dt>税额</dt><dd>{{detail.tax_total}}</dd></div><div><dt>运费（含税）</dt><dd>{{detail.shipping_fee}}</dd></div><div class="sales-total-final"><dt>含税总额（{{detail.currency || 'CNY'}}）</dt><dd>{{detail.grand_total}}</dd></div></dl>
+      </section>
 
       <div class="quote-followup">
         <section class="quote-followup-section">
@@ -297,16 +310,20 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
           <dl v-if="terms.length" class="document-facts"><div v-for="[key,value] in terms" :key="key"><dt>{{key}}</dt><dd>{{value}}</dd></div></dl>
           <p v-else class="muted">暂无商务条款</p>
         </section>
-        <section class="quote-followup-section" aria-label="跟进记录">
-          <div class="quote-followup-heading"><h3 class="quote-section">跟进记录</h3>
+        <section class="quote-followup-section" aria-label="报价进展">
+          <div class="quote-followup-heading"><h3 class="quote-section">报价进展</h3>
             <el-button v-if="control?.events?.length" link type="primary" @click="delivery?.openEvents()">全部记录（{{control.events.length}}）</el-button>
           </div>
           <template v-if="control">
-            <div v-for="(event,index) in control.events.slice(0,2)" :key="index" class="quote-event">
-              <strong>{{event.action}}</strong><span class="muted">{{new Date(event.created_at).toLocaleString()}} · {{event.actor}}</span>
-              <div v-if="event.detail?.recipient || event.detail?.note || event.detail?.reason" class="muted">{{[event.detail?.recipient,event.detail?.note,event.detail?.reason].filter(Boolean).join(' · ')}}</div>
-            </div>
-            <p v-if="!control.events.length" class="muted">暂无跟进记录</p>
+            <p v-if="['已拒绝','已作废','已修订'].includes(detail.status)" class="muted">当前状态：{{detail.status}}</p>
+            <ol v-if="progress.length" class="quote-timeline">
+              <li v-for="event in progress" :key="event.label" :class="{'is-current':event.current}">
+                <span class="quote-timeline-dot" aria-hidden="true"></span>
+                <strong>{{event.label}}</strong><span class="quote-event-meta">{{progressTime(event.created_at)}}<template v-if="event.actor"> · {{event.actor}}</template></span>
+                <div v-if="event.label==='已生成订单' && linkedOrderId"><router-link :to="{name:'sales.orders',query:{order:linkedOrderId}}">查看关联订单</router-link></div>
+              </li>
+            </ol>
+            <p v-else class="muted">暂无可展示的报价进展</p>
           </template>
           <p v-else class="muted">跟进记录读取中，或读取失败请在上方重试。</p>
         </section>
@@ -347,14 +364,19 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
 .quote-context strong, .version-row strong { color:var(--text); }
 .quote-context .quote-amount { font-size:20px; color:var(--accent); font-variant-numeric:tabular-nums; }
 .version-row > div { display:grid; gap:var(--s1); overflow-wrap:anywhere; }
+.quote-card, .quote-followup-section { min-width:0; padding:var(--workspace-spacing); border:1px solid var(--edge); border-radius:var(--radius-workspace); background:var(--surface); }
+.quote-card { margin-bottom:var(--workspace-spacing); }
+.quote-card > .quote-section { margin-top:0; }
 .quote-section { font-size:14px; margin:var(--s5) 0 var(--s2); }
-.quote-totals { position:sticky; bottom:0; z-index:2; background:var(--surface); margin-top:0; padding-block:var(--s3); gap:var(--s3) var(--s6); }
-.quote-followup { display:grid; grid-template-columns:1fr 1fr; gap:var(--s4); margin-top:var(--s4); }
-.quote-followup-section { min-width:0; padding:var(--s4); border:1px solid var(--edge); border-radius:var(--radius-workspace); }
+.quote-totals { background:var(--surface); margin-top:0; padding-block:var(--s3); gap:var(--s3) var(--s6); }
+.quote-followup { display:grid; grid-template-columns:1fr 1fr; gap:var(--workspace-spacing); }
 .quote-followup-section .quote-section { margin:0; }
 .quote-followup-heading { display:flex; justify-content:space-between; align-items:center; gap:var(--s2); }
-.quote-event { border-left:2px solid var(--edge); padding:0 0 var(--s3) var(--s3); margin-top:var(--s3); overflow-wrap:anywhere; }
-.quote-event > span { margin-left:var(--s2); font-size:var(--type-small); }
-@container (max-width:700px) { .quote-totals { position:static; } }
+.quote-timeline { list-style:none; padding:0; margin:var(--s3) 0 0 7px; }
+.quote-timeline li { position:relative; border-left:1px solid var(--edge); padding:0 0 var(--s4) 20px; overflow-wrap:anywhere; }
+.quote-timeline li:last-child { border-color:transparent; padding-bottom:0; }
+.quote-timeline-dot { position:absolute; top:5px; left:-4px; width:7px; height:7px; border-radius:50%; background:var(--muted); }
+.quote-timeline .is-current .quote-timeline-dot { left:-6px; top:3px; width:11px; height:11px; background:var(--accent); box-shadow:0 0 0 4px color-mix(in srgb, var(--accent) 13%, transparent); }
+.quote-event-meta { margin-left:var(--s2); font-size:var(--type-small); color:var(--muted); }
 @container (max-width:700px) { .quote-followup { grid-template-columns:1fr; } }
 </style>

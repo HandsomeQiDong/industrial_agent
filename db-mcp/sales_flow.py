@@ -467,7 +467,7 @@ def dispatch(c,op,d,user,customer_form):
         row=c.execute('SELECT pdf FROM auth.quote_shares WHERE id=%s',(UUID(ref),)).fetchone()
         if not row: raise ValueError('快照不存在')
         return Response(bytes(row['pdf']),media_type='application/pdf',headers={'Content-Disposition':'attachment; filename="quotation.pdf"','Cache-Control':'no-store'})
-    if op in ('quote','send','approve','delivery'):
+    if op in ('quote','send','approve','delivery','mark_sent'):
         q=c.execute('SELECT *,xmin::text AS version FROM quotations WHERE quotation_id=%s FOR UPDATE',(UUID(ref),)).fetchone()
         if not q:raise ValueError('报价不存在')
         if op!='quote' and d.get('version')!=q['version'] and op!='delivery':raise ValueError('报价有变化，请刷新后重试')
@@ -486,6 +486,14 @@ def dispatch(c,op,d,user,customer_form):
             c.execute("""INSERT INTO auth.sales_actions VALUES(%s,%s,true,%s) ON CONFLICT(quotation_id)
                DO UPDATE SET snapshot=excluded.snapshot,approved=true,reason=excluded.reason""",(ref,Jsonb(check['snapshot']),reason))
             event(c,'quote',ref,'特价审批通过',actor,reason=reason,prices=check['snapshot'])
+            return {}
+        if op=='mark_sent':
+            if user['role'] not in ('admin','operator'):raise PermissionError('需要报价维护权限')
+            if q['status']!='已报价' or q['valid_until']<today():
+                raise ValueError('仅可登记有效期内已报价的版本')
+            guard_quote(c,q)
+            channel=field(d,'channel',100)
+            event(c,'quote',ref,'已发送报价',actor,channel=channel)
             return {}
         if op=='delivery':
             sid=UUID(d['share'])

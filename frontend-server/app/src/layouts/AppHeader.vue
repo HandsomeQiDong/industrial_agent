@@ -19,7 +19,7 @@ async function signOut() {
 const searchOpen = ref(false)
 const query = ref('')
 const settings = ref(false)
-const results = computed(() => pages.filter(p => pageAllowed(p) && (p.moduleTitle + p.title).toLowerCase().includes(query.value.trim().toLowerCase())))
+const results = computed(() => pages.filter(p => !p.hidden && pageAllowed(p) && (p.moduleTitle + p.title).toLowerCase().includes(query.value.trim().toLowerCase())))
 const searchInput = ref(null)
 const header = ref(null)
 function openSearch() {

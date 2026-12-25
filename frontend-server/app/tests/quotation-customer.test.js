@@ -43,3 +43,18 @@ test('print/PDF uses the same latest customer data and escapes it, retaining quo
   assert(!html.includes('old@example.test'))
   assert(!html.includes('<新联系人>'))
 })
+
+test('quotation print preserves filled snapshot specifications and marks draft documents', t => {
+  const previous = globalThis.window
+  let html = ''
+  globalThis.window = { open: () => ({ document: { write: text => { html = text }, close() {} }, focus() {}, print() {} }) }
+  t.after(() => { if (previous === undefined) delete globalThis.window; else globalThis.window = previous })
+  printQuotation({status:'草稿', customer_snapshot:snapshot, currency:'CNY', grand_total:'230.52', items:[{
+    product:'球阀',quantity:'2',unit:'台',product_snapshot:{attribute_schema:[{key:'material',label:'材质'}],attributes:{material:'WCB'}},
+    technical_requirements:'<特定要求>'
+  }]})
+  assert(html.includes('材质 WCB'))
+  assert(html.includes('&lt;特定要求&gt;'))
+  assert(html.includes('人民币大写：贰佰叁拾元伍角贰分'))
+  assert(html.includes('class="watermark">草稿'))
+})

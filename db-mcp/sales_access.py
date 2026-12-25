@@ -46,7 +46,7 @@ def guard_flow(c,user,op,d):
         raise PermissionError()
     if op=='product' and d.get('customer_id'):
         check(c,user,'customer',UUID(d['customer_id']))
-    for kind,ops in [('quote',('quote','approve','delivery','send')),('pdf',('pdf',)),
+    for kind,ops in [('quote',('quote','approve','delivery','send','mark_sent')),('pdf',('pdf',)),
                      ('order',('finance','remind')),('customer',('follow','customer')),('line',('commitment','suggest'))]:
         if op in ops:
             check(c,user,kind,UUID(d['id']) if kind in ('customer','quote','pdf') else d['id'])

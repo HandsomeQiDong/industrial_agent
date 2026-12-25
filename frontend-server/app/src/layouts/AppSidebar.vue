@@ -5,7 +5,7 @@ import { Grid, ShoppingCart, Calendar, OfficeBuilding, Van, Box, CircleCheck, Co
 import { navigationGroups } from '../config/platform.js'
 import { useWorkspace } from '../stores/workspace.js'
 import { pageAllowed } from '../stores/auth.js'
-const visibleGroups=computed(()=>navigationGroups.map(section=>({...section,items:section.items.map(group=>({...group,pages:group.pages.filter(pageAllowed)})).filter(group=>group.pages.length)})).filter(section=>section.items.length))
+const visibleGroups=computed(()=>navigationGroups.map(section=>({...section,items:section.items.map(group=>({...group,pages:group.pages.filter(page=>!page.hidden&&pageAllowed(page))})).filter(group=>group.pages.length)})).filter(section=>section.items.length))
 const icons = { Grid, ShoppingCart, Calendar, OfficeBuilding, Van, Box, CircleCheck, Connection, Monitor, Bell, Cpu, ChatDotRound, Setting }
 const route = useRoute()
 const router = useRouter()
