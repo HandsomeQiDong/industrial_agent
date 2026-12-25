@@ -15,23 +15,23 @@ import {getSales} from '../composables/useSalesFlow.js'
 import EditableDocumentTable from './common/EditableDocumentTable.vue'
 import ProductAttributes from './ProductAttributes.vue'
 import QuotationProductPicker from './QuotationProductPicker.vue'
-import { computed, ref, onBeforeUnmount, onMounted, nextTick, watch } from 'vue'
+import { computed, ref, onMounted, nextTick, watch } from 'vue'
 import baseAxios from 'axios'
 import {useNumberReservation} from '../composables/useNumberReservation.js'
 import '../assets/styles/sales-workspace.css'
 import '../assets/styles/quotation-editor.css'
 import { brand } from '../config/platform.js'
-import { canSell, currentUser } from '../stores/auth.js'
+import { currentUser } from '../stores/auth.js'
 import { quoteAmounts } from '../utils/quotation.js'
 import { quantityRules, quantityError } from '../utils/orderQuantity.js'
 import { quotationCustomer } from '../utils/quotationCustomer.js'
 import CustomerPicker from './CustomerPicker.vue'
 import EditorDraftNotice from './EditorDraftNotice.vue'
 import { useEditProtection } from '../composables/useEditProtection.js'
-const props = defineProps({ quote: Object, initialCustomer:Object, light:Boolean, copyFrom:Object, draftClient:Object })
+const props = defineProps({ quote: Object, initialCustomer:Object })
 const emit = defineEmits(['close','saved'])
-const numbering=useNumberReservation('quotations',Boolean(props.quote),()=>emit('close'),props.draftClient?.reservationConfig)
-const axios=numbering.client(props.draftClient || baseAxios)
+const numbering=useNumberReservation('quotations',Boolean(props.quote),()=>emit('close'))
+const axios=numbering.client(baseAxios)
 const today = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Shanghai'}).format(new Date())
 function plusDays(iso,days){
  if(!iso||days==null)return ''
@@ -48,9 +48,7 @@ function suggest(item,info,token){
 }
 const defaults = {price_reason:'', title:'', customer_id:props.initialCustomer?.customer_id||'', seller_name:brand.company, owner_name:props.initialCustomer?.owner_name||currentUser.value?.username || '',
   currency:props.quote?.currency || defaultCode('currency'), quote_date:today, valid_until:plusDays(today,30), delivery_date:'', delivery_address:props.initialCustomer?.shipping_address||props.initialCustomer?.address||'', payment_terms:props.initialCustomer?.payment_terms||'', shipping_fee:'0', remark:'' }
-if (props.light) defaults.title = (props.initialCustomer?.customer_name || '') + '报价'
-// Copy commercial terms and editable lines only. A copy gets its own dates, reservation and draft.
-const source = props.quote || props.copyFrom
+const source = props.quote
 const resetForCopy = ['quote_date', 'valid_until', 'delivery_date', 'price_reason', 'customer_id']
 const form = ref(Object.fromEntries(Object.keys(defaults).map(k => [k,
   !props.quote && resetForCopy.includes(k) ? defaults[k] : source?.[k] ?? defaults[k]
@@ -68,7 +66,6 @@ function editableItem(item) {
   for (const key of Object.keys(row)) row[key] = item[key] ?? ''
   row.product_id = item.product_id || null
   row._product_snapshot = item.product_snapshot || null
-  if (props.copyFrom && row._product_snapshot) row._product_snapshot = JSON.parse(JSON.stringify(row._product_snapshot))
   return row
 }
 const items = ref(source?.items?.length ? source.items.map(editableItem) : [newItem()])
@@ -125,9 +122,8 @@ async function changeCurrency(code) {
 const remarkInput=ref(null)
 function resizeRemark(){const el=remarkInput.value;if(el){el.style.height='auto';el.style.height=Math.min(84,Math.max(30,el.scrollHeight+2))+'px'}}
 watch(()=>form.value.remark,()=>nextTick(resizeRemark))
-const draftId = props.quote?.quotation_id || (props.copyFrom ? 'copy:'+props.copyFrom.quotation_id :
-  props.initialCustomer?.customer_id ? 'new:'+props.initialCustomer.customer_id : 'new')
-const guard = useEditProtection({numbering, key: (props.light ? 'sales-lite:quotation:' : 'quotation:') + draftId, version: source?.version || '',
+const draftId = props.quote?.quotation_id || (props.initialCustomer?.customer_id ? 'new:'+props.initialCustomer.customer_id : 'new')
+const guard = useEditProtection({numbering, key: 'quotation:' + draftId, version: source?.version || '',
   state: () => ({ form: form.value, items: items.value }),
   restore: saved => { if (saved.form && Array.isArray(saved.items)) { form.value = { ...form.value, ...saved.form }; items.value = saved.items.length ? saved.items.map(item => ({...newItem(), ...item})) : [newItem()] } },
   busy, close: () => emit('close') })
@@ -140,11 +136,6 @@ function chooseCustomer(customer) {
 const disabledReason=computed(()=>!form.value.customer_id?'请先选择客户':!choicesValid.value?'请核对币种和单位':changingCurrency.value?'正在更新币种':!totals.value?quantityIssue.value||'请核对明细数量、单价、税率和运费':'')
 async function save() {
   if(busy.value || changingCurrency.value || !choicesValid.value) return
-  if(props.light && (!canSell.value || !props.draftClient)) return
-  if(props.light && (form.value.customer_id !== props.initialCustomer?.customer_id || (props.quote && props.quote.status !== '草稿'))) {
-    error.value='客户或报价状态已变化，请重新打开报价'
-    return
-  }
   if(quantityIssue.value){error.value=quantityIssue.value;return}
   busy.value = true
   error.value = ''
@@ -172,12 +163,10 @@ const columns = [
   {key:'tax_percent',label:'税率 %',width:78,required:true,inputmode:'decimal',numeric:true},
   {key:'net_amount',label:'未税金额',width:116,readonly:true,numeric:true},
 ]
-const suggestions = new AbortController()
-onBeforeUnmount(()=>suggestions.abort())
 async function selectProduct(item, product) {
-  if(props.light || (item.product_id && item.product_id!==product.product_id)){
-    item.unit_price=props.light?'':'0'
-    item.tax_percent=props.light?'':'0'
+  if(item.product_id && item.product_id!==product.product_id){
+    item.unit_price='0'
+    item.tax_percent='0'
   }
   selections.set(item,{price:item.unit_price,tax:item.tax_percent,currency:form.value.currency})
   item._product_snapshot=JSON.parse(JSON.stringify(product))
@@ -187,15 +176,6 @@ async function selectProduct(item, product) {
   item.unit = product.unit
   for(const key of ['dn','pressure','material','connection','actuator'])item[key]=product[key]||''
   if(!item.technical_requirements)item.technical_requirements=product.technical_requirements||''
-  if(props.light){
-    const token=selections.get(item)
-    try {
-      const info=await getSales('product',{product_id:product.product_id,customer_id:form.value.customer_id,currency:token.currency},suggestions.signal)
-      if(item.product_id===product.product_id) suggest(item,info,token)
-    } catch {
-      // Keep price and tax blank for manual entry when no suggestion is available.
-    }
-  }
 }
 function technicalStatus(item) {
   if(item.product_id&&item._product_snapshot?.attribute_schema)return '档案属性 '+item._product_snapshot.attribute_schema.length+' 项'
@@ -206,7 +186,7 @@ const technicalFields = [['dn','DN'],['pressure','公称压力'],['material','�
 </script>
 <template>
   <el-dialog v-if="numbering.ready.value" class="crm-editor-dialog quote-editor-dialog business-document" data-density="compact" append-to-body align-center :model-value="true" width="min(1680px,90vw)" :before-close="guard.requestClose">
-    <template #header="{titleId}"><DocumentHeader :title-id="titleId" :title="quote ? '编辑报价草稿' : copyFrom ? '复制为新报价' : '新建报价'" :identity="'报价编号：'+(quote ? quote.quotation_number : numbering.number.value)" :version="'V'+(quote?.revision??1)" /></template>
+    <template #header="{titleId}"><DocumentHeader :title-id="titleId" :title="quote ? '编辑报价草稿' : '新建报价'" :identity="'报价编号：'+(quote ? quote.quotation_number : numbering.number.value)" :version="'V'+(quote?.revision??1)" /></template>
     <form v-field-feedback @submit.prevent="save" class="quote-editor">
       <EditorDraftNotice v-if="guard.draft.value" :guard="guard" />
       <div class="quote-document-scroll">
@@ -215,8 +195,7 @@ const technicalFields = [['dn','DN'],['pressure','公称压力'],['material','�
         <p v-if="!quote&&!rules.lead_days" class="quote-catalog-error">尚未设置计划交付天数，请填写计划交付日期。</p>
         <CompactForm title="基础信息" class="quote-head-fields" :disabled="busy">
           <FormField label="客户" required>
-            <input v-if="light" :value="initialCustomer.customer_name" readonly aria-label="客户" />
-            <CustomerPicker v-else v-model="form.customer_id" search-icon :disabled="busy" :snapshot="quote ? quotationCustomer(quote) : initialCustomer" @select="chooseCustomer" />
+            <CustomerPicker v-model="form.customer_id" search-icon :disabled="busy" :snapshot="quote ? quotationCustomer(quote) : initialCustomer" @select="chooseCustomer" />
           </FormField>
           <FormField v-for="[key,label,type] in headerFields" :key="key" :label="label" required>
             <input v-model="form[key]" :aria-label="label" :title="type==='text'?form[key]:undefined" :type="type" required :min="type==='date' && key!=='quote_date' ? form.quote_date : undefined" :maxlength="key==='owner_name' ? 100 : 200" />
@@ -243,11 +222,9 @@ const technicalFields = [['dn','DN'],['pressure','公称压力'],['material','�
               </div>
             </template>
           </EditableDocumentTable>
-          <template v-if="!light">
-            <template v-for="(item,i) in items" :key="i">
-              <SalesLineHint v-if="item.product_id" :item="item" :index="i" :customer="form.customer_id" :currency="form.currency" :selection="selections.get(item)" @suggest="(info,token)=>suggest(item,info,token)" />
-              <small v-else-if="item.product">第 {{i+1}} 行未关联产品档案，请先关联以核对库存和 BOM。</small>
-            </template>
+          <template v-for="(item,i) in items" :key="i">
+            <SalesLineHint v-if="item.product_id" :item="item" :index="i" :customer="form.customer_id" :currency="form.currency" :selection="selections.get(item)" @suggest="(info,token)=>suggest(item,info,token)" />
+            <small v-else-if="item.product">第 {{i+1}} 行未关联产品档案，请先关联以核对库存和 BOM。</small>
           </template>
         </section>
         <section class="quote-form-card" aria-labelledby="quote-commercial-title"><div class="quote-card-heading"><el-icon aria-hidden="true"><Van/></el-icon><h3 id="quote-commercial-title">商务与交付</h3></div>
@@ -255,7 +232,7 @@ const technicalFields = [['dn','DN'],['pressure','公称压力'],['material','�
           <FormField label="运费（含税）" required><span class="quote-money-input"><span v-if="currencySymbol(form.currency)" aria-hidden="true">{{currencySymbol(form.currency)}}</span><input v-model="form.shipping_fee" inputmode="decimal" required aria-label="含税运费" :title="'含税运费 · '+currencyLabel(form.currency)" /></span></FormField>
           <FormField label="付款条件"><input v-model="form.payment_terms" aria-label="付款条件" :title="form.payment_terms" /></FormField>
           <FormField label="交货地点"><input v-model="form.delivery_address" aria-label="交货地点" :title="form.delivery_address" /></FormField>
-          <FormField class="quote-remark" :label="light?'调价说明':'调价原因'" v-if="light || items.some(i=>i.product_id)"><input v-model="form.price_reason" maxlength="500" placeholder="修改建议单价时填写" /></FormField>
+          <FormField class="quote-remark" label="调价原因" v-if="items.some(i=>i.product_id)"><input v-model="form.price_reason" maxlength="500" placeholder="修改建议单价时填写" /></FormField>
           <FormField class="quote-remark" label="报价备注"><textarea ref="remarkInput" v-model="form.remark" rows="2" aria-label="报价备注" @input="resizeRemark" /></FormField>
         </CompactForm></section>
       </div>

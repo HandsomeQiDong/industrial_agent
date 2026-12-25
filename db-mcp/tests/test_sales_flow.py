@@ -93,6 +93,9 @@ def test_credit_enforced(client,customer):
     for state in ['publish','accept']: assert action(client,q,state).status_code==200
     result=action(client,q,'convert')
     assert result.status_code==409 and '信用额度' in result.text and result.json()['code']=='CREDIT_LIMIT'
+    result=client.patch('/api/quotations',headers={'X-Sales-Lite':'1'},json={
+        'quotation_id':q,'version':quote_version(q),'action':'convert'})
+    assert result.status_code==410 and result.json()['code']=='WORKSPACE_REMOVED'
     assert not read('SELECT 1 FROM sales_order_headers WHERE source_quotation_id=%s',(q,))
 
 

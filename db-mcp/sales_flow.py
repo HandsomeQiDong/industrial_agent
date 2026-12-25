@@ -206,10 +206,10 @@ def review(c,q):
                 pending=bool(risks and not(saved and saved['approved'] and saved['snapshot']==facts)))
 
 
-def guard_quote(c,q,convert=False,light=False):
+def guard_quote(c,q,convert=False):
     check=review(c,q)
-    if not light and check['pending']: raise ValueError('特价或超折扣报价须先经销售主管或管理员审批')
-    if check['unlinked']:raise ValueError('请先关联产品档案' if light else '请先关联产品档案，再进行审批、发送或转单')
+    if check['pending']: raise ValueError('特价或超折扣报价须先经销售主管或管理员审批')
+    if check['unlinked']:raise ValueError('请先关联产品档案，再进行审批、发送或转单')
     if convert and check['bom_blocked']: raise ValueError('存在缺少可用 BOM 的自产产品，暂不能转单')
 
 

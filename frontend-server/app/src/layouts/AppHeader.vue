@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
-import { Search, Sunny, Moon, User, OfficeBuilding, ChatDotRound, Briefcase } from '@element-plus/icons-vue'
+import { Search, Sunny, Moon, User, OfficeBuilding, ChatDotRound } from '@element-plus/icons-vue'
 import NotificationCenter from '../components/NotificationCenter.vue'
 import { useRouter } from 'vue-router'
 import { pages, brand } from '../config/platform.js'
@@ -41,9 +41,6 @@ function go(page) { if (page) { router.push({name:page.id}); searchOpen.value = 
     <img v-if="brand.logoUrl && !brand.logoFailed" class="company-logo" :src="brand.logoUrl" alt="企业标识" @error="brand.logoFailed=true" />
     <el-icon v-else><OfficeBuilding /></el-icon><span><b class="company-full">{{ brand.company }}</b><b class="company-short">{{ brand.shortName || brand.company }}</b><small>{{ brand.platform }}</small></span></router-link>
     <nav aria-label="全局工具"><button class="global-search" title="搜索业务模块与页面" aria-label="全局搜索" @click="openSearch"><el-icon><Search /></el-icon><span>搜索工作台</span><kbd>⌘ / Ctrl K</kbd></button>
-      <button title="销售工作台" aria-label="销售工作台" @click="router.push({name:'sales-lite.customers'})">
-        <el-icon><Briefcase /></el-icon><span class="lite-label">销售工作台</span>
-      </button>
       <NotificationCenter />
       <button v-if="canUseAI" title="AI 工作区" aria-label="切换 AI 工作区" aria-controls="agent-panel" :aria-expanded="workspace.agentOpen"
         @click="workspace.agentOpen = !workspace.agentOpen"><el-icon><ChatDotRound /></el-icon><span class="ai-trigger-label">AI 工作区</span></button>
@@ -68,8 +65,6 @@ function go(page) { if (page) { router.push({name:page.id}); searchOpen.value = 
   </el-dialog>
 </template>
 <style scoped>
-.lite-label { margin-inline-start: 6px }
-@media(max-width: 960px) { .lite-label { display: none } }
 .platform-brand,.platform-brand span{min-width:0}.company-logo{width:32px;height:32px;object-fit:contain;flex-shrink:0}.company-short{display:none}.company-full{max-width:clamp(120px,20vw,360px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.platform-brand small{max-width:28vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.platform-header nav{flex-shrink:0}
 @media(max-width:760px){.company-full{display:none}.company-short{display:inline}.platform-brand b{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
 </style>

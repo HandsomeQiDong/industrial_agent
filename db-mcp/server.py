@@ -20,7 +20,6 @@ from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 from dotenv import load_dotenv
 import sales_flow
-import sales_lite
 import quote_documents
 import sales_access
 from pydantic import (
@@ -452,6 +451,8 @@ class SessionAuth(BaseHTTPMiddleware):
             return JSONResponse({"error": "只读账号不能提交业务变更"}, status_code=403)
         if not sales_access.allowed(user,path,request.method):
             return JSONResponse({"error":"当前销售岗位无此操作权限","code":"FORBIDDEN"},403)
+        if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("X-Sales-Lite") == "1":
+            return JSONResponse({"error":"销售工作台已停用，请刷新页面后使用销售管理","code":"WORKSPACE_REMOVED"},410)
         request.state.user = user
         reset = None
         if request.method == "POST" and request.headers.get("X-Number-Reservation"):
@@ -1421,12 +1422,7 @@ async def write_customer(request: Request) -> JSONResponse:
     model = {"POST": CustomerForm, "PUT": CustomerEdit, "DELETE": CustomerKey}[request.method]
     try:
         data = model.model_validate_json(await request.body())
-        if sales_lite.enabled(request) and request.method in ("POST", "PUT"):
-            fields = data.model_dump(include=sales_lite.CUSTOMER_FIELDS, exclude_unset=True)
-            if request.method == "POST":
-                fields["owner_name"] = request.state.user["username"]
-        else:
-            fields = data.model_dump()
+        fields = data.model_dump()
     except ValidationError as exc:
         name = ".".join(map(str, exc.errors()[0]["loc"]))
         return JSONResponse({"error": "客户字段无效：" + (name or "请求内容")}, status_code=422)
@@ -1765,7 +1761,7 @@ class ConvertedQuote(ValueError):
         self.order_id = order_id
 
 
-def mutate_quote(method, body, actor=None, light=False):
+def mutate_quote(method, body, actor=None):
     username = (actor or {}).get("username", "系统")
     with get_connection() as conn:
         if actor:
@@ -1773,7 +1769,6 @@ def mutate_quote(method, body, actor=None, light=False):
             if method!='POST':sales_access.check(conn,actor,'quote',body.quotation_id)
             if method in ('POST','PUT'):sales_access.check(conn,actor,'customer',body.customer_id)
         if method == "PATCH" and body.action == "convert":
-            sales_lite.configure(conn, light)
             conn.execute("SELECT public.inventory_lock_for_write()")
         if method in ("POST", "PUT"):
             if body.valid_until < body.quote_date or body.delivery_date < body.quote_date:
@@ -1843,7 +1838,7 @@ def mutate_quote(method, body, actor=None, light=False):
                 raise ValueError("仅已接受且未转单的报价可生成订单")
             if row["currency"] != "CNY":
                 raise ValueError("销售订单当前仅支持人民币，外币报价暂不可转单")
-            sales_flow.guard_quote(conn, row, convert=True, light=light)
+            sales_flow.guard_quote(conn, row, convert=True)
             order = conn.execute("SELECT public.convert_quotation_to_sales_order(%s) AS id", (body.quotation_id,)).fetchone()
             sales_flow.auto_plans(conn, order["id"], actor)
             sales_flow.event(conn,"quote",body.quotation_id,"生成订单",username,order_id=order["id"])
@@ -1856,7 +1851,7 @@ def mutate_quote(method, body, actor=None, light=False):
             }
             source, target = transitions[body.action]
             if body.action == "accept":
-                sales_flow.guard_quote(conn, row, light=light)
+                sales_flow.guard_quote(conn, row)
             if row["status"] != source or row["status"] in ("已作废", "已修订", "已接受"):
                 raise ValueError("当前状态不支持此操作")
             if body.action in ("publish", "accept") and row["expired"]:
@@ -1883,7 +1878,7 @@ async def write_quotation(request):
     try:
         model = {"POST": QuoteForm, "PUT": QuoteEdit, "PATCH": QuoteAction, "DELETE": QuoteKey}[request.method]
         body = model.model_validate_json(await request.body())
-        identifier = await run_in_threadpool(mutate_quote, request.method, body, request.state.user, sales_lite.enabled(request))
+        identifier = await run_in_threadpool(mutate_quote, request.method, body, request.state.user)
         result = {"quotation_id": identifier}
         if request.method == "PATCH" and body.action == "convert":
             rows = await run_in_threadpool(execute_sql, "SELECT order_id FROM sales_order_headers WHERE source_quotation_id=%s", (identifier,))

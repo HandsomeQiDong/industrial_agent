@@ -61,6 +61,7 @@ services:
       - ./migrations/039_sales_status_unify.sql:/docker-entrypoint-initdb.d/38-sales-status-unify.sql:ro
       - ./migrations/040_sales_credit_lite.sql:/docker-entrypoint-initdb.d/39-sales-credit-lite.sql:ro
       - ./migrations/041_quote_order_address.sql:/docker-entrypoint-initdb.d/40-quote-order-address.sql:ro
+      - ./migrations/042_remove_sales_lite_credit_bypass.sql:/docker-entrypoint-initdb.d/41-remove-sales-lite-credit-bypass.sql:ro
 
     networks:
       - industrial-network

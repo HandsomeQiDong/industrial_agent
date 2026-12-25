@@ -21,12 +21,6 @@
 - 颜色/尺寸引用 tokens.css 与 sales-workspace.css，不为每个模块复制样式。现有基准为标题20px、正文13px、控件32px、表头34px、普通行38px；多行自然增高。深色与触控沿用全局变量。
 - 详情采用自适应多列字段布局。700px以下取消表格右侧操作列固定以免遮挡。AI 展开后的容器宽度决定布局。
 
-## 轻销售接入
-
-`SalesLiteCustomers.vue` 与 `LightOrderList.vue` 示范独立布局下复用列表与详情。子路由使用 `selected` 打开单据。轻工作台沿用现有会话和草稿保护，编号预留可用 `useNumberReservation(kind, existing, close, { headers: salesLiteWriteHeaders() })`。省略第四个参数时沿用完整 ERP 行为。
-
-`LightQuoteEditor.vue` 示范交易报价草稿接入。传给 `QuotationEditor` 的 `light` 用于固定客户并精简展示，`draftClient` 提供带请求头的 post、put 和 reservationConfig。复制时传 `copyFrom` 并留空 `quote`，保存为新的交易报价。完整 ERP 继续使用默认参数。
-
 ## 直接复用
 
 组件：`src/components/common/ListWorkspace.vue`。

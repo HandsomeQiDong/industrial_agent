@@ -6,7 +6,7 @@
 
 测试覆盖真实 HTTP 会话/CSRF、通用 MCP CRUD、数据库触发器、报价生命周期、转单回滚与防重复、客户历史快照、明细并发版本和明细数量限制。BOM 测试另覆盖多层结构、损耗与向上取整、末级汇总、审核冻结、修订复制、启用唯一性、有效期及订单绑定规则。通知测试覆盖账号隔离、未读计数、重复已读、发布幂等与事务回滚及认证/CSRF。生产计划另覆盖拆单数量占用、撤销取消释放、关闭保留、BOM版本/有效期、订单保护、变更历史及两种隔离级别下的并发确认。二期另覆盖工单下达、分次报工、报废补产、取消保留产出、冲销更正、计划执行保护、事件/通知原子性，以及两种隔离级别下的并发下达和报工。
 
-在独立 PostgreSQL 测试实例创建名称以 `_test` 结尾的数据库，依序执行 `db-server/schema.sql`、角色授权初始化及迁移 004–041。不要复用业务数据库，也不要仅修改业务数据库连接字符串中的名称。测试会写入记录，拒绝连接非 localhost 或不以 `_test` 结尾的地址；不自动删除已有数据。
+在独立 PostgreSQL 测试实例创建名称以 `_test` 结尾的数据库，依序执行 `db-server/schema.sql`、角色授权初始化及迁移 004–042。不要复用业务数据库，也不要仅修改业务数据库连接字符串中的名称。测试会写入记录，拒绝连接非 localhost 或不以 `_test` 结尾的地址；不自动删除已有数据。
 
 `test_equipment_registry.py`覆盖设备建档防重、非法状态/投用条件/报废只读、在用档案完整性、CAS及并发编辑、模板快照、设备与位置循环、停用祖先、未结运维阻断调拨、归属审计、角色/CSRF及表写保护、CSV预览与整批提交/重试/数据库冲突整批回滚、跨页导出与字面关键词、日期及链接校验、真实生产工单关联和封存前检查。用例按每次创建的分类/位置隔离，可在同一个本地隔离库重复运行。
 
@@ -38,7 +38,7 @@ npm.cmd install --prefix $taskQa --registry=https://registry.npmjs.org @electric
 $env:PGLITE_MODULE=Join-Path $taskQa 'node_modules/@electric-sql/pglite'
 node --test db-server/tests/legacy-migration.test.cjs
 node --test db-server/tests/order-numbers.test.cjs
-node --test db-server/tests/sales-lite.test.cjs
+node --test db-server/tests/sales-credit-check.test.cjs
 ```
 
 PGlite 可验证 SQL 规则与迁移，不能代替部署环境 PostgreSQL 16 上的多连接并发与负载验证。
