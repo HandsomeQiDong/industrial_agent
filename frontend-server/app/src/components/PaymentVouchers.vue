@@ -113,9 +113,9 @@ function formatTime(value){
           <div class="voucher-name">{{file.file_name}}</div>
           <div class="voucher-muted">{{formatTime(file.uploaded_at)}} · {{file.uploaded_by}} · {{(file.size/1024).toFixed(1)}} KB</div>
         </div>
-        <div class="voucher-actions"><el-button link type="primary" :loading="previewBusy===file.id" @click="preview(file)">查看</el-button>
-          <a :href="'/api/sales-orders/vouchers/file?id='+encodeURIComponent(file.id)" download>下载</a>
-          <el-button link type="danger" :loading="deletingId===file.id" :disabled="!!deletingId && deletingId!==file.id" @click="remove(file)">删除</el-button></div>
+        <div class="voucher-actions"><el-button plain size="small" type="primary" :loading="previewBusy===file.id" @click="preview(file)">查看</el-button>
+          <el-button tag="a" plain size="small" type="primary" :href="'/api/sales-orders/vouchers/file?id='+encodeURIComponent(file.id)" download>下载</el-button>
+          <el-button plain size="small" type="primary" :loading="deletingId===file.id" :disabled="!!deletingId && deletingId!==file.id" @click="remove(file)">删除</el-button></div>
       </li>
     </ul>
     <button type="button" class="voucher-upload-row" :disabled="busy" @click="input?.click()">
@@ -129,8 +129,8 @@ function formatTime(value){
   </el-dialog>
 </template>
 <style scoped>
-.voucher-heading {display:flex;align-items:center;justify-content:space-between;gap:8px}.voucher-heading h4{margin:0;font-size:14px}.voucher-input{display:none}.voucher-muted{color:var(--muted);font-size:12px;line-height:1.6;overflow-wrap:anywhere}.voucher-list{padding:0;margin:0;list-style:none}.voucher-list li{padding:10px 0;border-top:1px solid var(--edge)}.voucher-name{overflow-wrap:anywhere}.voucher-actions{display:flex;align-items:center;gap:14px}.voucher-actions a{color:var(--accent)}.voucher-preview{text-align:center}.voucher-preview img{max-width:100%;max-height:70vh;object-fit:contain}.voucher-preview iframe{border:0;width:100%;height:70vh}
-.voucher-list li{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px}.voucher-info{flex:1 1 180px;min-width:0}.voucher-actions{flex:none;margin-left:auto}
+.voucher-heading {display:flex;align-items:center;justify-content:space-between;gap:8px}.voucher-heading h4{margin:0;font-size:14px}.voucher-input{display:none}.voucher-muted{color:var(--muted);font-size:12px;line-height:1.6;overflow-wrap:anywhere}.voucher-list{padding:0;margin:0;list-style:none}.voucher-list li{padding:10px 0;border-top:1px solid var(--edge)}.voucher-name{overflow-wrap:anywhere}.voucher-actions{display:flex;align-items:center;gap:8px}.voucher-preview{text-align:center}.voucher-preview img{max-width:100%;max-height:70vh;object-fit:contain}.voucher-preview iframe{border:0;width:100%;height:70vh}
+.voucher-list li{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px}.voucher-info{flex:1 1 180px;min-width:0}.voucher-actions{flex:none;margin-left:auto}.voucher-actions :deep(.el-button + .el-button){margin-left:0}
 .voucher-upload-row{display:flex;align-items:center;justify-content:center;gap:var(--s2);width:100%;min-height:40px;padding:var(--s2);border:0;background:var(--nav-selected);color:var(--accent);font:inherit;cursor:pointer}
 .voucher-upload-row:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}.voucher-upload-row:disabled{cursor:not-allowed;color:var(--el-disabled-text-color)}
 @media (pointer:coarse){.voucher-upload-row{min-height:44px}}
