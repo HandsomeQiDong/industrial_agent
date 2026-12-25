@@ -24,7 +24,7 @@ def register_payment_voucher_routes(mcp, get_connection):
         with get_connection() as conn:
             check_order(conn, user, order_id)
             rows = conn.execute('''SELECT id,file_name,file_type,octet_length(content) AS size,uploaded_by,uploaded_at
-                FROM auth.sales_payment_vouchers WHERE order_id=%s ORDER BY uploaded_at DESC,id DESC''', (order_id,)).fetchall()
+                FROM auth.sales_payment_vouchers WHERE order_id=%s AND deleted_at IS NULL ORDER BY uploaded_at DESC,id DESC''', (order_id,)).fetchall()
             return {'items': rows}
 
     def save_file(user, payload):
@@ -43,7 +43,7 @@ def register_payment_voucher_routes(mcp, get_connection):
         except (TypeError, ValueError):
             raise ValueError('凭证不存在或无权查看') from None
         with get_connection() as conn:
-            row = conn.execute('SELECT order_id,file_name,file_type,content FROM auth.sales_payment_vouchers WHERE id=%s', (voucher_id,)).fetchone()
+            row = conn.execute('SELECT order_id,file_name,file_type,content FROM auth.sales_payment_vouchers WHERE id=%s AND deleted_at IS NULL', (voucher_id,)).fetchone()
             if not row:
                 raise ValueError('凭证不存在或无权查看')
             try:
@@ -51,6 +51,21 @@ def register_payment_voucher_routes(mcp, get_connection):
             except ValueError:
                 raise ValueError('凭证不存在或无权查看') from None
             return row
+
+    def delete_file(user, identifier):
+        try:
+            voucher_id = UUID(identifier)
+        except (TypeError, ValueError):
+            raise ValueError('凭证不存在或无权操作') from None
+        with get_connection() as conn:
+            row = conn.execute('SELECT order_id FROM auth.sales_payment_vouchers WHERE id=%s AND deleted_at IS NULL FOR UPDATE', (voucher_id,)).fetchone()
+            if not row:
+                raise ValueError('凭证不存在或无权操作')
+            try:
+                check_order(conn, user, row['order_id'])
+            except ValueError:
+                raise ValueError('凭证不存在或无权操作') from None
+            conn.execute('UPDATE auth.sales_payment_vouchers SET deleted_at=clock_timestamp(), deleted_by=%s WHERE id=%s AND deleted_at IS NULL', (user['username'], voucher_id))
 
     def failure(exc):
         if isinstance(exc, ValueError):
@@ -83,12 +98,15 @@ def register_payment_voucher_routes(mcp, get_connection):
         except (psycopg.Error, ValueError) as exc:
             return failure(exc)
 
-    @mcp.custom_route('/api/sales-orders/vouchers/file', methods=['GET'])
+    @mcp.custom_route('/api/sales-orders/vouchers/file', methods=['GET', 'DELETE'])
     async def voucher_file(request):
         user = request.state.user
         if not permitted(user):
             return JSONResponse({'error': '当前账号无权查看付款凭证'}, status_code=403)
         try:
+            if request.method == 'DELETE':
+                await run_in_threadpool(delete_file, user, request.query_params.get('id', ''))
+                return Response(status_code=204, headers={'Cache-Control': 'no-store'})
             row = await run_in_threadpool(read_file, user, request.query_params.get('id', ''))
             return Response(bytes(row['content']), media_type=row['file_type'], headers={
                 'Content-Disposition': "attachment; filename=payment-voucher; filename*=UTF-8''" + quote(row['file_name'], safe=''),

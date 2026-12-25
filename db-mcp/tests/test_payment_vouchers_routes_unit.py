@@ -34,10 +34,18 @@ class FakeConnection:
             self.files[identifier]=row
             return FakeResult({key:value for key,value in row.items() if key not in ('order_id','content')})
         if 'SELECT order_id,file_name,file_type,content' in sql:
-            return FakeResult(self.files.get(str(args[0])))
+            row=self.files.get(str(args[0]))
+            return FakeResult(row if row and not row.get('deleted_at') else None)
+        if 'SELECT order_id FROM auth.sales_payment_vouchers' in sql:
+            row=self.files.get(str(args[0]))
+            return FakeResult(row if row and not row.get('deleted_at') else None)
+        if 'UPDATE auth.sales_payment_vouchers' in sql:
+            row=self.files[str(args[1])]
+            row['deleted_at']='2026-12-25T00:00:00Z';row['deleted_by']=args[0]
+            return FakeResult(None)
         if 'FROM auth.sales_payment_vouchers WHERE order_id' in sql:
-            return FakeResult([{key:value for key,value in row.items() if key not in ('order_id','content')}
-                               for row in self.files.values() if row['order_id']==args[0]])
+            return FakeResult([{key:value for key,value in row.items() if key not in ('order_id','content','deleted_at','deleted_by')}
+                               for row in self.files.values() if row['order_id']==args[0] and not row.get('deleted_at')])
         raise AssertionError(sql)
 
 
@@ -112,6 +120,25 @@ class VoucherRouteTest(unittest.TestCase):
         result=self.call('/api/sales-orders/vouchers',request)
         self.assertEqual(result.status_code,413)
         self.assertEqual(self.conn.queries,[])
+
+    def test_delete_requires_access_and_hides_file_while_preserving_audit(self):
+        content=b'%PDF-1.4\nfixture'
+        payload={'order_id':'O-1','file_name':'test.pdf','content':base64.b64encode(content).decode()}
+        result=self.call('/api/sales-orders/vouchers',FakeRequest('POST',self.user,body=json.dumps(payload).encode()))
+        identifier=json.loads(result.body)['id']
+        path='/api/sales-orders/vouchers/file'
+        other={**self.user,'sales_owners':['bob']}
+        self.assertEqual(self.call(path,FakeRequest('DELETE',other,{'id':identifier})).status_code,400)
+        self.assertEqual(self.call(path,FakeRequest('DELETE',{'role':'viewer','username':'reader'},{'id':identifier})).status_code,403)
+        self.assertNotIn('deleted_at',self.conn.files[identifier])
+        self.assertEqual(self.call(path,FakeRequest('DELETE',self.user,{'id':identifier})).status_code,204)
+        self.assertEqual(self.conn.files[identifier]['deleted_by'],'alice')
+        self.assertEqual(self.conn.files[identifier]['content'],content)
+        self.assertEqual(self.call(path,FakeRequest('GET',self.user,{'id':identifier})).status_code,400)
+        self.assertEqual(self.call(path,FakeRequest('DELETE',self.user,{'id':identifier})).status_code,400)
+        result=self.call('/api/sales-orders/vouchers',FakeRequest('GET',self.user,{'order_id':'O-1'}))
+        self.assertEqual(json.loads(result.body)['items'],[])
+        self.assertFalse(any('sales_entries' in sql for sql in self.conn.queries))
 
 
 if __name__=='__main__': unittest.main()

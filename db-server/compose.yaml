@@ -63,6 +63,7 @@ services:
       - ./migrations/041_quote_order_address.sql:/docker-entrypoint-initdb.d/40-quote-order-address.sql:ro
       - ./migrations/042_remove_sales_lite_credit_bypass.sql:/docker-entrypoint-initdb.d/41-remove-sales-lite-credit-bypass.sql:ro
       - ./migrations/043_sales_payment_vouchers.sql:/docker-entrypoint-initdb.d/42-sales-payment-vouchers.sql:ro
+      - ./migrations/044_sales_payment_voucher_delete.sql:/docker-entrypoint-initdb.d/43-sales-payment-voucher-delete.sql:ro
 
     networks:
       - industrial-network
