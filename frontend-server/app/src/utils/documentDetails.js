@@ -3,6 +3,7 @@ const legacyFields = [
   ['connection','连接方式','连接'], ['actuator','驱动方式','驱动']
 ]
 export const present = value => value != null && String(value).trim() !== ''
+export const quotationDisplayStatus = quote => quote?.converted_at ? '已转单' : quote?.status
 
 export function technicalFields(row) {
   const snapshot = row.product_snapshot

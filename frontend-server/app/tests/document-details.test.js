@@ -1,6 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { technicalFields, specText, quotationVersions } from '../src/utils/documentDetails.js'
+import { technicalFields, specText, quotationDisplayStatus, quotationVersions } from '../src/utils/documentDetails.js'
+
+test('converted quotations show one converted status without changing their saved status', () => {
+  const quote = { status:'已接受', converted_at:'2026-12-23T00:00:00Z' }
+  assert.equal(quotationDisplayStatus(quote), '已转单')
+  assert.equal(quote.status, '已接受')
+  assert.equal(quotationDisplayStatus({status:'已接受',converted_at:null}), '已接受')
+  assert.equal(quotationDisplayStatus({status:'草稿'}), '草稿')
+})
 
 test('empty attributes do not create a technical details disclosure', () => {
   const attribute_schema = Array.from({length:16}, (_,i)=>({key:'k'+i}))

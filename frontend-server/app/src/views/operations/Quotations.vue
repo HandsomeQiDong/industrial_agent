@@ -5,7 +5,7 @@ import DocumentDrawer from '../../components/common/DocumentDrawer.vue'
 import DocumentSpecs from '../../components/common/DocumentSpecs.vue'
 import RequestState from '../../components/RequestState.vue'
 import { useResource } from '../../composables/useResource.js'
-import { present, quotationVersions } from '../../utils/documentDetails.js'
+import { present, quotationDisplayStatus, quotationVersions } from '../../utils/documentDetails.js'
 import ColumnFilter from '../../components/common/ColumnFilter.vue'
 import { useQueryFilterReset } from '../../composables/useQueryFilterReset.js'
 import { canSell as canWrite } from '../../stores/auth.js'
@@ -18,6 +18,7 @@ import { usePageQuery } from '../../composables/usePageQuery.js'
 import { useRoute, useRouter } from 'vue-router'
 import QuoteDelivery from '../../components/QuoteDelivery.vue'
 const control=ref(null)
+const delivery = ref(null)
 import QuotationEditor from '../../components/QuotationEditor.vue'
 import { printQuotation } from '../../utils/quotation.js'
 import { quotationCustomer } from '../../utils/quotationCustomer.js'
@@ -49,8 +50,10 @@ const versions = useResource((number, signal) => quotationVersions(number, async
   (await axios.get('/api/quotations',{params:{keyword:number,page}, signal, timeout:15000})).data, signal))
 watch(selectedId, () => { historyOpen.value = false;control.value=null })
 function statusTone(status) {
-  return { '草稿': 'neutral', '已报价': 'info', '已接受': 'success', '已拒绝': 'warning', '已作废': 'neutral', '已修订': 'neutral' }[status] || 'neutral'
+  return { '草稿': 'neutral', '已报价': 'info', '已接受': 'success', '已转单': 'success', '已拒绝': 'warning', '已作废': 'neutral', '已修订': 'neutral' }[status] || 'neutral'
 }
+const linkedOrder = computed(() => detail.value?.items?.find(item => item.generated_order_id))
+const linkedOrderId = computed(() => linkedOrder.value?.generated_document_id || linkedOrder.value?.generated_order_id || detail.value?.converted_order_id)
 const customers = ref([])
 let searchId = 0
 async function searchCustomers(keyword = '') {
@@ -123,6 +126,7 @@ const secondaryActions=computed(()=>permittedActions.value.filter(([action])=>ac
 const actionsDisabled=computed(()=>busy.value||loading.value||Boolean(error.value))
 function menuAction(action){
   if(actionsDisabled.value)return
+  if(action==='history')return showHistory()
   if(action==='delete')return removeDraft()
   const entry=permittedActions.value.find(([key])=>key===action)
   if(entry)return act(...entry)
@@ -233,9 +237,8 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
     <template v-if="detail">
       <header class="document-title">
         <h2>{{detail.title || '产品报价单'}}</h2>
-        <span class="crm-status" :data-tone="statusTone(detail.status)">{{detail.status}}</span>
+        <span class="crm-status" :data-tone="statusTone(quotationDisplayStatus(detail))">{{quotationDisplayStatus(detail)}}</span>
         <span v-if="!detail.expired&&['已报价','草稿'].includes(detail.status)&&Date.parse(detail.valid_until+'T23:59:59+08:00')-Date.now()<3*86400000" class="sales-warning">即将过期</span>
-        <span v-if="detail.converted_at" class="muted">已转单</span>
         <span v-if="detail.expired && ['草稿','已报价'].includes(detail.status)" class="sales-warning">已过期</span>
         <div class="workspace-actions quote-actions" role="group" aria-label="报价操作">
           <el-button v-if="canWrite&&detail.status==='草稿'" :disabled="actionsDisabled" @click="edit(detail)">编辑</el-button>
@@ -245,22 +248,22 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
           </el-dropdown>
           <el-button v-for="([action,label],index) in mainActions" :type="index===0&&!feedbackActions.length?'primary':undefined" :key="action" :disabled="actionsDisabled||(action==='convert'&&(!control||control.pending||control.blocked))" @click="act(action,label)">{{label}}</el-button>
           <el-button :disabled="actionsDisabled" title="打开打印预览，可打印或另存为 PDF" @click="print">打印 / PDF</el-button>
-          <el-dropdown v-if="secondaryActions.length||(canWrite&&detail.status==='草稿')" trigger="click" :disabled="actionsDisabled" @command="menuAction">
+          <router-link v-if="linkedOrderId" :to="{name:'sales.orders',query:{order:linkedOrderId}}"><el-button>查看订单</el-button></router-link>
+          <el-dropdown trigger="click" :disabled="actionsDisabled" @command="menuAction">
             <el-button :disabled="actionsDisabled">更多<el-icon><ArrowDown/></el-icon></el-button>
             <template #dropdown><el-dropdown-menu>
+              <el-dropdown-item command="history">历史报价记录</el-dropdown-item>
               <el-dropdown-item v-for="[action,label] in secondaryActions" :key="action" :command="action" class="quote-danger">{{label}}</el-dropdown-item>
               <el-dropdown-item v-if="canWrite&&detail.status==='草稿'" command="delete" class="quote-danger">删除草稿</el-dropdown-item>
             </el-dropdown-menu></template>
           </el-dropdown>
         </div>
       </header>
-      <QuoteDelivery :key="detail.quotation_id+detail.version" :quote="detail" @control="control=$event"/>
+      <QuoteDelivery ref="delivery" :key="detail.quotation_id+detail.version" :quote="detail" @control="control=$event"/>
       <div class="quote-context">
         <div><strong>{{quotationCustomer(detail).customer_name}}</strong>
           <span>{{detail.quotation_number}}</span>
-          <el-button link type="primary" :disabled="actionsDisabled" aria-label="查看报价历史版本" @click="showHistory">V{{detail.revision}} · 历史版本</el-button>
         </div>
-        <div>含税总额（{{detail.currency || 'CNY'}}）<strong class="quote-amount">{{detail.grand_total}}</strong></div>
       </div>
       <dl class="document-facts">
         <div><dt>报价企业</dt><dd>{{detail.seller_name}}</dd></div>
@@ -273,7 +276,7 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
       <h3 class="quote-section">产品明细 · {{detail.items?.length || 0}} 项</h3>
       <el-table :key="detail.quotation_id" :data="detail.items || []" class="quote-items">
         <el-table-column label="产品" min-width="140"><template #default="{row}"><router-link v-if="row.product_id" :to="{name:'process.products',query:{product:row.product_id}}">{{row.product}}</router-link><span v-else>{{row.product}}<small class="crm-secondary">未关联产品档案</small></span></template></el-table-column><el-table-column label="型号 / 技术规格" min-width="190"><template #default="{row}">
-          {{row.product_model || '—'}}<div><DocumentSpecs :item="row" /></div>
+          {{row.product_model || '—'}}<div><DocumentSpecs :item="row" inline /></div>
         </template></el-table-column>
         <el-table-column label="数量" align="right"><template #default="{row}">{{row.quantity}} {{row.unit}}</template></el-table-column>
         <el-table-column prop="unit_price" label="未税单价" align="right" min-width="110" />
@@ -288,10 +291,26 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
       <p v-if="detail.currency && detail.currency!=='CNY'" class="sales-remark">报价币种：{{detail.currency}}，不自动换汇；销售订单当前仅支持人民币，外币报价暂不可转单。</p>
       <dl class="sales-totals quote-totals" aria-label="报价金额汇总"><div><dt>未税金额</dt><dd>{{detail.net_total}}</dd></div><div><dt>税额</dt><dd>{{detail.tax_total}}</dd></div><div><dt>运费（含税）</dt><dd>{{detail.shipping_fee}}</dd></div><div class="sales-total-final"><dt>含税总额（{{detail.currency || 'CNY'}}）</dt><dd>{{detail.grand_total}}</dd></div></dl>
 
-      <template v-if="terms.length">
-        <h3 class="quote-section">商务条款与反馈</h3>
-        <dl class="document-facts"><div v-for="[key,value] in terms" :key="key"><dt>{{key}}</dt><dd>{{value}}</dd></div></dl>
-      </template>
+      <div class="quote-followup">
+        <section class="quote-followup-section">
+          <h3 class="quote-section">商务条款与反馈</h3>
+          <dl v-if="terms.length" class="document-facts"><div v-for="[key,value] in terms" :key="key"><dt>{{key}}</dt><dd>{{value}}</dd></div></dl>
+          <p v-else class="muted">暂无商务条款</p>
+        </section>
+        <section class="quote-followup-section" aria-label="跟进记录">
+          <div class="quote-followup-heading"><h3 class="quote-section">跟进记录</h3>
+            <el-button v-if="control?.events?.length" link type="primary" @click="delivery?.openEvents()">全部记录（{{control.events.length}}）</el-button>
+          </div>
+          <template v-if="control">
+            <div v-for="(event,index) in control.events.slice(0,2)" :key="index" class="quote-event">
+              <strong>{{event.action}}</strong><span class="muted">{{new Date(event.created_at).toLocaleString()}} · {{event.actor}}</span>
+              <div v-if="event.detail?.recipient || event.detail?.note || event.detail?.reason" class="muted">{{[event.detail?.recipient,event.detail?.note,event.detail?.reason].filter(Boolean).join(' · ')}}</div>
+            </div>
+            <p v-if="!control.events.length" class="muted">暂无跟进记录</p>
+          </template>
+          <p v-else class="muted">跟进记录读取中，或读取失败请在上方重试。</p>
+        </section>
+      </div>
       <DocumentDrawer :open="historyOpen" title="报价历史版本" @close="historyOpen=false">
         <p class="muted">{{detail.quotation_number}}</p>
         <RequestState :loading="versions.loading.value" :error="versions.error.value" @retry="showHistory">
@@ -330,5 +349,12 @@ const { filtersActive, resetFilters } = useQueryFilterReset({keyword,category,cu
 .version-row > div { display:grid; gap:var(--s1); overflow-wrap:anywhere; }
 .quote-section { font-size:14px; margin:var(--s5) 0 var(--s2); }
 .quote-totals { position:sticky; bottom:0; z-index:2; background:var(--surface); margin-top:0; padding-block:var(--s3); gap:var(--s3) var(--s6); }
+.quote-followup { display:grid; grid-template-columns:1fr 1fr; gap:var(--s4); margin-top:var(--s4); }
+.quote-followup-section { min-width:0; padding:var(--s4); border:1px solid var(--edge); border-radius:var(--radius-workspace); }
+.quote-followup-section .quote-section { margin:0; }
+.quote-followup-heading { display:flex; justify-content:space-between; align-items:center; gap:var(--s2); }
+.quote-event { border-left:2px solid var(--edge); padding:0 0 var(--s3) var(--s3); margin-top:var(--s3); overflow-wrap:anywhere; }
+.quote-event > span { margin-left:var(--s2); font-size:var(--type-small); }
 @container (max-width:700px) { .quote-totals { position:static; } }
+@container (max-width:700px) { .quote-followup { grid-template-columns:1fr; } }
 </style>

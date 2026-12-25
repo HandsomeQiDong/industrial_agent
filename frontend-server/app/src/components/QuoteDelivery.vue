@@ -7,6 +7,7 @@ const props=defineProps({quote:Object})
 const emit=defineEmits(['control'])
 const {data,busy,error,write,refresh}=useSalesFlow('quote',()=>({id:props.quote.quotation_id,v:props.quote.version}))
 const shareId=ref(''),link=ref(''),dialog=ref(false),events=ref(false),recipient=ref(''),sending=ref(false)
+defineExpose({ openEvents:()=>{events.value=true}, refresh })
 watch(data,v=>emit('control',v))
 const key=()=>({id:props.quote.quotation_id,version:props.quote.version})
 function open(){
@@ -62,7 +63,6 @@ async function approve(){
  <span v-if="data.risks.length">{{data.pending?(quote.status==='草稿'?'特价或折扣超限，提交后需审批':'待特价审批'):'特价已批准'}} · 第 {{data.risks.join('、')}} 行</span>
  <el-button v-if="isAdmin&&data.pending&&['已报价','已接受'].includes(quote.status)" :disabled="busy" @click="approve">审批通过</el-button>
  <el-button v-if="canWrite&&quote.status==='已报价'" :disabled="data.pending||quote.expired||!!data.unlinked?.length" :title="quote.expired?'报价已过期':data.pending?'需先通过特价审批':''" type="primary" plain @click="open">发送给客户</el-button>
- <el-button link type="primary" @click="events=true">发送与反馈（{{data.events.length}}）</el-button>
  </template>
 </div>
 <el-dialog v-model="dialog" width="min(520px,95vw)" append-to-body title="发送给客户" :close-on-click-modal="false" @closed="link=''">
